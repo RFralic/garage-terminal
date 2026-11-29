@@ -424,6 +424,11 @@ async function emailOf(db, uid) {
   return (await db.doc(`private/${uid}`).get()).get('email') ?? '';
 }
 
+/** Where a sysop's request emails go: their notifyEmails/{uid} address, else their sign-in email. */
+async function notifyOf(db, uid) {
+  return (await db.doc(`notifyEmails/${uid}`).get()).get('email') || emailOf(db, uid);
+}
+
 /** New request: email every sysop (admins/) right away. */
 export async function requestEmail(event, apiKey) {
   const req = event.data?.data();
@@ -433,7 +438,7 @@ export async function requestEmail(event, apiKey) {
   const handle = req.handle || 'someone';
   const mail = letter(`New BBS request: ${handle}`, [`${handle} knocked on the BBS door and is waiting to be let in.`], { label: 'Open the BBS tab', href: `${SITE}/mod#bbs` });
   for (const a of admins.docs) {
-    const to = await emailOf(db, a.id);
+    const to = await notifyOf(db, a.id);
     if (!to) continue;
     await send({ apiKey, to, subject: `New BBS request: ${handle}`, ...mail });
   }

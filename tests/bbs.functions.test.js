@@ -28,7 +28,7 @@ async function rejects(promise, code) {
 }
 
 beforeEach(async () => {
-  for (const c of ['users', 'handles', 'private', 'admins', 'modlog', 'bbsConfig', 'bbsRequests', 'bbsMembers', 'bbsDenied', 'bbsRemoved', 'bbsKnocks', 'bbsChat', 'bbsBoards', 'bbsThreads']) {
+  for (const c of ['users', 'handles', 'private', 'admins', 'modlog', 'notifyEmails', 'bbsConfig', 'bbsRequests', 'bbsMembers', 'bbsDenied', 'bbsRemoved', 'bbsKnocks', 'bbsChat', 'bbsBoards', 'bbsThreads']) {
     await db.recursiveDelete(db.collection(c));
   }
   const person = async (uid, handle) => {
@@ -157,6 +157,15 @@ describe('the passcode (bbsKnock)', () => {
 });
 
 describe('emails', () => {
+  test('a request goes to the sysop’s chosen address when one is set', async () => {
+    const sent = [];
+    setMailer(async (m) => { sent.push(m); });
+    await db.doc('notifyEmails/boss').set({ email: 'shop@example.com' });
+    await requestEmail({ data: { data: () => ({ handle: 'Pete' }) }, params: { uid: 'pete' } }, 'key');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, 'shop@example.com');
+  });
+
   test('a request emails the sysop; approval emails "You’re in"; nothing for the sysop’s own entry', async () => {
     const sent = [];
     setMailer(async (m) => { sent.push(m); });

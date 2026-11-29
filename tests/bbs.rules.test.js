@@ -118,3 +118,24 @@ describe('the member list', () => {
     await assertFails(getDoc(doc(as('pete'), 'bbsKnocks', 'pete')));
   });
 });
+
+describe('where request emails go (notifyEmails)', () => {
+  test('a sysop sets, reads and clears their own address', async () => {
+    const db = as('boss');
+    await assertSucceeds(setDoc(doc(db, 'notifyEmails', 'boss'), { email: 'shop@example.com' }));
+    await assertSucceeds(getDoc(doc(db, 'notifyEmails', 'boss')));
+    await assertSucceeds(deleteDoc(doc(db, 'notifyEmails', 'boss')));
+  });
+  test('not an email, extra fields, or someone else’s are refused', async () => {
+    await assertFails(setDoc(doc(as('boss'), 'notifyEmails', 'boss'), { email: 'not an email' }));
+    await assertFails(setDoc(doc(as('boss'), 'notifyEmails', 'boss'), { email: 'a@b.co', extra: 1 }));
+    await assertFails(setDoc(doc(as('boss'), 'notifyEmails', 'carl'), { email: 'a@b.co' }));
+  });
+  test('members, co-sysops and guests can’t set or read one', async () => {
+    await seed((db) => setDoc(doc(db, 'notifyEmails', 'boss'), { email: 'shop@example.com' }));
+    await assertFails(getDoc(doc(as('mia'), 'notifyEmails', 'boss')));
+    await assertFails(getDoc(doc(as('carl'), 'notifyEmails', 'boss')));
+    await assertFails(getDoc(doc(guest(), 'notifyEmails', 'boss')));
+    await assertFails(setDoc(doc(as('mia'), 'notifyEmails', 'mia'), { email: 'mia@example.com' }));
+  });
+});

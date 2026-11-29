@@ -857,6 +857,17 @@ service cloud.firestore {
         && bbsConfig().get('requirePasscode', false) == true;
     }
 
+    // Where a sysop wants their BBS request emails sent (e.g. a business inbox instead of
+    // their sign-in email). Only that sysop reads or writes it; the bbs functions read it.
+    match /notifyEmails/{uid} {
+      allow read, delete: if isSelf(uid) && isAdmin();
+      allow create, update: if isSelf(uid) && isAdmin()
+        && request.resource.data.keys().hasOnly(['email'])
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 254
+        && request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
     // The door word and the sysop notice. Readable signed out too, so the door works.
     match /bbsConfig/{id} {
       allow read: if true;
