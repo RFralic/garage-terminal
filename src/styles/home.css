@@ -102,3 +102,6 @@ h1{margin:0;font-family:var(--mono);font-weight:700;font-size:clamp(32px,6vw,62p
   .apps:not([data-view="list"]) .app-main .ticks,.apps:not([data-view="list"]) .app-main .betabox{grid-column:1/-1}
   .apps:not([data-view="list"]) .app-main .main-shot{display:none}
 }
+.app-main .apphead p.homeline{font-size:14px;color:var(--soft);margin:0}.app-main .homeline b{color:var(--green)}
+.apps[data-view="list"] .app-main .homeline{display:none}
+@media (max-width:560px){.apps:not([data-view="list"]) .app-main .homeline{grid-column:1/-1}}
