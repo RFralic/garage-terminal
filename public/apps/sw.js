@@ -1,6 +1,7 @@
 // sw.js (served at /apps/sw.js): lets the Engine & Vehicle Logbook, Job_Board (was the
-// Project Tracker), the Pantry and the Spark Plug Finder open with no signal, out in the garage or the basement.
-// Registered by those pages (scripts/import-logbook.mjs; apps/pantry/index.html). The records themselves are kept
+// Project Tracker), the Pantry, the Spark Plug Finder, Torque Chart, Fuel Mix and Tap Drill Chart open with no signal,
+// out in the garage or the basement. Registered by the Logbook, Job_Board, Pantry and Spark Plug Finder pages
+// (scripts/import-logbook.mjs; apps/pantry/index.html) and by the shop app (src/pages/shop.js, whose tabs show these pages). The records themselves are kept
 // offline by Firestore (window.__gtOfflineCache); this keeps the pages.
 //
 //   - The pages: network first, saved copy when offline.
@@ -11,8 +12,8 @@
 // Every other request, and every other page under /apps/, passes straight through.
 //
 // Bump CACHE whenever this file changes so old copies are cleared.
-const CACHE = 'gt-apps-v5';
-const PAGES = ['/apps/logbook', '/apps/job-board', '/apps/pantry', '/apps/spark-plugs'];
+const CACHE = 'gt-apps-v6';
+const PAGES = ['/apps/logbook', '/apps/job-board', '/apps/pantry', '/apps/spark-plugs', '/apps/torque-chart', '/apps/fuel-mix', '/apps/tap-drill-chart'];
 // Old addresses that now redirect: offline, they open the saved copy of the new page.
 const ALIASES = { '/apps/project-tracker': '/apps/job-board' };
 const FILES = ['/__/firebase/init.json', '/apps/scanner.js'];
