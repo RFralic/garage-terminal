@@ -72,7 +72,8 @@ const appKey = (card) => card.querySelector('.meta a')?.getAttribute('href') || 
 const nameOf = (card) => card.querySelector('h3')?.textContent.trim() || 'this app';
 let favs = new Set();
 // Apps that moved: a favorite saved under the old address follows the app.
-const MOVED = { '/apps/project-tracker': '/apps/job-board' };
+// The Logbook and Job_Board live inside Garage Terminal (/shop) now, so their stars move to it.
+const MOVED = { '/apps/project-tracker': '/shop', '/apps/job-board': '/shop', '/apps/logbook': '/shop' };
 try { favs = new Set(JSON.parse(localStorage.getItem(FAV_KEY) || '[]').filter((k) => typeof k === 'string').map((k) => MOVED[k] || k)); } catch { /* none saved */ }
 const saveFavs = () => { try { localStorage.setItem(FAV_KEY, JSON.stringify([...favs])); } catch { /* storage blocked: works for this visit */ } };
 

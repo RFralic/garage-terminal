@@ -64,7 +64,7 @@
     <a class="area" href="#apps">
       <p class="key" style="color:var(--green)">[A] APPS</p>
       <h2>Software I've built</h2>
-      <p>Workout timers, maintenance logs and more shop tools on the way.</p>
+      <p>Garage Terminal for your garage or shop (in beta, free for now), free garage tools, and apps for the house and gym.</p>
     </a>
     <a class="area" href="/forum">
       <p class="key" style="color:var(--violet)">[F] FORUM · OPEN TO READ</p>
@@ -95,28 +95,72 @@
       </div>
     </div>
     <div class="apps" id="apps-list">
-      <!-- The main Garage card: the shop app (built from the Logbook, Job_Board and the tool apps).
-           Add data-sysop to the article to show it to the sysop only (with sysopOnly in src/pages/shop.js). -->
+      <!-- The main card: Garage Terminal (the Logbook, Job_Board and the tools in one app, /shop). The standalone
+           Logbook and Job_Board cards are gone: those pages open Garage Terminal now (import-logbook.mjs, change 7). -->
       <article class="app app-main" data-category="garage">
         <div class="apphead">
           <img src="/logo.svg" alt="" width="64" height="64">
-          <div>
-            <h3>Garage Terminal <span class="beta">Beta</span></h3>
-            <p>The whole garage in one app: today's jobs, your machines and their history, parts to order and the shop tools. Turn on Shop mode for customer jobs, the customer list, invoices and the labor clock.</p>
-            <ul class="includes" aria-label="Includes">
-              <li>Logbook</li><li>Job_Board</li><li>Torque Chart</li><li>Fuel Mix</li><li>Tap Drill Chart</li>
+          <div class="main-text">
+            <h3>Garage Terminal <span class="beta">Beta · Free</span></h3>
+            <p>The whole garage in one app. Your machines and their history, projects, parts and the shop tools, on your phone, even with no signal. Run a repair shop? Turn on Shop mode for customer jobs, invoices, the schedule and your team.</p>
+            <ul class="ticks" aria-label="Includes">
+              <li>Machines and service history (the Logbook)</li><li>Jobs and projects (Job_Board)</li><li>Parts, scanning and ordering</li>
+              <li>Schedule, invoices and receipts</li><li>Employees and time clocks</li><li>Spark plug, torque, fuel mix, tap drill</li>
             </ul>
-            <p class="meta">Installs as its own app · <a href="/shop"><span>Open <span class="long">Garage Terminal</span><span class="short">app</span> →</span></a></p>
+            <div class="betabox"><b>Free while it's in beta</b><span>Every feature, for your own garage or your shop, costs nothing during the beta. Paid shop plans come later; early shops lock in a founding price.</span></div>
+            <p class="meta">Installs as its own app · <a href="/shop"><span>Open <span class="long">Garage Terminal</span><span class="short">app</span> →</span></a><span class="guide"> · <a href="/shop/guide" class="guide-link">Step-by-step guide</a></span></p>
+            <p class="moved">Using the Logbook or Job_Board? They live inside Garage Terminal now, with all your records. Old links and bookmarks open it.</p>
+          </div>
+          <img class="main-shot" src="/img/guide/home.jpg" alt="Garage Terminal Home screen" width="780" height="1688" loading="lazy">
+        </div>
+      </article>
+      <article class="app" data-category="garage">
+        <div class="apphead">
+          <img src="/img/sparkplug-icon.svg" alt="" width="56" height="56">
+          <div>
+            <h3>Spark Plug Finder</h3>
+            <p>Cross-reference a plug number from Champion, Autolite, Bosch, Denso, Torch and more to NGK, or find the plug and gap for a mower, saw, trimmer or small engine. Works offline.</p>
+            <p class="meta">Free · no sign-up · <a href="/apps/spark-plugs">Open app →</a></p>
           </div>
         </div>
       </article>
-      <article class="app" data-category="gym">
+      <article class="app" data-category="garage">
         <div class="apphead">
-          <img src="/img/repclock-icon.svg" alt="" width="56" height="56">
+          <img src="/img/torque-icon.svg" alt="" width="56" height="56">
           <div>
-            <h3>RepClock</h3>
-            <p>Rep counter, stopwatch and circuit interval timer with workout history.</p>
-            <p class="meta">Web app · <a href="/apps/repclock">Open app →</a></p>
+            <h3>Torque Chart</h3>
+            <p>Typical bolt torque for SAE grades 2, 5 and 8 and metric 8.8, 10.9 and 12.9, dry and oiled, plus a torque unit converter. Add a value to one of your machines, marked as from the chart.</p>
+            <p class="meta">Free · no sign-up · <a href="/apps/torque-chart">Open app →</a></p>
+          </div>
+        </div>
+      </article>
+      <article class="app" data-category="garage">
+        <div class="apphead">
+          <img src="/img/fuelmix-icon.svg" alt="" width="56" height="56">
+          <div>
+            <h3>Fuel Mix</h3>
+            <p>How much 2-stroke oil to add to your gas: pick the gallons or liters and the ratio (50:1, 40:1, 32:1…). Also a chart, how far one bottle goes, and how to fix a mix that's off.</p>
+            <p class="meta">Free · no sign-up · <a href="/apps/fuel-mix">Open app →</a></p>
+          </div>
+        </div>
+      </article>
+      <article class="app" data-category="garage">
+        <div class="apphead">
+          <img src="/img/tapdrill-icon.svg" alt="" width="56" height="56">
+          <div>
+            <h3>Tap Drill Chart</h3>
+            <p>Tap drills and clearance holes for inch, metric and pipe threads, plus every number, letter and fractional drill size.</p>
+            <p class="meta">Free · no sign-up · <a href="/apps/tap-drill-chart">Open app →</a></p>
+          </div>
+        </div>
+      </article>
+      <article class="app" data-category="garage">
+        <div class="apphead">
+          <img src="/img/brief-icon.svg" alt="" width="56" height="56">
+          <div>
+            <h3>Morning Brief</h3>
+            <p>A daily email with your calendar, parts running low, maintenance coming due and open jobs from Garage Terminal.</p>
+            <p class="meta">Email · <a href="/apps/morning-brief">Set it up →</a></p>
           </div>
         </div>
       </article>
@@ -140,73 +184,13 @@
           </div>
         </div>
       </article>
-      <article class="app" data-category="garage">
+      <article class="app" data-category="gym">
         <div class="apphead">
-          <img src="/img/tapdrill-icon.svg" alt="" width="56" height="56">
+          <img src="/img/repclock-icon.svg" alt="" width="56" height="56">
           <div>
-            <h3>Tap Drill Chart</h3>
-            <p>Tap drills and clearance holes for inch, metric and pipe threads, plus every number, letter and fractional drill size.</p>
-            <p class="meta">Web app · <a href="/apps/tap-drill-chart">Open app →</a></p>
-          </div>
-        </div>
-      </article>
-      <article class="app" data-category="garage">
-        <div class="apphead">
-          <img src="/img/torque-icon.svg" alt="" width="56" height="56">
-          <div>
-            <h3>Torque Chart</h3>
-            <p>Typical bolt torque for SAE grades 2, 5 and 8 and metric 8.8, 10.9 and 12.9, dry and oiled, plus a torque unit converter. Add a value to a Logbook machine, marked as from the chart.</p>
-            <p class="meta">Web app · <a href="/apps/torque-chart">Open app →</a></p>
-          </div>
-        </div>
-      </article>
-      <article class="app" data-category="garage">
-        <div class="apphead">
-          <img src="/img/fuelmix-icon.svg" alt="" width="56" height="56">
-          <div>
-            <h3>Fuel Mix</h3>
-            <p>How much 2-stroke oil to add to your gas: pick the gallons or liters and the ratio (50:1, 40:1, 32:1…). Also a chart, how far one bottle goes, and how to fix a mix that's off.</p>
-            <p class="meta">Web app · <a href="/apps/fuel-mix">Open app →</a></p>
-          </div>
-        </div>
-      </article>
-      <article class="app" data-category="garage">
-        <div class="apphead">
-          <img src="/img/sparkplug-icon.svg" alt="" width="56" height="56">
-          <div>
-            <h3>Spark Plug Finder</h3>
-            <p>Cross-reference a plug number from Champion, Autolite, Bosch, Denso, Torch and more to NGK, or find the plug and gap for a mower, saw, trimmer or small engine. Works offline.</p>
-            <p class="meta">Web app · <a href="/apps/spark-plugs">Open app →</a></p>
-          </div>
-        </div>
-      </article>
-      <article class="app" data-category="garage">
-        <div class="apphead">
-          <img src="/img/tracker-icon.svg" alt="" width="56" height="56">
-          <div>
-            <h3>Job_Board</h3>
-            <p>Projects and customer jobs: task checklists, parts to order, time clock, invoices and work reports. Uses your Logbook sign-in and checks its inventory.</p>
-            <p class="meta">Web app · <a href="/apps/job-board">Open app →</a></p>
-          </div>
-        </div>
-      </article>
-      <article class="app" data-category="garage">
-        <div class="apphead">
-          <img src="/img/logbook-icon.png" alt="" width="56" height="56">
-          <div>
-            <h3>Engine &amp; Vehicle Logbook</h3>
-            <p>Specs, part numbers and service records for your vehicles and small engines. Sign in with Google to sync.</p>
-            <p class="meta">Web app · <a href="/apps/logbook">Open app →</a></p>
-          </div>
-        </div>
-      </article>
-      <article class="app" data-category="garage">
-        <div class="apphead">
-          <img src="/img/brief-icon.svg" alt="" width="56" height="56">
-          <div>
-            <h3>Morning Brief</h3>
-            <p>A daily email with your calendar, parts running low in your Logbook inventory, maintenance coming due and open Job_Board jobs.</p>
-            <p class="meta">Email · <a href="/apps/morning-brief">Set it up →</a></p>
+            <h3>RepClock</h3>
+            <p>Rep counter, stopwatch and circuit interval timer with workout history.</p>
+            <p class="meta">Web app · <a href="/apps/repclock">Open app →</a></p>
           </div>
         </div>
       </article>
