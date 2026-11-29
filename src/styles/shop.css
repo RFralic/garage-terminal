@@ -273,3 +273,11 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 .sh-net { flex: none; margin: 0 16px 6px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--warn); color: var(--warn); background: rgba(224, 166, 64, .08); font-size: 14px; line-height: 1.35; }
 .sh-net.ok { border-color: var(--ok); color: var(--ok); background: rgba(108, 196, 140, .08); }
 .sh-net[hidden] { display: none; }
+
+/* First run: My own garage / A repair shop (shop.js modeHtml) */
+.sh-mode { padding: 28px 16px; display: flex; flex-direction: column; gap: 14px; }
+.sh-mode h2 { margin: 0 0 4px; font: 700 28px/1.1 var(--f-display); }
+.sh-modecard { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 18px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
+.sh-modecard b { font: 700 21px var(--f-display); }
+.sh-modecard span { color: var(--muted); font-size: 15px; line-height: 1.45; }
+.sh-modecard:hover, .sh-modecard:focus-visible { border-color: var(--accent); }
