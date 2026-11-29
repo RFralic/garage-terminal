@@ -85,3 +85,8 @@ html.landing .sh-app { display: none; }
 .ld-homeitem .ld-phone { width: 100%; max-width: 270px; align-self: center; }
 .ld-homeitem h3 { margin: 4px 0 0; font: 700 22px var(--f-display); }
 .ld-homeitem p { margin: 0; color: var(--muted); line-height: 1.55; }
+.ld-homelink { display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; box-sizing: border-box; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(108, 196, 140, .45); background: rgba(108, 196, 140, .08); color: #c9d0ca !important; text-decoration: none; font-size: 14px; line-height: 1.4; }
+.ld-homelink b { color: var(--ok); white-space: nowrap; }
+.ld-homelink span { color: var(--ok); font-size: 16px; }
+.ld-homeend { margin: 8px 0 0; max-width: 560px; padding: 14px 18px; border-radius: 12px; border: 1px solid rgba(108, 196, 140, .45); background: rgba(108, 196, 140, .08); color: #c9d0ca; font-size: 15px; line-height: 1.5; }
+.ld-homeend b:first-child { color: var(--ok); }
