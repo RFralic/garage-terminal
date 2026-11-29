@@ -15,6 +15,9 @@
 //   5. offline: the old /sw.js is replaced by /apps/sw.js (public/apps/sw.js)
 //   6. the barcode scanner both pages share: the Logbook's public/scanner.js is
 //      copied unchanged to public/apps/scanner.js and loaded from /apps/scanner.js
+//   7. opened on their own (not inside the Garage Terminal app, no ?shop=1), the pages send people to the
+//      app at /shop, carrying their address (?job=…, ?m=…) so it opens the same thing there
+//      (src/pages/shop.js, applyLink). ?standalone=1 keeps the old page, for checking things.
 // The Logbook's maintenance "due rules" block is also copied, word for word,
 // into src/brief/brief.js (tests/brief.maintenance.test.js checks they match).
 // The script stops with an error if a page changed in a way these edits no
@@ -127,6 +130,13 @@ pt = swap(pt, 'const LOGBOOK_HREF="/";', 'const LOGBOOK_HREF="/apps/logbook";', 
 pt = swap(pt, SCANNER_FROM, SCANNER_TO, 'barcode scanner script');
 // 5. offline
 pt = swap(pt, '<script>if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));</script>', SW, 'service worker');
+
+// 7. on their own → the Garage Terminal app
+const toApp = (from) => `<head>\n<script>/* Garage Terminal: this page lives inside the Garage Terminal app (/shop) now; opened on its own, go there (import-logbook.mjs, change 7) */
+(function(){try{var q=new URLSearchParams(location.search);if(window.top!==window||q.get("shop")==="1"||q.get("standalone")==="1")return;q.set("from","${from}");location.replace("/shop?"+q.toString())}catch(e){}})();</script>`;
+const firstHead = (h, to, page) => { const i = h.indexOf('<head>'); if (i < 0 || i > 2000) throw new Error(`No <head> at the top of ${page}; update this script.`); return h.slice(0, i) + to + h.slice(i + '<head>'.length); };
+lb = firstHead(lb, toApp('logbook'), 'index.html');
+pt = firstHead(pt, toApp('job-board'), 'tracker.html');
 
 for (const [dir, html] of [['apps/logbook', lb], ['apps/job-board', pt]]) {
   if (/vehicle-logbook-c7e27|gstatic\.com\/firebasejs/.test(html)) throw new Error(`${dir} still points at the old Firebase project.`);

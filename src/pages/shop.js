@@ -45,6 +45,47 @@ const FRAMES = {
 let tab = 'home';
 let lastTab = 'home';
 
+// ---------- links into the app ----------------------------------------------------------------
+// /shop?tab=jobs|schedule|machines|parts|tools|settings|timesheet opens that tab. The old Job_Board and
+// Logbook addresses send people here when opened on their own (scripts/import-logbook.mjs, change 7):
+//   /shop?from=job-board&job=… | sched=… | book=… | newjob=…  → Jobs, Job_Board opened there
+//   /shop?from=logbook&m=… (&view=parts)                       → Machines (or Parts), the Logbook opened there
+// Kept in sessionStorage until it's used (after sign-in, once the app knows whose shop), so a Google
+// sign-in that reloads the page doesn't lose it. Used once.
+const LINK_KEY = 'gt-shop-link';
+let pendingLink = (() => {
+  try {
+    if (location.search.length > 1) { sessionStorage.setItem(LINK_KEY, JSON.stringify({ q: location.search, at: Date.now() })); return new URLSearchParams(location.search); }
+    const v = JSON.parse(sessionStorage.getItem(LINK_KEY) || 'null');
+    if (v && Date.now() - v.at < 10 * 60 * 1000) return new URLSearchParams(v.q);
+  } catch { /* private window */ }
+  return null;
+})();
+function applyLink() {
+  const q = pendingLink;
+  if (!q) return;
+  pendingLink = null;
+  try { sessionStorage.removeItem(LINK_KEY); } catch { /* fine */ }
+  const from = q.get('from');
+  const t = q.get('tab');
+  for (const k of ['from', 'tab', 'shop', 'standalone']) q.delete(k);
+  if (from === 'job-board') {
+    const rest = q.toString();
+    if (rest) frameFor('jobs').src = FRAMES.jobs + '&' + rest;
+    show('jobs');
+    return;
+  }
+  if (from === 'logbook') {
+    const view = q.get('view') === 'parts' ? 'parts' : 'machines';
+    q.delete('view');
+    const rest = q.toString();
+    if (rest) frameFor(view).src = FRAMES[view] + '&' + rest;
+    show(view);
+    return;
+  }
+  if (t && TITLES[t]) show(t);
+}
+
 function frameFor(name) {
   const box = $('p-' + name);
   let f = box.querySelector('iframe');
@@ -215,6 +256,7 @@ async function startData() {
   listen(shopOf ? shopOf.owner : user.uid);
   for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; }
   if (tab === 'settings') renderSettings();
+  applyLink();
 }
 
 function listen(uid) {
@@ -897,7 +939,7 @@ function teamSection() {
   if (shopOf) {
     return `<section class="sh-set" aria-labelledby="h-team"><h2 class="sh-h2" id="h-team">Your shop</h2>
       <p class="sh-setnow">You're in ${esc(shopOf.shopName || 'the shop')} as ${esc((ROLES[shopOf.role] || ROLES.tech).label)}.</p>
-      <p class="sh-foot" style="margin:0">${esc(shopOf.ownerName || 'The owner')} manages the team. Your own Logbook (garageterminal.com/apps/logbook) stays yours.</p>
+      <p class="sh-foot" style="margin:0">${esc(shopOf.ownerName || 'The owner')} manages the team. Your own garage stays yours.</p>
       <div class="sh-formbtns"><button type="button" class="sh-btn" data-toown>Switch to my own garage</button><button type="button" class="sh-btn ghost" data-leaveshop>Leave this shop</button></div>
       <p class="sh-foot" style="margin:0">Switch to my own garage opens your own machines, jobs and parts on this device; you stay signed in and on the team, and can switch back any time.</p></section>`;
   }
