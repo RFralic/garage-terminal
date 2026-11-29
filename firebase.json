@@ -28,7 +28,7 @@
         ]
       },
       {
-        "source": "/apps/sw.js",
+        "source": "/@(apps/sw|shop-sw).js",
         "headers": [
           {
             "key": "Cache-Control",

@@ -1135,3 +1135,40 @@ window.addEventListener('storage', (e) => {
 // ---------- start --------------------------------------------------------------------------
 
 show((location.hash || '').slice(1) || 'home');
+
+// ---------- offline: keep the app on this phone, and say when there's no signal ----------
+// /shop-sw.js keeps this page (scope /shop); /apps/sw.js keeps the pages the tabs show (Job_Board, Logbook, tools).
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/shop-sw.js', { scope: '/shop' }).catch(() => {});
+    navigator.serviceWorker.register('/apps/sw.js', { scope: '/apps/' }).catch(() => {});
+  });
+}
+let netTimer = 0;
+function netBar() {
+  let b = $('shNet');
+  if (navigator.onLine) {
+    if (b && !b.hidden && !b.classList.contains('ok')) {
+      b.textContent = 'Back online. Your changes are syncing.';
+      b.classList.add('ok');
+      clearTimeout(netTimer);
+      netTimer = setTimeout(() => { b.hidden = true; b.classList.remove('ok'); }, 3000);
+    }
+    return;
+  }
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'shNet';
+    b.className = 'sh-net';
+    b.setAttribute('role', 'status');
+    const top = document.querySelector('.sh-top');
+    if (top) top.after(b); else document.body.prepend(b);
+  }
+  clearTimeout(netTimer);
+  b.classList.remove('ok');
+  b.textContent = "No signal. Keep working: changes save on this phone and sync when you're back online.";
+  b.hidden = false;
+}
+window.addEventListener('online', netBar);
+window.addEventListener('offline', netBar);
+netBar();

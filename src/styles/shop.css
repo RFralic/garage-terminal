@@ -268,3 +268,8 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 .tour-skip { background: none; border: 0; color: var(--muted); padding: 10px 4px; min-height: 44px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .sh-help { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .sh-help .sh-btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
+
+/* No-signal bar under the header (shop.js netBar) */
+.sh-net { flex: none; margin: 0 16px 6px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--warn); color: var(--warn); background: rgba(224, 166, 64, .08); font-size: 14px; line-height: 1.35; }
+.sh-net.ok { border-color: var(--ok); color: var(--ok); background: rgba(108, 196, 140, .08); }
+.sh-net[hidden] { display: none; }
