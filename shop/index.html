@@ -10,10 +10,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Garage Terminal Shop</title>
-<meta name="description" content="Garage Terminal for a small-engine shop: today's jobs, parts to order, machines and shop tools in one app.">
+<title>Garage Terminal Shop · Shop app for small engine and repair shops</title>
+<meta name="description" content="Jobs, customers, parts, scheduling and time clocks for small engine and repair shops, in one app on your phone. Free during beta.">
+<meta property="og:title" content="Garage Terminal Shop: your whole shop, one phone">
+<meta property="og:description" content="Jobs, customers, parts, scheduling and time clocks for small engine and repair shops, in one app on your phone.">
+<meta property="og:image" content="https://garageterminal.com/img/guide/home.jpg">
+<meta property="og:url" content="https://garageterminal.com/shop">
+<link rel="canonical" href="https://garageterminal.com/shop">
 <meta name="theme-color" content="#151a17">
-<meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -22,6 +26,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/src/styles/shop.css">
+<link rel="stylesheet" href="/src/styles/landing.css">
 <!-- Keep the shop's data on this phone too, like the Logbook (src/lib/firebase.js) -->
 <script>window.__gtOfflineCache=true</script>
 <script type="module" src="/src/pages/shop.js"></script>
@@ -58,6 +63,125 @@
     <button type="button" data-tab="parts"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"></path><path d="M3 8l9 5 9-5M12 13v8"></path></svg>Parts</button>
     <button type="button" data-tab="tools"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"></path></svg>Tools</button>
   </nav>
+</div>
+
+<!-- Visitors who aren't signed in see this landing page (src/styles/landing.css); shop.js (showLanding) shows it
+     and hides the app, and the app takes over once they sign in. Prices aren't set yet: plans show what's in them. -->
+<div id="landing" hidden>
+  <p class="ld-beta"><b>Beta</b> Garage Terminal is free while it's in beta: every feature, for your garage or your shop.</p>
+  <header class="ld-top"><div class="ld-wrap">
+    <a class="ld-brand" href="/"><img src="/favicon.svg" alt="" width="36" height="36">GARAGE TERMINAL <b>SHOP</b></a>
+    <nav class="ld-nav" aria-label="Page">
+      <a href="#ld-features">Features</a><a href="#ld-pricing">Pricing</a><a href="#ld-faq">FAQ</a><a href="/shop/guide">Guide</a>
+      <button type="button" class="ld-btn ghost" data-signin>Sign in</button>
+    </nav>
+  </div></header>
+
+  <main>
+  <section class="ld-wrap ld-hero" aria-labelledby="ld-h1">
+    <div class="ld-hero-text">
+      <span class="ld-eyebrow">For small engine &amp; repair shops <span class="ld-badge">Beta · Free</span></span>
+      <h1 id="ld-h1">Your whole shop.<br><span>One phone.</span></h1>
+      <p class="ld-lede">Jobs, customers, parts, scheduling and time clocks in one app that lives on your phone. Built for the bench, priced for the whole shop.</p>
+      <div class="ld-row"><button type="button" class="ld-btn primary" data-signin>Start free</button><a class="ld-btn ghost" href="#ld-how">See how it works</a></div>
+      <p class="ld-note"><b style="color:var(--warn)">Free while in beta</b> · Sign in with Google · Works on any phone</p>
+      <p class="ld-msg" role="status" data-signmsg></p>
+    </div>
+    <div class="ld-phones">
+      <div class="ld-phone back"><img src="/img/guide/schedule.jpg" alt="Schedule screen with four weeks of bookings" width="780" height="1688"></div>
+      <div class="ld-phone front"><img src="/img/guide/home.jpg" alt="Home screen showing today's drop-offs, open jobs and parts to order" width="780" height="1688"></div>
+    </div>
+  </section>
+
+  <section class="ld-band" aria-labelledby="ld-pain"><div class="ld-wrap ld-sec">
+    <div><span class="ld-eyebrow">Sound familiar?</span><h2 class="ld-h2" id="ld-pain">Paper tags don't run a shop. You do.</h2></div>
+    <div class="ld-grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">
+      <p class="ld-pain">A tag falls off and nobody knows whose mower it is.</p>
+      <p class="ld-pain">The part never got ordered, so the job sat for a week.</p>
+      <p class="ld-pain">"Is it ready yet?" calls all afternoon.</p>
+      <p class="ld-pain">An hour of labor that never made it onto the bill.</p>
+    </div>
+  </div></section>
+
+  <section id="ld-how" class="ld-wrap ld-sec" aria-labelledby="ld-how-h">
+    <div><span class="ld-eyebrow">How it works</span><h2 class="ld-h2" id="ld-how-h">Check it in. Work it. Hand it back.</h2></div>
+    <div class="ld-grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+      <div class="ld-card ld-step"><span class="n">1</span><h3>Check it in</h3><p>Tap + New job. The machine gets a job number for its tag, the customer goes on your list, and the drop-off lands on the schedule.</p></div>
+      <div class="ld-card ld-step"><span class="n">2</span><h3>Work it</h3><p>Tick off tasks as you go. Parts on your shelf come in as In stock; the rest go on one shopping list. Clock your time on the job.</p></div>
+      <div class="ld-card ld-step"><span class="n">3</span><h3>Hand it back</h3><p>Print the invoice or a receipt with your shop name on top, or save a PDF. Pickup or delivery, charged by the mile.</p></div>
+    </div>
+  </section>
+
+  <section id="ld-features" class="ld-wrap ld-sec" aria-labelledby="ld-feat-h" style="padding-top:24px">
+    <div><span class="ld-eyebrow">Everything your shop runs on</span><h2 class="ld-h2" id="ld-feat-h">One app instead of a clipboard, a whiteboard and a notebook.</h2></div>
+    <div class="ld-grid">
+        <div class="ld-card ld-feat"><div class="ld-ic"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="17" rx="2"></rect><path d="M9 4V3h6v1M8.5 10h7M8.5 14h7M8.5 18h4"></path></svg></div><h3>Job board</h3><p>Every job, its status and what's left, with job numbers for your tags.</p></div>
+        <div class="ld-card ld-feat"><div class="ld-ic"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"></circle><path d="M3 20c.8-3.6 3.2-5.5 6-5.5s5.2 1.9 6 5.5M15.5 5.5a3 3 0 0 1 0 5.5M18 14.8c1.6.8 2.6 2.4 3 5.2"></path></svg></div><h3>Customers &amp; machines</h3><p>Phone, address and every visit on every machine. Know what you did last spring.</p></div>
+        <div class="ld-card ld-feat"><div class="ld-ic"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"></path><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"></path></svg></div><h3>Parts &amp; inventory</h3><p>Scan barcodes, see what's on the shelf, track what's ordered and received.</p></div>
+        <div class="ld-card ld-feat"><div class="ld-ic"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2"></rect><path d="M3.5 10h17M8 3v4M16 3v4M7.5 14h3M13.5 14h3M7.5 17h3"></path></svg></div><h3>Schedule</h3><p>Four weeks at a glance. Drop-offs, pickups and deliveries, with a daily job limit.</p></div>
+        <div class="ld-card ld-feat"><div class="ld-ic"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"></path><path d="M9 8h6M9 12h6M9 16h3"></path></svg></div><h3>Invoices &amp; receipts</h3><p>PDF, full-page print or a receipt printer, with your shop name on every one.</p></div>
+        <div class="ld-card ld-feat"><div class="ld-ic"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4.5l3 2M9.5 2.5h5"></path></svg></div><h3>Team &amp; time clocks</h3><p>Roles and permissions, assigned jobs, job and shop clocks, timesheets for payroll.</p></div>
+        <div class="ld-card ld-feat"><div class="ld-ic"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5h11v10h-11zM13.5 10h4l3 3.2v3.3h-7"></path><circle cx="6.5" cy="17.5" r="1.8"></circle><circle cx="16.5" cy="17.5" r="1.8"></circle></svg></div><h3>Pickup &amp; delivery</h3><p>Per-mile fees worked out on the job, with a one-tap distance check in Maps.</p></div>
+        <div class="ld-card ld-feat"><div class="ld-ic"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6.5a4 4 0 0 0 5 5L12 19a2.1 2.1 0 0 1-3-3l7.5-7.5"></path><path d="M14.5 6.5 17 4l3 3-2.5 2.5"></path><path d="M4 20l3-3"></path></svg></div><h3>Shop tools</h3><p>Spark plug cross-reference, torque, fuel mix and tap drill charts, built in.</p></div>
+    </div>
+  </section>
+
+  <section class="ld-band" aria-labelledby="ld-why-h"><div class="ld-wrap ld-sec ld-why">
+    <div class="ld-why-text">
+      <div><span class="ld-eyebrow">Why shops switch</span><h2 class="ld-h2" id="ld-why-h">Built for the bench, not the front office.</h2></div>
+      <div><h3>It's on your phone</h3><p>No desk computer, no training day. It installs to your home screen and keeps working in the back of the shop with no signal.</p></div>
+      <div><h3>It knows small engines</h3><p>Spark plug cross-reference, fuel mix and service history are built in, not bolted on.</p></div>
+      <div><h3>One flat price</h3><p>Add a tech and your bill stays the same. No per-seat fees, ever.</p></div>
+    </div>
+    <div class="ld-phones">
+      <div class="ld-phone front" style="width:228px"><img src="/img/guide/job.jpg" alt="A customer job with status, assigned tech and job clock" loading="lazy" width="780" height="1688"></div>
+      <div class="ld-phone back" style="margin-top:48px"><img src="/img/guide/parts.jpg" alt="Parts inventory with scan, suppliers and reorder counts" loading="lazy" width="780" height="1688"></div>
+    </div>
+  </div></section>
+
+  <section id="ld-pricing" class="ld-wrap ld-sec" aria-labelledby="ld-price-h">
+    <div><span class="ld-eyebrow">Pricing</span><h2 class="ld-h2" id="ld-price-h">Free while we're in beta.</h2><p class="ld-lede">Everything is free during the beta. When plans start, shops that joined early keep a founding price for as long as they stay.</p></div>
+    <div class="ld-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+      <div class="ld-card ld-tier"><div class="nm">Home Garage</div><div class="pr">Free</div><div class="for">5 small engines and 3 vehicles of your own</div>
+        <ul><li>Logbook, specs and maintenance due</li><li>Your own projects and parts</li><li>All the shop tools</li></ul></div>
+      <div class="ld-card ld-tier"><div class="nm">Home Garage Plus</div><div class="pr">Free <small>in beta</small></div><div class="for">For bigger garages</div>
+        <ul><li>Everything in Home Garage</li><li>Unlimited engines and vehicles</li><li>Share your garage with your household</li></ul></div>
+      <div class="ld-card ld-tier"><div class="nm">Pro Shop</div><div class="pr">Free <small>in beta</small></div><div class="for">For a one-person shop</div>
+        <ul><li>Everything in Home Garage Plus</li><li>Customer jobs, invoices and receipts</li><li>Customers, schedule, pickup and delivery</li><li>Job clock</li></ul></div>
+      <div class="ld-card ld-tier pick"><div class="nm">Pro + Employees</div><div class="pr">Free <small>in beta</small></div><div class="for">The whole team, however many</div>
+        <ul><li>Everything in Pro Shop</li><li>Unlimited employees</li><li>Roles and permissions</li><li>Shop clock and approved timesheets</li></ul></div>
+    </div>
+    <p class="ld-note">Prices for the paid plans will be posted before the beta ends; early shops lock in a founding price. Every paid plan starts with a 14-day free trial.</p>
+  </section>
+
+  <section class="ld-band" aria-labelledby="ld-tools-h"><div class="ld-wrap" style="padding-top:44px;padding-bottom:44px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px">
+    <div style="flex:1 1 380px;min-width:0"><span class="ld-eyebrow">Free tools, no sign-up</span><h2 class="ld-h2" id="ld-tools-h" style="font-size:30px">Try the shop tools right now.</h2></div>
+    <div class="ld-row"><a class="ld-btn ghost" href="/apps/spark-plugs">Spark Plug Finder</a><a class="ld-btn ghost" href="/apps/torque-chart">Torque Chart</a><a class="ld-btn ghost" href="/apps/fuel-mix">Fuel Mix</a></div>
+  </div></section>
+
+  <section id="ld-faq" class="ld-wrap ld-sec" aria-labelledby="ld-faq-h">
+    <div><span class="ld-eyebrow">Questions</span><h2 class="ld-h2" id="ld-faq-h">Before you ask.</h2></div>
+    <div class="ld-grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:28px 40px">
+      <div class="ld-qa"><h3>Do I need a computer?</h3><p>No. It runs on any phone or tablet and installs to your home screen like an app. A computer works too.</p></div>
+      <div class="ld-qa"><h3>What if there's no signal in my shop?</h3><p>It keeps working and catches up when you're back online.</p></div>
+      <div class="ld-qa"><h3>Can my techs use it?</h3><p>Yes. Add them with their Google email and pick a role. You choose what each role sees, like prices or customer phone numbers.</p></div>
+      <div class="ld-qa"><h3>Do I pay per employee?</h3><p>No. One flat price for the whole shop.</p></div>
+      <div class="ld-qa"><h3>How do I get my customers in?</h3><p>Add them as they come in. Their history builds itself job by job.</p></div>
+      <div class="ld-qa"><h3>Is my data private?</h3><p>Each shop only ever sees its own data, and your employees only see what you allow.</p></div>
+    </div>
+    <p style="margin:0;color:var(--muted)">Want the details? <a href="/shop/guide">Read the step-by-step guide</a>, with pictures of every screen.</p>
+  </section>
+
+  <section class="ld-wrap ld-sec ld-end" aria-labelledby="ld-end-h" style="border-top:1px solid #262e29">
+    <h2 class="ld-h2" id="ld-end-h" style="font-size:clamp(34px,5vw,54px)">Run your shop from your phone this week.</h2>
+    <p class="ld-lede">Sign in with Google and check in your first job in a couple of minutes. A one-minute tour shows you around.</p>
+    <button type="button" class="ld-btn primary" data-signin style="min-height:56px;padding:0 28px;font-size:18px">Start free with Google</button>
+    <p class="ld-msg" role="status" data-signmsg></p>
+    <p class="ld-note">Free during beta · Your shop's data stays yours</p>
+  </section>
+  </main>
+
+  <footer class="ld-foot"><div class="ld-wrap"><span>Garage Terminal Shop · Beta</span><span><a href="/">garageterminal.com</a> · <a href="mailto:support@garageterminal.com">support@garageterminal.com</a></span></div></footer>
 </div>
 </body>
 </html>
