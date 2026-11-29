@@ -86,6 +86,7 @@ html, body { overflow: hidden; overscroll-behavior: none; }
 .sh-stat b { font: 700 26px var(--f-display); }
 .sh-stat.ok { border-left: 3px solid var(--ok); } .sh-stat.ok b { color: var(--ok); }
 .sh-stat.warn { border-left: 3px solid var(--warn); } .sh-stat.warn b { color: var(--warn); }
+.sh-stat.over { border-left: 3px solid var(--danger); } .sh-stat.over b { color: var(--danger); }
 
 .sh-signin { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
 .sh-signin h2 { margin: 0; font: 700 22px var(--f-display); }

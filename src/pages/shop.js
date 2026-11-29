@@ -790,10 +790,17 @@ function renderHome() {
   const invLate = low.filter((p) => p.late);
   const toOrderN = jobToOrder.length + reorder.length;
 
-  const stats = `<div class="sh-stats">
+  // Shop mode: jobs and parts; your own garage (Shop mode off): what's due on your machines and parts to reorder
+  const allDue = brief.sections.maintenance || [];
+  const overN = allDue.filter((d) => d.state === 'over').length, soonN = allDue.filter((d) => d.state === 'soon').length;
+  const stats = cust ? `<div class="sh-stats">
     <button type="button" class="sh-stat" data-go="jobs"><span>Open jobs</span><b>${open.length}</b></button>
     <button type="button" class="sh-stat ${ready.length ? 'ok' : ''}" data-go="jobs"><span>Ready</span><b>${ready.length}</b></button>
-    <button type="button" class="sh-stat ${toOrderN ? 'warn' : ''}" data-go="${reorder.length || !jobToOrder.length ? 'parts' : 'jobs'}"><span>To order</span><b>${toOrderN}</b></button></div>`;
+    <button type="button" class="sh-stat ${toOrderN ? 'warn' : ''}" data-go="${reorder.length || !jobToOrder.length ? 'parts' : 'jobs'}"><span>To order</span><b>${toOrderN}</b></button></div>`
+    : `<div class="sh-stats">
+    <button type="button" class="sh-stat ${overN ? 'over' : ''}" data-go="machines"><span>Overdue</span><b>${overN}</b></button>
+    <button type="button" class="sh-stat ${soonN ? 'warn' : ''}" data-go="machines"><span>Due soon</span><b>${soonN}</b></button>
+    <button type="button" class="sh-stat ${toOrderN ? 'warn' : ''}" data-go="${reorder.length || !jobToOrder.length ? 'parts' : 'jobs'}"><span>To reorder</span><b>${toOrderN}</b></button></div>`;
 
   // coming up: promised in the next 7 days (or overdue), and jobs ready for pickup
   const horizon = addDays(today, 7);
@@ -858,7 +865,9 @@ function renderHome() {
   const note = leftMsg ? `<p class="sh-empty" role="status">${esc(leftMsg)} You're back in your own shop.</p>` : '';
   const inShop = shopOf ? `<p class="sh-foot" style="margin:0">You're in <b>${esc(shopOf.shopName || 'the shop')}</b> as ${esc((ROLES[shopOf.role] || ROLES.tech).label)}.</p>`
     : awayFrom ? `<p class="sh-foot" style="margin:0">Your own garage · <button type="button" class="sh-linkbtn" style="color:var(--accent);min-height:0;font-size:inherit" data-toshop>Switch to ${esc(awayFrom.shopName || 'the shop')}</button></p>` : '';
-  box.innerHTML = note + inShop + shopClockHtml() + approveHtml + myJobs + clock + stats + schedHtml + comingHtml + partsHtml + (shopOf ? '' : dueHtml)
+  // your own garage (Shop mode off): your machines' maintenance comes before parts
+  box.innerHTML = note + inShop + shopClockHtml() + approveHtml + myJobs + clock + stats + schedHtml + comingHtml
+    + (shopOf ? partsHtml : cust ? partsHtml + dueHtml : dueHtml + partsHtml)
     + `<p class="sh-foot">Beta: Jobs, Machines and Parts are your Job_Board and Logbook, so everything you do there shows here.</p>`;
   box.scrollTop = scroll;
   maybeTour();
