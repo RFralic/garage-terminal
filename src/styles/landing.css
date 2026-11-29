@@ -92,12 +92,14 @@ html.landing .sh-app { display: none; }
 .ld-homeend b:first-child { color: var(--ok); }
 
 /* Pricing: shop plans lead; both home plans share one smaller column */
-.ld-prices { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.ld-prices { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
 .ld-shopcol, .ld-homecol { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ld-shopcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
 .ld-colhead { font: 500 12px var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--steel); }
-.ld-hometiers { display: flex; flex-direction: column; gap: 14px; }
-.ld-hometiers > div + div { border-top: 1px solid var(--line); padding-top: 14px; }
-.ld-tier .pr.sm { font-size: 26px; }
+.ld-homecol { gap: 10px; }
+.ld-shopcards { flex: 1; }
+.ld-homecard { flex: 1; }
+.ld-homecard { padding: 16px 20px; }
+.ld-homecard ul { margin-top: 10px; }
 @media (max-width: 820px) { .ld-prices { grid-template-columns: 1fr; } }
 .ld-freebadge { flex: 0 1 auto; max-width: 100%; box-sizing: border-box; }
