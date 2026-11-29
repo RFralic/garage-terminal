@@ -503,7 +503,7 @@ ${brief.summary ? `<div style="margin-top:8px;font-size:15px;color:#d6dce5">${es
 ${parts.join('\n')}
 <tr><td style="padding:24px 28px 28px;${FONT}font-size:12px;color:${C.muted};line-height:1.6">
 ${brief.alert ? 'From your Garage Terminal Logbook and Home Projects. You get this when maintenance comes due, and once a week while it stays due.' : `From your Garage Terminal Logbook, Job_Board, Home Projects, ${s.pantryExpiring || s.pantryShopping ? 'Pantry ' : ''}and calendar.`}<br>
-<a href="${esc(siteUrl)}/shop?tab=machines" style="color:${C.accent}">Open your machines</a> · ${(s.maintenance || []).some((m) => m.home) ? `<a href="${esc(siteUrl)}/apps/home-projects" style="color:${C.accent}">Open Home Projects</a> · ` : ''}${s.pantryExpiring || s.pantryShopping ? `<a href="${esc(siteUrl)}/apps/pantry" style="color:${C.accent}">Open the Pantry</a> · ` : ''}<a href="${esc(siteUrl)}/apps/morning-brief" style="color:${C.accent}">Change or stop this email</a>
+<a href="${esc(siteUrl)}/shop?tab=machines" style="color:${C.accent}">Open your machines</a> · ${(s.maintenance || []).some((m) => m.home) ? `<a href="${esc(siteUrl)}/apps/home-projects" style="color:${C.accent}">Open Home Projects</a> · ` : ''}${s.pantryExpiring || s.pantryShopping ? `<a href="${esc(siteUrl)}/apps/pantry" style="color:${C.accent}">Open the Pantry</a> · ` : ''}<a href="${esc(siteUrl)}${brief.alert ? '/shop?tab=settings' : '/apps/morning-brief'}" style="color:${C.accent}">Change or stop this email</a>
 </td></tr>
 </table></td></tr></table></body></html>`;
 
@@ -521,6 +521,6 @@ ${brief.alert ? 'From your Garage Terminal Logbook and Home Projects. You get th
   const andMore = (n) => (n ? [{ more: n }] : []);
   if (s.pantryExpiring) add(SECTIONS.pantryExpiring, [...s.pantryExpiring, ...andMore(brief.pantryExpiringMore)], (x) => (x.more ? `and ${x.more} more in the Pantry` : `${x.name}: ${x.detail}${x.expired ? ' (EXPIRED)' : ''}`), `Nothing expiring in the next ${SOON_DAYS} days.`);
   if (s.pantryShopping) add(SECTIONS.pantryShopping, [...s.pantryShopping, ...andMore(brief.pantryShoppingMore)], (x) => (x.more ? `and ${x.more} more in the Pantry` : `${x.name}${x.buy ? `: buy ${x.buy}` : ''} (${x.detail})`), 'Nothing to buy.');
-  lines.push(`Change or stop this email: ${siteUrl}/apps/morning-brief`);
+  lines.push(`Change or stop this email: ${siteUrl}${brief.alert ? '/shop?tab=settings' : '/apps/morning-brief'}`);
   return { subject, html, text: lines.join('\n') };
 }
