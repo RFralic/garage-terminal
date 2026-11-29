@@ -33,6 +33,44 @@ const addDays = (key, n) => { const d = new Date(key + 'T12:00:00'); d.setDate(d
 // Employees always work in shop mode (it's the owner's shop), so there's no switch for them.
 const custOn = () => { if (shopOf) return true; try { return localStorage.getItem('jb-customers') !== 'off'; } catch { return true; } };
 const setCustOn = (on) => { try { localStorage.setItem('jb-customers', on ? 'on' : 'off'); } catch { /* private window: this visit only */ } };
+// ---------- first run: "My own garage" or "A repair shop" -------------------------------------
+// The answer is saved on the account (logbook/{uid}/trackerSettings/shop.appMode = 'home' | 'shop') and sets
+// Shop mode (jb-customers) on each device that hasn't set it yet. Accounts that already have customer jobs,
+// customer machines or employees count as 'shop' without asking. Employees in someone's shop are never asked.
+let appMode = '';        // '' = not known yet
+let shopDocSeen = false; // the owner's trackerSettings/shop has been read once
+let modeAsked = false;   // the question is on screen
+let modeWait = 0;
+const deviceModeSet = () => { try { return localStorage.getItem('jb-customers') !== null; } catch { return true; } };
+function saveMode(m) {
+  appMode = m;
+  if (user && !shopOf) setDoc(doc(db, 'logbook', user.uid, 'trackerSettings', 'shop'), { appMode: m }, { merge: true }).catch(() => {});
+}
+/** Works out the mode once the data is in; true = ask the question now. */
+function needMode() {
+  if (shopOf || !user || !shopDocSeen || !records || !projects) return false;
+  if (appMode) { if (!deviceModeSet()) setCustOn(appMode === 'shop'); return false; }
+  const looksShop = projects.some((p) => p && p.kind === 'customer') || records.some((r) => r && r.owner && (r.owner.id || r.owner.name)) || team.on;
+  if (looksShop) { if (!deviceModeSet()) setCustOn(true); saveMode('shop'); return false; }
+  if (deviceModeSet() && !modeAsked) { saveMode(custOn() ? 'shop' : 'home'); return false; }
+  return true;
+}
+function setMode(m) {
+  modeAsked = false;
+  setCustOn(m === 'shop');
+  saveMode(m);
+  for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; } // they read Shop mode when they open
+  eyebrow();
+  renderHome(); // (the tour starts from Home once the mode is set: maybeTour)
+}
+function modeHtml() {
+  return `<div class="sh-mode"><span class="sh-eyebrow">Welcome${user && user.displayName ? ', ' + esc(String(user.displayName).split(' ')[0]) : ''}</span>
+    <h2>How will you use Garage Terminal?</h2>
+    <button type="button" class="sh-modecard" data-mode="home"><b>My own garage</b><span>Your engines, vehicles, projects and parts. Maintenance reminders and the shop tools.</span></button>
+    <button type="button" class="sh-modecard" data-mode="shop"><b>A repair shop</b><span>Customer jobs, invoices, the schedule, employees and time clocks, plus everything for your own garage.</span></button>
+    <p class="sh-foot">You can change this any time in Settings → Shop mode.</p></div>`;
+}
+const eyebrow = () => { const el = $('shEyebrow'); if (el) el.textContent = shopOf ? (shopOf.shopName || 'Shop') : custOn() ? 'Garage Terminal · Shop' : 'Garage Terminal'; };
 
 // ---------- tabs ------------------------------------------------------------------------
 
@@ -44,6 +82,47 @@ const FRAMES = {
 };
 let tab = 'home';
 let lastTab = 'home';
+
+// ---------- links into the app ----------------------------------------------------------------
+// /shop?tab=jobs|schedule|machines|parts|tools|settings|timesheet opens that tab. The old Job_Board and
+// Logbook addresses send people here when opened on their own (scripts/import-logbook.mjs, change 7):
+//   /shop?from=job-board&job=… | sched=… | book=… | newjob=…  → Jobs, Job_Board opened there
+//   /shop?from=logbook&m=… (&view=parts)                       → Machines (or Parts), the Logbook opened there
+// Kept in sessionStorage until it's used (after sign-in, once the app knows whose shop), so a Google
+// sign-in that reloads the page doesn't lose it. Used once.
+const LINK_KEY = 'gt-shop-link';
+let pendingLink = (() => {
+  try {
+    if (location.search.length > 1) { sessionStorage.setItem(LINK_KEY, JSON.stringify({ q: location.search, at: Date.now() })); return new URLSearchParams(location.search); }
+    const v = JSON.parse(sessionStorage.getItem(LINK_KEY) || 'null');
+    if (v && Date.now() - v.at < 10 * 60 * 1000) return new URLSearchParams(v.q);
+  } catch { /* private window */ }
+  return null;
+})();
+function applyLink() {
+  const q = pendingLink;
+  if (!q) return;
+  pendingLink = null;
+  try { sessionStorage.removeItem(LINK_KEY); } catch { /* fine */ }
+  const from = q.get('from');
+  const t = q.get('tab');
+  for (const k of ['from', 'tab', 'shop', 'standalone']) q.delete(k);
+  if (from === 'job-board') {
+    const rest = q.toString();
+    if (rest) frameFor('jobs').src = FRAMES.jobs + '&' + rest;
+    show('jobs');
+    return;
+  }
+  if (from === 'logbook') {
+    const view = q.get('view') === 'parts' ? 'parts' : 'machines';
+    q.delete('view');
+    const rest = q.toString();
+    if (rest) frameFor(view).src = FRAMES[view] + '&' + rest;
+    show(view);
+    return;
+  }
+  if (t && TITLES[t]) show(t);
+}
 
 function frameFor(name) {
   const box = $('p-' + name);
@@ -211,7 +290,7 @@ async function startData() {
   else await findShop(user);
   if (n !== starting) return;
   rememberShop();
-  $('shEyebrow').textContent = shopOf ? (shopOf.shopName || 'Shop') : 'Garage Terminal · Shop';
+  eyebrow();
   listen(shopOf ? shopOf.owner : user.uid);
   for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; }
   if (tab === 'settings') renderSettings();
@@ -247,7 +326,7 @@ function listen(uid) {
       if (lastInvites === null && (team.on || team.members.length)) syncShop(); // first load: make sure the invites match the list
       if (tab === 'settings' && !teamEdit) renderSettings();
     }, () => {})] : []),
-    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
+    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = v.appMode === 'home' || v.appMode === 'shop' ? v.appMode : ''; shopDocSeen = true; } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
   ];
   if (user && uid === user.uid) {
     unsubs.push(onSnapshot(collection(db, 'shops', uid, 'members'), (q) => {
@@ -632,6 +711,11 @@ function clocksSection() {
 }
 
 function renderHome() {
+  // a link into the app (applyLink) opens once the data is in and the first-run question is answered
+  if (pendingLink && user && access === 'ok' && records && projects && !loadErr && (shopOf || shopDocSeen) && !(pendingInvite && !inviteLater())) {
+    if (!(modeAsked || needMode())) { applyLink(); return; }
+    if (tab !== 'home') { show('home'); return; }
+  }
   if (tab === 'schedule') renderSchedule();
   if (tab === 'timesheet') renderTimesheet();
   try { syncClockListen(); } catch { /* first call can come before the clock code below has loaded */ }
@@ -667,6 +751,18 @@ function renderHome() {
     return;
   }
   if (!records || !projects) { box.innerHTML = '<p class="sh-muted sh-pad">Loading your shop…</p>'; return; }
+  if (!shopOf && !shopDocSeen) {
+    // wait for the account's saved mode (a moment); never longer than 3 s
+    if (!modeWait) modeWait = setTimeout(() => { shopDocSeen = true; renderHome(); }, 3000);
+    box.innerHTML = '<p class="sh-muted sh-pad">Loading your shop…</p>'; return;
+  }
+  const ask = modeAsked || needMode();
+  modeAsked = ask;
+  document.querySelector('.sh-tabs').hidden = ask; // just the question until it's answered
+  $('shGear').hidden = ask;
+  eyebrow();
+  schedTabShown();
+  if (ask) { $('shEyebrow').textContent = 'Garage Terminal'; box.innerHTML = modeHtml(); return; }
 
   const today = dayKey();
   const cust = custOn();
@@ -777,7 +873,7 @@ function tourSteps() {
   const cust = custOn(), emp = !!shopOf, P = (shopOf && shopOf.perms) || {};
   const clockCard = () => document.querySelector('#p-home section[aria-label="Shop clock"]');
   const steps = [];
-  steps.push({ tab: 'home', title: emp ? `Welcome to ${esc(shopOf.shopName || 'the shop')}` : 'Welcome to Garage Terminal Shop',
+  steps.push({ tab: 'home', title: emp ? `Welcome to ${esc(shopOf.shopName || 'the shop')}` : custOn() ? 'Welcome to Garage Terminal Shop' : 'Welcome to Garage Terminal',
     text: emp ? `<p>A quick look at where things are. It takes about a minute.</p><p>You're signed in as <b>${esc((ROLES[shopOf.role] || ROLES.tech).label)}</b>, so you see what your role allows.</p>`
       : `<p>Your jobs, customers, machines, parts and schedule in one app. Here's a one-minute look around.</p>` });
   if (emp && mustClock()) steps.push({ tab: 'home', target: clockCard, title: 'Clock in for the day', text: '<p>Tap <b>Clock in</b> when you start. Take breaks and clock out here too; your hours go on the timesheet.</p><p>Job clocks need you clocked in first.</p>' });
@@ -809,7 +905,7 @@ function runTour() {
 }
 let tourChecked = false;
 function maybeTour() {
-  if (tourChecked || !user || access !== 'ok' || !records || !projects || loadErr || pendingInvite) return;
+  if (tourChecked || !user || access !== 'ok' || !records || !projects || loadErr || pendingInvite || modeAsked || (!shopOf && !shopDocSeen)) return;
   tourChecked = true;
   if (!tourDone()) setTimeout(() => { if (tab === 'home') runTour(); }, 400);
 }
@@ -897,7 +993,7 @@ function teamSection() {
   if (shopOf) {
     return `<section class="sh-set" aria-labelledby="h-team"><h2 class="sh-h2" id="h-team">Your shop</h2>
       <p class="sh-setnow">You're in ${esc(shopOf.shopName || 'the shop')} as ${esc((ROLES[shopOf.role] || ROLES.tech).label)}.</p>
-      <p class="sh-foot" style="margin:0">${esc(shopOf.ownerName || 'The owner')} manages the team. Your own Logbook (garageterminal.com/apps/logbook) stays yours.</p>
+      <p class="sh-foot" style="margin:0">${esc(shopOf.ownerName || 'The owner')} manages the team. Your own garage stays yours.</p>
       <div class="sh-formbtns"><button type="button" class="sh-btn" data-toown>Switch to my own garage</button><button type="button" class="sh-btn ghost" data-leaveshop>Leave this shop</button></div>
       <p class="sh-foot" style="margin:0">Switch to my own garage opens your own machines, jobs and parts on this device; you stay signed in and on the team, and can switch back any time.</p></section>`;
   }
@@ -1115,6 +1211,8 @@ $('p-settings').addEventListener('click', (e) => {
   if (!e.target.closest('[data-shopmode]')) return;
   if (shopOf) return;
   setCustOn(!custOn());
+  saveMode(custOn() ? 'shop' : 'home');
+  eyebrow();
   // Job_Board reads the setting when it opens: reload it if it's already open
   const f = $('p-jobs').querySelector('iframe');
   if (f) f.src = FRAMES.jobs;
@@ -1172,3 +1270,5 @@ function netBar() {
 window.addEventListener('online', netBar);
 window.addEventListener('offline', netBar);
 netBar();
+
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b && modeAsked) setMode(b.dataset.mode); });

@@ -71,7 +71,7 @@ export async function openAdd(spec, dlg) {
   }
   if (!machines.length) {
     show(dlg, `<h2>Add to a vehicle or engine</h2>${chartBox(spec)}<p class="msg">There are no engines or vehicles in your Logbook yet. Add one there first.</p>
-      <div class="btns"><button type="button" class="btn ghost" data-close>Close</button><a class="btn" href="/apps/logbook" style="text-decoration:none">Open the Logbook</a></div>`);
+      <div class="btns"><button type="button" class="btn ghost" data-close>Close</button><a class="btn" href="/shop?tab=machines" target="_top" style="text-decoration:none">Open your machines</a></div>`);
     return;
   }
   const byName = (a, b) => dname(a).localeCompare(dname(b));
@@ -120,7 +120,7 @@ export async function openAdd(spec, dlg) {
       try { localStorage.setItem('gt-torque-last', id); } catch { /* fine */ }
       const name = dname(machines.find((m) => m.id === id) || {});
       show(dlg, `<h2>Added</h2><p class="msg ok">${esc(what)}: ${esc(spec.value)} ${esc(spec.unit)} is on ${esc(name)}'s torque specs, marked <b>From chart</b>.</p>
-        <div class="btns"><button type="button" class="btn ghost" data-close>Done</button><a class="btn" href="/apps/logbook" style="text-decoration:none">Open the Logbook</a></div>`);
+        <div class="btns"><button type="button" class="btn ghost" data-close>Done</button><a class="btn" href="/shop?tab=machines" target="_top" style="text-decoration:none">Open your machines</a></div>`);
     } catch (err) {
       save.disabled = false; msg.className = 'msg err'; msg.textContent = "Couldn't add it: " + (err.message || err.code);
     }
