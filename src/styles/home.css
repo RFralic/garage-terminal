@@ -83,3 +83,22 @@ h1{margin:0;font-family:var(--mono);font-weight:700;font-size:clamp(32px,6vw,62p
   .apps:not([data-view="list"]) .app-main .fav-btn{grid-column:3;grid-row:1;margin:0 -10px 0 0}
   .apps:not([data-view="list"]) .app-main .apphead p,.apps:not([data-view="list"]) .app-main .includes{grid-column:1/-1}
 }
+
+/* Main card (Garage Terminal): checklist, beta box, screenshot on wide screens, note for Logbook/Job_Board users */
+.app-main .main-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+.app-main .beta{color:#F2B45A;border-color:#F2B45A}
+.app-main .ticks{list-style:none;margin:2px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px 20px;font-size:14px;line-height:1.45;color:var(--soft)}
+.app-main .ticks li{padding-left:22px;position:relative}
+.app-main .ticks li::before{content:"";position:absolute;left:2px;top:6px;width:10px;height:6px;border-left:2px solid var(--green);border-bottom:2px solid var(--green);transform:rotate(-45deg)}
+.app-main .betabox{display:flex;flex-direction:column;gap:2px;border:1px solid #F2B45A;background:rgba(242,180,90,.08);border-radius:10px;padding:10px 14px;max-width:640px}
+.app-main .betabox b{color:#F2B45A;font-size:15px}
+.app-main .betabox span{font-size:14px;line-height:1.5;color:var(--soft)}
+.app-main .apphead p.moved{font-size:13px;color:var(--muted);margin:0}
+.app-main .guide-link{font-size:14px!important;font-weight:400!important;color:var(--soft)!important}
+.app-main .main-shot{display:none}
+@media (min-width:900px){.apps:not([data-view="list"]) .app-main .main-shot{display:block;width:200px!important;height:auto!important;border-radius:22px!important;border:1px solid var(--line-2);box-shadow:0 18px 44px rgba(0,0,0,.45);flex:none;align-self:center}}
+.apps[data-view="list"] .app-main .ticks,.apps[data-view="list"] .app-main .betabox,.apps[data-view="list"] .app-main .moved,.apps[data-view="list"] .app-main .guide,.apps[data-view="list"] .app-main .main-text>p:not(.meta){display:none}
+@media (max-width:560px){
+  .apps:not([data-view="list"]) .app-main .ticks,.apps:not([data-view="list"]) .app-main .betabox{grid-column:1/-1}
+  .apps:not([data-view="list"]) .app-main .main-shot{display:none}
+}
