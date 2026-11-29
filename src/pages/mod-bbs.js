@@ -5,15 +5,15 @@
 //   Add        search site accounts by handle -> Add (in immediately)
 //   Denied     denied in the last 30 days: Let them in / Clear the wait
 //   Removed    removed members: Let them back in
-//   Settings   door word, require a passcode, "From the sysop" notice (sysop only)
+//   Settings   door word, require a passcode, "From the sysop" notice, where your request emails go (sysop only)
 //   Boards     add, rename, reorder, archive / restore boards (sysop only)
 //
 // Every change goes through the `bbs` Cloud Function (functions/bbs.js), which
 // re-checks powers and writes the mod log. Emails go out from Cloud Functions.
 
 import { el, timeEl } from '../lib/ui.js';
-import { collection, getDocs } from 'firebase/firestore';
-import { db } from '../lib/firebase.js';
+import { collection, getDocs, doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
+import { db, auth } from '../lib/firebase.js';
 import {
   bbsAction, getConfig, loadRequests, watchRequests, loadMembers, loadDenied, loadRemoved, byRank, roleLabel,
 } from '../lib/bbs.js';
@@ -155,6 +155,19 @@ export async function renderBbs(body, who, requestCount = 0) {
     const notice = el('textarea', { class: 'field area-field', id: 'bbs-notice', rows: 3, maxlength: '1000' });
     notice.value = c.notice || '';
     const status = el('p', { class: 'field-status', role: 'status' });
+    const me = auth.currentUser?.uid;
+    const nref = me ? doc(db, 'notifyEmails', me) : null;
+    const notify = el('input', { class: 'field', id: 'bbs-notify', type: 'email', maxlength: '254', autocomplete: 'off', placeholder: 'Your sign-in email' });
+    try { if (nref) notify.value = (await getDoc(nref)).get('email') || ''; } catch { /* leave it empty */ }
+    const saveNotify = async () => {
+      const v = notify.value.trim();
+      if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { status.textContent = 'That doesn’t look like an email address.'; return; }
+      status.textContent = 'saving…';
+      try {
+        if (v) await setDoc(nref, { email: v }); else await deleteDoc(nref);
+        status.textContent = v ? `Request emails will go to ${v}.` : 'Request emails will go to your sign-in email.';
+      } catch (err) { status.textContent = err.message; }
+    };
     const save = async (patch, msg) => {
       status.textContent = 'saving…';
       try { await bbsAction('settings.update', patch); status.textContent = msg; } catch (err) { status.textContent = err.message; }
@@ -172,6 +185,10 @@ export async function renderBbs(body, who, requestCount = 0) {
       el('div', { class: 'setting' },
         el('label', { class: 'field-label', for: 'bbs-notice' }, '“From the sysop” notice (on the BBS home; empty hides it)'), notice,
         btn('Save notice', () => save({ notice: notice.value }, 'Notice saved.'), 'btn primary')),
+      el('div', { class: 'setting' },
+        el('label', { class: 'field-label', for: 'bbs-notify' }, 'Send BBS request emails to'), notify,
+        line('Where your “New BBS request” emails go. Leave it empty to use your sign-in email. Only you can see this.', 'mutedt small'),
+        btn('Save email', saveNotify, 'btn')),
       status);
   }
 }
