@@ -1172,7 +1172,7 @@ $('p-settings').addEventListener('click', (e) => {
 // The Morning Brief's settings (briefs/{uid}, sent by scripts/send-briefs.mjs), set up here for a
 // home garage: maintenance coming due on your own machines, by email to your sign-in address.
 // "Only when something comes due" = mode 'maintenance'; a daily or weekly summary = mode 'brief'.
-// Calendar, Pantry and the other sections stay on /apps/morning-brief (More options).
+// Calendar, Pantry and the other sections stay on /apps/morning-brief (not linked from here).
 let briefCfg = null;
 let briefStatus = {};
 let briefMsg = '';
@@ -1211,7 +1211,6 @@ function maintMailSection() {
         </div>
         <div class="sh-formbtns"><button type="submit" class="sh-btn">Save</button><button type="button" class="sh-btn ghost" data-brieftest>Send a test now</button></div>
         <p class="sh-foot" id="shBriefMsg" role="status" style="margin:0">${esc(briefMsg || st)}</p>
-        <p class="sh-foot" style="margin:0"><a href="/apps/morning-brief" style="color:var(--accent)">More options</a>: add your calendar, the Pantry and other sections to a full Morning Brief.</p>
       </form>
     </section>`;
 }
