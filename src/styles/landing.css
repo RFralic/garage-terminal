@@ -92,7 +92,7 @@ html.landing .sh-app { display: none; }
 .ld-homeend b:first-child { color: var(--ok); }
 
 /* Pricing: shop plans lead; both home plans share one smaller column */
-.ld-prices { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+.ld-prices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 20px; align-items: stretch; }
 .ld-shopcol, .ld-homecol { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ld-shopcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
 .ld-colhead { font: 500 12px var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--steel); }
