@@ -90,3 +90,16 @@ html.landing .sh-app { display: none; }
 .ld-homelink span { color: var(--ok); font-size: 16px; }
 .ld-homeend { margin: 8px 0 0; max-width: 560px; padding: 14px 18px; border-radius: 12px; border: 1px solid rgba(108, 196, 140, .45); background: rgba(108, 196, 140, .08); color: #c9d0ca; font-size: 15px; line-height: 1.5; }
 .ld-homeend b:first-child { color: var(--ok); }
+
+/* Pricing: shop plans lead; both home plans share one smaller column */
+.ld-prices { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 20px; align-items: stretch; }
+.ld-shopcol, .ld-homecol { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ld-shopcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+.ld-colhead { font: 500 12px var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--steel); }
+.ld-homecol { gap: 10px; }
+.ld-shopcards { flex: 1; }
+.ld-homecard { flex: 1; }
+.ld-homecard { padding: 16px 20px; }
+.ld-homecard ul { margin-top: 10px; }
+@media (max-width: 820px) { .ld-prices { grid-template-columns: 1fr; } }
+.ld-freebadge { flex: 0 1 auto; max-width: 100%; box-sizing: border-box; }

@@ -85,7 +85,7 @@
       <p class="ld-lede">Jobs, customers, parts, scheduling and time clocks in one app that lives on your phone. Built for the bench, priced for the whole shop.</p>
       <div class="ld-row"><button type="button" class="ld-btn primary" data-signin>Start free</button><a class="ld-btn ghost" href="#ld-how">See how it works</a></div>
       <p class="ld-note"><b style="color:var(--warn)">Free while in beta</b> · Sign in with Google · Works on any phone</p>
-      <a class="ld-homelink" href="#ld-home"><b>Not a shop?</b> Track maintenance on your own machines, free for 5 small engines and 3 vehicles <span aria-hidden="true">↓</span></a>
+      <a class="ld-homelink" href="#ld-home"><b>Not a shop?</b> Track maintenance on your own machines, free for up to 5 small engines and 3 vehicles <span aria-hidden="true">↓</span></a>
       <p class="ld-msg" role="status" data-signmsg></p>
     </div>
     <div class="ld-phones">
@@ -143,7 +143,7 @@
   <section id="ld-home" class="ld-wrap ld-sec" aria-labelledby="ld-home-h">
     <div class="ld-homehead">
       <div style="flex:1 1 520px;min-width:0"><span class="ld-eyebrow">Not a shop? Start with your own garage</span><h2 class="ld-h2" id="ld-home-h">Every machine you own, kept up on time.</h2><p class="ld-lede">The mower, the saw, the snowblower, the ATV, the truck and the tractor. Know what's due, what you did last time, and what's on the shelf.</p></div>
-      <span class="ld-freebadge">Free for 5 small engines and 3 vehicles</span>
+      <span class="ld-freebadge">Free for up to 5 small engines and 3 vehicles · Unlimited with Home Garage Plus</span>
     </div>
     <div class="ld-grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:28px">
       <div class="ld-homeitem"><div class="ld-phone"><img src="/img/guide/home-garage-due.jpg" alt="Due list showing an overdue spark plug and services due soon" loading="lazy" width="780" height="1688"></div>
@@ -157,15 +157,23 @@
 
   <section id="ld-pricing" class="ld-wrap ld-sec" aria-labelledby="ld-price-h">
     <div><span class="ld-eyebrow">Pricing</span><h2 class="ld-h2" id="ld-price-h">Free while we're in beta.</h2><p class="ld-lede">Everything is free during the beta. When plans start, shops that joined early keep a founding price for as long as they stay.</p></div>
-    <div class="ld-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
-      <div class="ld-card ld-tier"><div class="nm">Home Garage</div><div class="pr">Free</div><div class="for">5 small engines and 3 vehicles of your own</div>
-        <ul><li>Logbook, specs and maintenance due</li><li>Your own projects and parts</li><li>All the shop tools</li></ul></div>
-      <div class="ld-card ld-tier"><div class="nm">Home Garage Plus</div><div class="pr">Free <small>in beta</small></div><div class="for">For bigger garages</div>
-        <ul><li>Everything in Home Garage</li><li>Unlimited engines and vehicles</li><li>Share your garage with your household</li></ul></div>
-      <div class="ld-card ld-tier"><div class="nm">Pro Shop</div><div class="pr">Free <small>in beta</small></div><div class="for">For a one-person shop</div>
-        <ul><li>Everything in Home Garage Plus</li><li>Customer jobs, invoices and receipts</li><li>Customers, schedule, pickup and delivery</li><li>Job clock</li></ul></div>
-      <div class="ld-card ld-tier pick"><div class="nm">Pro + Employees</div><div class="pr">Free <small>in beta</small></div><div class="for">The whole team, however many</div>
-        <ul><li>Everything in Pro Shop</li><li>Unlimited employees</li><li>Roles and permissions</li><li>Shop clock and approved timesheets</li></ul></div>
+    <div class="ld-prices">
+      <div class="ld-homecol">
+        <span class="ld-colhead">For your own garage</span>
+        <div class="ld-card ld-tier ld-homecard"><div class="nm">Home Garage</div><div class="pr">Free</div><div class="for">Up to 5 small engines and 3 vehicles</div>
+          <ul><li>Logbook and maintenance due</li><li>Your own parts and all the tools</li></ul></div>
+        <div class="ld-card ld-tier ld-homecard"><div class="nm">Home Garage Plus</div><div class="pr">Free <small>in beta</small></div><div class="for">No limit on machines</div>
+          <ul><li>Unlimited engines and vehicles</li><li>Share with your household</li></ul></div>
+      </div>
+      <div class="ld-shopcol">
+        <span class="ld-colhead">For repair shops</span>
+        <div class="ld-shopcards">
+          <div class="ld-card ld-tier"><div class="nm">Pro Shop</div><div class="pr">Free <small>in beta</small></div><div class="for">For a one-person shop</div>
+            <ul><li>Everything in Home Garage Plus</li><li>Customer jobs, invoices and receipts</li><li>Customers, schedule, pickup and delivery</li><li>Job clock</li></ul></div>
+          <div class="ld-card ld-tier pick"><div class="nm">Pro + Employees</div><div class="pr">Free <small>in beta</small></div><div class="for">The whole team, however many</div>
+            <ul><li>Everything in Pro Shop</li><li>Unlimited employees</li><li>Roles and permissions</li><li>Shop clock and approved timesheets</li></ul></div>
+        </div>
+      </div>
     </div>
     <p class="ld-note">Prices for the paid plans will be posted before the beta ends; early shops lock in a founding price. Every paid plan starts with a 14-day free trial.</p>
   </section>
@@ -184,7 +192,7 @@
       <div class="ld-qa"><h3>Do I pay per employee?</h3><p>No. One flat price for the whole shop.</p></div>
       <div class="ld-qa"><h3>How do I get my customers in?</h3><p>Add them as they come in. Their history builds itself job by job.</p></div>
       <div class="ld-qa"><h3>Is my data private?</h3><p>Each shop only ever sees its own data, and your employees only see what you allow. Home garages are private to you.</p></div>
-      <div class="ld-qa"><h3>I'm not a shop. Is it for me?</h3><p>Yes. Track your own mowers, saws, ATVs, trucks and tractors: maintenance reminders, service history and a garage inventory. Free for 5 small engines and 3 vehicles.</p></div>
+      <div class="ld-qa"><h3>I'm not a shop. Is it for me?</h3><p>Yes. Track your own mowers, saws, ATVs, trucks and tractors: maintenance reminders, service history and a garage inventory. Home Garage is free for up to 5 small engines and 3 vehicles; Home Garage Plus has no limit.</p></div>
     </div>
     <p style="margin:0;color:var(--muted)">Want the details? <a href="/shop/guide">Read the step-by-step guide</a>, with pictures of every screen.</p>
   </section>
@@ -195,7 +203,7 @@
     <button type="button" class="ld-btn primary" data-signin style="min-height:56px;padding:0 28px;font-size:18px">Start free with Google</button>
     <p class="ld-msg" role="status" data-signmsg></p>
     <p class="ld-note">Free during beta · Your shop's data stays yours</p>
-    <p class="ld-homeend"><b>Just your own garage?</b> Sign in the same way and pick <b>My own garage</b>. Maintenance reminders, service history and a garage inventory, free for 5 small engines and 3 vehicles.</p>
+    <p class="ld-homeend"><b>Just your own garage?</b> Sign in the same way and pick <b>My own garage</b>. Maintenance reminders, service history and a garage inventory, free for up to 5 small engines and 3 vehicles, or unlimited with Home Garage Plus.</p>
   </section>
   </main>
 
