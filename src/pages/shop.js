@@ -172,6 +172,7 @@ document.querySelector('.sh-tabs').addEventListener('click', (e) => {
 // ---------- data ------------------------------------------------------------------------
 
 let user = null;
+let authKnown = false; // Firebase has said whether someone is signed in on this device
 let access = 'loading'; // loading | guest | waiting (signed in, not allowed yet) | ok
 let records = null;
 let projects = null;
@@ -349,6 +350,7 @@ watchSession((s) => {
 onAuthStateChanged(auth, (u) => {
   const was = user && user.uid;
   user = u;
+  authKnown = true;
   if (u && access === 'ok') startData();
   else { unsubs.forEach((x) => x()); unsubs = []; records = projects = null; memberUnsubs.forEach((x) => x()); memberUnsubs = []; shopOf = null; pendingInvite = null; rememberShop(); }
   // pages already open in a tab sign in or out with the app (startData reloads them once it knows whose shop)
@@ -711,6 +713,7 @@ function clocksSection() {
 }
 
 function renderHome() {
+  showLanding(authKnown && !user);
   // a link into the app (applyLink) opens once the data is in and the first-run question is answered
   if (pendingLink && user && access === 'ok' && records && projects && !loadErr && (shopOf || shopDocSeen) && !(pendingInvite && !inviteLater())) {
     if (!(modeAsked || needMode())) { applyLink(); return; }
@@ -1272,3 +1275,22 @@ window.addEventListener('offline', netBar);
 netBar();
 
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b && modeAsked) setMode(b.dataset.mode); });
+
+// ---------- landing page for visitors who aren't signed in (shop/index.html #landing) ----------
+function showLanding(on) {
+  const el = $('landing');
+  if (!el || el.hidden === !on) return;
+  el.hidden = !on;
+  document.documentElement.classList.toggle('landing', on);
+  if (on) document.title = 'Garage Terminal Shop · Shop app for small engine and repair shops';
+  else document.title = 'Garage Terminal Shop';
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('#landing [data-signin]');
+  if (!b) return;
+  const msg = (b.closest('section') || document).querySelector('[data-signmsg]');
+  try { await signInWithGoogle(); } catch (err) {
+    if (err && err.code === 'auth/popup-closed-by-user') return;
+    if (msg) msg.textContent = "Couldn't sign in: " + (err.message || err.code);
+  }
+});
