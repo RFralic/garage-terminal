@@ -77,3 +77,11 @@ html.landing .sh-app { display: none; }
 .ld-beta { margin: 0; padding: 9px 20px; text-align: center; background: rgba(224, 166, 64, .12); border-bottom: 1px solid rgba(224, 166, 64, .45); color: #f0d6a6; font-size: 14px; line-height: 1.4; }
 .ld-beta b { display: inline-block; margin-right: 8px; padding: 1px 8px; border-radius: 999px; background: var(--warn); color: #1a1206; font: 700 12px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; }
 .ld-badge { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--warn); color: #1a1206; font: 700 11px var(--f-mono); letter-spacing: .08em; vertical-align: 1px; }
+
+/* Your own garage section */
+.ld-homehead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; }
+.ld-freebadge { flex: none; padding: 8px 14px; border-radius: 999px; background: rgba(108, 196, 140, .12); border: 1px solid var(--ok); color: var(--ok); font-weight: 600; font-size: 14px; }
+.ld-homeitem { display: flex; flex-direction: column; gap: 12px; }
+.ld-homeitem .ld-phone { width: 100%; max-width: 270px; align-self: center; }
+.ld-homeitem h3 { margin: 4px 0 0; font: 700 22px var(--f-display); }
+.ld-homeitem p { margin: 0; color: var(--muted); line-height: 1.55; }
