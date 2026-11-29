@@ -68,6 +68,7 @@
 <!-- Visitors who aren't signed in see this landing page (src/styles/landing.css); shop.js (showLanding) shows it
      and hides the app, and the app takes over once they sign in. Prices aren't set yet: plans show what's in them. -->
 <div id="landing" hidden>
+  <p class="ld-beta"><b>Beta</b> Garage Terminal is free while it's in beta: every feature, for your garage or your shop.</p>
   <header class="ld-top"><div class="ld-wrap">
     <a class="ld-brand" href="/"><img src="/favicon.svg" alt="" width="36" height="36">GARAGE TERMINAL <b>SHOP</b></a>
     <nav class="ld-nav" aria-label="Page">
@@ -79,11 +80,11 @@
   <main>
   <section class="ld-wrap ld-hero" aria-labelledby="ld-h1">
     <div class="ld-hero-text">
-      <span class="ld-eyebrow">For small engine &amp; repair shops</span>
+      <span class="ld-eyebrow">For small engine &amp; repair shops <span class="ld-badge">Beta · Free</span></span>
       <h1 id="ld-h1">Your whole shop.<br><span>One phone.</span></h1>
       <p class="ld-lede">Jobs, customers, parts, scheduling and time clocks in one app that lives on your phone. Built for the bench, priced for the whole shop.</p>
       <div class="ld-row"><button type="button" class="ld-btn primary" data-signin>Start free</button><a class="ld-btn ghost" href="#ld-how">See how it works</a></div>
-      <p class="ld-note">Free during beta · Sign in with Google · Works on any phone</p>
+      <p class="ld-note"><b style="color:var(--warn)">Free while in beta</b> · Sign in with Google · Works on any phone</p>
       <p class="ld-msg" role="status" data-signmsg></p>
     </div>
     <div class="ld-phones">
