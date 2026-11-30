@@ -391,3 +391,16 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 .fl-two label { display: flex; flex-direction: column; gap: 4px; }
 .fl-two select { min-height: 46px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: 16px var(--f-body); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.fl-issue { align-items: flex-start; }
+.fl-issueacts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.fl-fix { min-height: 40px; padding: 0 12px; font-size: 14px; }
+.fl-issueform { flex-direction: column; align-items: stretch; gap: 8px; }
+.fl-issueform input[name="text"] { min-height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: 16px var(--f-body); }
+.fl-lbl { font-size: 13px; color: var(--muted); }
+.fl-sev { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.fl-sev label, .fl-check { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; }
+.fl-sev input, .fl-check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.fl-rrf { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.fl-rrf .sh-linkbtn { margin-left: auto; color: var(--accent); }
+.fl-fixed summary { min-height: 40px; }
+.sh-tabs button[data-tab="maint"] { font-size: 10px; letter-spacing: -.01em; }

@@ -1,7 +1,7 @@
 // Fleet mode rules (src/fleet/fleet.js). Pure logic, no emulator needed.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addReading, askGap, cfgOf, isUnit, lastAskDay, meterNow, nextAskDay, nextUnit, perDay, readingProblem, readingState, unitCompare } from '../src/fleet/fleet.js';
+import { addIssue, addReading, askGap, fixIssue, fixedIssues, openIssues, cfgOf, isUnit, lastAskDay, meterNow, nextAskDay, nextUnit, perDay, readingProblem, readingState, unitCompare } from '../src/fleet/fleet.js';
 
 const at = (key, h = 12) => new Date(`${key}T${String(h).padStart(2, '0')}:00:00`).toISOString();
 const ms = (key, h = 12) => Date.parse(at(key, h));
@@ -66,5 +66,26 @@ describe('readings', () => {
     assert.equal(p.readings[2].v, 3268);
     const many = { readings: Array.from({ length: 60 }, (_, i) => ({ at: at('2026-01-01'), v: i })) };
     assert.equal(addReading(many, 99).readings.length, 60);
+  });
+});
+
+describe('issues', () => {
+  test('log, sort and fix', () => {
+    let r = { kind: 'engine' };
+    assert.equal(addIssue(r, { text: '  ' }), null);
+    r = { ...r, ...addIssue(r, { text: 'Seat torn', sev: 'note', id: 'a', at: '2026-11-01T10:00:00Z' }) };
+    r = { ...r, ...addIssue(r, { text: 'PTO slipping', sev: 'stop', id: 'b', at: '2026-11-02T10:00:00Z' }) };
+    r = { ...r, ...addIssue(r, { text: 'Leaking hydraulic line', sev: 'bogus', id: 'c', at: '2026-11-03T10:00:00Z' }) };
+    assert.deepEqual(openIssues(r).map((x) => x.id), ['b', 'c', 'a']);
+    assert.equal(openIssues(r)[1].sev, 'soon');
+    r = { ...r, ...fixIssue(r, 'b', { note: 'New clutch pack', name: 'Luis', at: '2026-11-04T10:00:00Z' }) };
+    assert.deepEqual(openIssues(r).map((x) => x.id), ['c', 'a']);
+    assert.equal(fixedIssues(r)[0].fixed.note, 'New clutch pack');
+  });
+  test('open issues are always kept, fixed ones trimmed', () => {
+    let r = { issues: Array.from({ length: 40 }, (_, i) => ({ id: 'f' + i, text: 'x', at: '2026-01-01', fixed: { at: `2026-01-${String(i % 28 + 1).padStart(2, '0')}` } })) };
+    r = { ...r, ...addIssue(r, { text: 'Open one', id: 'o' }) };
+    assert.equal(openIssues(r).length, 1);
+    assert.equal(fixedIssues(r).length, 30);
   });
 });

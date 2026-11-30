@@ -133,3 +133,27 @@ export function nextUnit(units) {
   const top = Math.max(...mine.map(([, , n]) => +n));
   return prefix + String(top + 1).padStart(width, '0');
 }
+
+// ---------- issues ----------------------------------------------------------------------------
+// A problem someone noticed on a unit ("PTO slipping", "cracked windshield"):
+//   issues  [{id, text, sev: 'stop' | 'soon' | 'note', at, by, name, fixed?: {at, by, name, note}}]
+// Open ones show on the Maintenance tab and the unit's page until marked fixed. Every open issue is
+// kept; fixed ones are trimmed to the newest 30.
+export const SEV = { stop: "Don't run it", soon: 'Fix soon', note: 'Can still run' };
+const SEV_RANK = { stop: 0, soon: 1, note: 2 };
+export const MAX_FIXED = 30;
+const issuesOf = (r) => (Array.isArray(r && r.issues) ? r.issues.filter((x) => x && x.id && String(x.text || '').trim()) : []);
+export const openIssues = (r) => issuesOf(r).filter((x) => !x.fixed)
+  .sort((a, b) => (SEV_RANK[a.sev] ?? 2) - (SEV_RANK[b.sev] ?? 2) || String(b.at).localeCompare(String(a.at)));
+export const fixedIssues = (r) => issuesOf(r).filter((x) => x.fixed).sort((a, b) => String(b.fixed.at).localeCompare(String(a.fixed.at)));
+const trim = (list) => { const open = list.filter((x) => !x.fixed); const fixed = list.filter((x) => x.fixed).sort((a, b) => String(b.fixed.at).localeCompare(String(a.fixed.at))).slice(0, MAX_FIXED); return [...open, ...fixed]; };
+/** The record change for a new issue; '' text is refused (returns null). */
+export function addIssue(r, { text, sev = 'soon', by = '', name = '', at = new Date().toISOString(), id = Math.random().toString(36).slice(2, 10) } = {}) {
+  const t = String(text || '').trim().slice(0, 300);
+  if (!t) return null;
+  return { issues: trim([...issuesOf(r), { id, text: t, sev: SEV[sev] ? sev : 'soon', at, by, name }]) };
+}
+/** The record change for marking an issue fixed. */
+export function fixIssue(r, id, { note = '', by = '', name = '', at = new Date().toISOString() } = {}) {
+  return { issues: trim(issuesOf(r).map((x) => (x.id === id ? { ...x, fixed: { at, by, name, note: String(note || '').trim().slice(0, 300) } } : x))) };
+}

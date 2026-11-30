@@ -13,7 +13,7 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase.js';
 import { dueList } from '../brief/brief.js';
-import { DEFAULT_CFG, addReading, cfgOf, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare } from '../fleet/fleet.js';
+import { DEFAULT_CFG, SEV, addIssue, addReading, fixIssue, fixedIssues, openIssues, cfgOf, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare } from '../fleet/fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -35,8 +35,10 @@ let openId = '';           // the unit open on the Units tab ('' = the list)
 let q = '';                // Units search
 let kindPick = 'all';      // Units filter: all | vehicle | engine
 let flash = {};            // unit id -> a message under its reading box
-let downOpen = false;      // "Mark down for repair" note box open
+let downOpen = false;      // "Mark out of service" note box open
 let unitMsg = '';
+let issueOpen = false;     // "+ Log an issue" form open on the unit page
+let fixSure = '';         // the issue whose Fixed button was tapped once
 let focusAfter = '';      // Readings tab: the unit whose box gets the cursor after a save
 
 export const fleetCfg = () => cfg;
@@ -55,18 +57,19 @@ function statusOf(r, today = dayKey()) {
   const worst = r.down && r.down.on ? 'down' : due.some((d) => d.state === 'over') ? 'over' : due.some((d) => d.state === 'soon') ? 'soon' : 'ok';
   return { m, due, worst };
 }
-const PILL = { down: ['steel', 'Down'], over: ['over', 'Overdue'], soon: ['warn', 'Due soon'], ok: ['ok', 'OK'] };
+const PILL = { down: ['steel', 'Out of service'], over: ['over', 'Overdue'], soon: ['warn', 'Due soon'], ok: ['ok', 'OK'] };
 const unitChip = (r, big) => `<span class="fl-unit${big ? ' big' : ''}${r.unit ? '' : ' none'}">${esc(r.unit || '—')}</span>`;
 // Redraw a panel without losing what's being typed: inputs keep their text, and the cursor stays put.
 const inKey = (i) => { const f = i.closest('form'); return [f ? f.dataset.fread || (f.matches('[data-funitnum]') ? 'num' : f.matches('[data-fdown]') ? 'down' : '') : '', i.name, i.id].join('|'); };
 function keepInputs(box, draw) {
-  const typed = new Map([...box.querySelectorAll('input')].filter((i) => i.value && i.dataset.typed).map((i) => [inKey(i), i.value]));
+  const textLike = (i) => !['radio', 'checkbox', 'submit', 'button'].includes(i.type);
+  const typed = new Map([...box.querySelectorAll('input')].filter((i) => textLike(i) && i.value && i.dataset.typed).map((i) => [inKey(i), i.value]));
   const a = document.activeElement;
   const focus = box.contains(a) && a.tagName === 'INPUT' ? inKey(a) : '';
   draw();
   for (const i of box.querySelectorAll('input')) {
     const k = inKey(i);
-    if (typed.has(k)) { i.value = typed.get(k); i.dataset.typed = '1'; }
+    if (textLike(i) && typed.has(k)) { i.value = typed.get(k); i.dataset.typed = '1'; }
     if (focus && k === focus) i.focus();
   }
 }
@@ -77,12 +80,18 @@ export function initFleet(c) {
   ctx = c;
   $('p-units').addEventListener('click', onUnitsClick);
   $('p-units').addEventListener('submit', onSubmit);
-  $('p-units').addEventListener('input', (e) => { e.target.dataset.typed = '1'; if (e.target.id === 'flSearch') { q = e.target.value; drawList(); } });
+  $('p-units').addEventListener('input', (e) => { e.target.dataset.typed = '1'; const im = e.target.closest('[data-fissueform]'); if (im) im.querySelector('.fl-msg').textContent = ''; if (e.target.id === 'flSearch') { q = e.target.value; drawList(); } });
   $('p-readings').addEventListener('input', (e) => { e.target.dataset.typed = '1'; });
   $('p-readings').addEventListener('submit', onSubmit);
+  $('p-readings').addEventListener('click', (e) => { const b = e.target.closest('[data-fissue]'); if (b) { openUnit(b.dataset.fissue); issueOpen = true; renderUnits(); focusIssue(); } });
+  $('p-maint').addEventListener('click', (e) => {
+    const l = e.target.closest('[data-flog]'); if (l) { ctx.openMachine(l.dataset.flog); return; }
+    const u = e.target.closest('[data-funit]'); if (u) openUnit(u.dataset.funit);
+  });
   $('p-home').addEventListener('click', (e) => {
     const u = e.target.closest('[data-funit]'); if (u) { openUnit(u.dataset.funit); return; }
     if (e.target.closest('[data-freadings]')) ctx.show('readings');
+    if (e.target.closest('[data-fmaint]')) ctx.show('maint');
     if (e.target.closest('[data-funits]')) { openId = ''; ctx.show('units'); }
   });
 }
@@ -96,7 +105,40 @@ export function listenFleet(uid) {
   cfgUnsub = onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'fleet'), (d) => { cfg = cfgOf(d.exists() ? d.data() : null); ctx.changed(); }, () => {});
 }
 
-function openUnit(id) { openId = id; downOpen = false; unitMsg = ''; ctx.show('units'); }
+function openUnit(id) { openId = id; downOpen = false; issueOpen = false; fixSure = ''; unitMsg = ''; ctx.show('units'); }
+const focusIssue = () => { const i = $('p-units').querySelector('[data-fissueform] input[name="text"]'); if (i) i.focus(); };
+
+// Everything due across the fleet (worst first), and every open issue (Don't run it first)
+function dueAcross(today) {
+  return units().map((r) => ({ r, ...statusOf(r, today) }))
+    .flatMap((x) => x.due.filter((d) => d.state === 'over' || d.state === 'soon').map((d) => ({ ...x, d })))
+    .sort((a, b) => (a.d.state === b.d.state ? b.d.pct - a.d.pct : a.d.state === 'over' ? -1 : 1));
+}
+const SEV_RANK = { stop: 0, soon: 1, note: 2 };
+const issuesAcross = () => units().flatMap((r) => openIssues(r).map((i) => ({ r, i })))
+  .sort((a, b) => (SEV_RANK[a.i.sev] ?? 2) - (SEV_RANK[b.i.sev] ?? 2) || String(b.i.at).localeCompare(String(a.i.at)));
+const sevPill = (sev) => `<span class="sh-pill ${sev === 'stop' ? 'over' : sev === 'soon' ? 'warn' : 'steel'}">${esc(SEV[sev] || SEV.soon)}</span>`;
+const issueCard = ({ r, i }) => `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(nameOf(r))} · ${esc(ago(i.at))}${i.name ? ' by ' + esc(i.name) : ''}</span></span>${sevPill(i.sev)}</button>`;
+// toLog: open the unit's maintenance log in the Logbook (the Maintenance tab), else its Fleet page
+const dueCard = ({ r, d, m }, toLog) => `<button type="button" class="sh-card fl-card" ${toLog ? 'data-flog' : 'data-funit'}="${esc(r.id)}"${toLog ? ` aria-label="${esc(`${d.task}, ${r.unit || nameOf(r)}: open the maintenance log`)}"` : ''}>${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(d.task)}</b><span class="sh-sub">${esc(nameOf(r))} · ${esc(meterText(r, m))}</span></span><span class="sh-pill ${d.state === 'over' ? 'over' : 'warn'}">${esc(d.short || (d.state === 'over' ? 'Overdue' : 'Soon'))}</span></button>`;
+const downCard = (r) => `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(r.down.note || 'No reason given')}</b><span class="sh-sub">${esc(nameOf(r))} · since ${esc(ago(r.down.at))}</span></span></button>`;
+
+// ---------- Maintenance tab ----------------------------------------------------------------------
+
+export function renderMaint() {
+  const box = $('p-maint');
+  const today = dayKey();
+  const issues = issuesAcross();
+  const due = dueAcross(today);
+  const down = units().filter((r) => r.down && r.down.on).sort((a, b) => unitCompare(a.unit, b.unit));
+  const scroll = box.scrollTop;
+  box.innerHTML = `<section aria-labelledby="h-miss"><h2 class="sh-h2" id="h-miss">Open issues <small>${issues.length}</small></h2>${issues.length ? issues.map(issueCard).join('')
+      : '<p class="sh-empty">No open issues. Log one from a unit\'s page or the Readings tab.</p>'}</section>
+    <section aria-labelledby="h-mdue"><h2 class="sh-h2" id="h-mdue">Services due <small>${due.length}</small></h2>${due.length ? due.map((x) => dueCard(x, true)).join('') : '<p class="sh-empty">Nothing due. Every unit is on schedule.</p>'}</section>
+    ${down.length ? `<section aria-labelledby="h-mdown"><h2 class="sh-h2" id="h-mdown">Out of service <small>${down.length}</small></h2>${down.map(downCard).join('')}</section>` : ''}
+    <p class="sh-foot">Tap a service to open that unit's maintenance log and log it. Tap an issue to open the unit and mark it fixed.</p>`;
+  box.scrollTop = scroll;
+}
 
 async function saveUnit(id, patch) {
   await setDoc(doc(db, 'logbook', ctx.uid(), 'records', id), patch, { merge: true });
@@ -118,14 +160,14 @@ export function fleetHomeHtml() {
   const soon = st.filter((x) => !over.includes(x) && x.due.some((d) => d.state === 'soon'));
   const down = st.filter((x) => x.r.down && x.r.down.on);
   const stat = (n, label, cls, attr) => `<button type="button" class="sh-stat${n && cls ? ' ' + cls : ''}" ${attr}><b>${n}</b><span>${label}</span></button>`;
-  const stats = `<div class="sh-stats fl-stats">${stat(over.length, 'Overdue', 'over', 'data-funits')}${stat(soon.length, 'Due soon', 'warn', 'data-funits')}${stat(down.length, 'Down', 'steel', 'data-funits')}${stat(list.length, 'Units', '', 'data-funits')}</div>`;
+  const stats = `<div class="sh-stats fl-stats">${stat(over.length, 'Overdue', 'over', 'data-fmaint')}${stat(soon.length, 'Due soon', 'warn', 'data-fmaint')}${stat(down.length, 'Out of service', 'steel', 'data-funits')}${stat(list.length, 'Units', '', 'data-funits')}</div>`;
 
-  const dueRows = st.flatMap((x) => x.due.filter((d) => d.state === 'over' || d.state === 'soon').map((d) => ({ ...x, d })))
-    .sort((a, b) => (a.d.state === b.d.state ? b.d.pct - a.d.pct : a.d.state === 'over' ? -1 : 1));
-  const dueHtml = `<section aria-labelledby="h-fdue"><h2 class="sh-h2" id="h-fdue">Maintenance due <small>${dueRows.length}</small></h2>${dueRows.length
-    ? dueRows.slice(0, 8).map(({ r, d, m }) => `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(d.task)}</b><span class="sh-sub">${esc(nameOf(r))} · ${esc(meterText(r, m))}</span></span><span class="sh-pill ${d.state === 'over' ? 'over' : 'warn'}">${esc(d.short || (d.state === 'over' ? 'Overdue' : 'Soon'))}</span></button>`).join('')
-      + (dueRows.length > 8 ? `<button type="button" class="sh-linkbtn fl-more" data-funits>See all ${dueRows.length}</button>` : '')
-    : '<p class="sh-empty">Nothing due. Every unit is on schedule.</p>'}</section>`;
+  const dueRows = dueAcross(today);
+  const issues = issuesAcross();
+  const dueHtml = `<section aria-labelledby="h-fdue"><h2 class="sh-h2" id="h-fdue">Maintenance <small>${issues.length ? `${issues.length} issue${issues.length === 1 ? '' : 's'} · ` : ''}${dueRows.length} due</small></h2>${issues.length || dueRows.length
+    ? issues.slice(0, 2).map(issueCard).join('') + dueRows.slice(0, 3).map((x) => dueCard(x)).join('')
+      + (issues.length > 2 || dueRows.length > 3 ? `<button type="button" class="sh-btn ghost fl-wide" data-fmaint>See all on Maintenance</button>` : '')
+    : '<p class="sh-empty">Nothing due and no open issues.</p>'}</section>`;
 
   const rs = list.map((r) => ({ r, s: readingState(r, cfg, today) }));
   const inN = rs.filter((x) => x.s === 'in').length;
@@ -138,8 +180,7 @@ export function fleetHomeHtml() {
     ${behind.slice(0, 4).map(({ r, s }) => `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${s === 'never' ? 'No reading yet' : 'Last reading ' + esc(ago(lastReading(r).at))}</span></span><span class="sh-pill warn">${s === 'never' ? 'Missing' : 'Late'}</span></button>`).join('')}
     <button type="button" class="sh-btn ghost fl-wide" data-freadings>Log readings</button></section>`;
 
-  const downHtml = down.length ? `<section aria-labelledby="h-fdown"><h2 class="sh-h2" id="h-fdown">Down for repair <small>${down.length}</small></h2>${down.map(({ r }) =>
-    `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(r.down.note || 'Out of service')}</b><span class="sh-sub">${esc(nameOf(r))} · since ${esc(ago(r.down.at))}</span></span></button>`).join('')}</section>` : '';
+  const downHtml = down.length ? `<section aria-labelledby="h-fdown"><h2 class="sh-h2" id="h-fdown">Out of service <small>${down.length}</small></h2>${down.map(({ r }) => downCard(r)).join('')}</section>` : '';
 
   return stats + dueHtml + readHtml + downHtml + '<p class="sh-foot">Fleet mode is a private beta: only you can see it. Units are your Logbook machines, so services you log there count here.</p>';
 }
@@ -200,7 +241,7 @@ function unitHtml(r) {
   return `<div class="fl-unitpage">
     <button type="button" class="sh-linkbtn fl-back" data-fback>‹ All units</button>
     <div class="fl-head">${unitChip(r, true)}<div style="min-width:0"><h2>${esc(nameOf(r))}</h2>${kindLine ? `<span class="sh-sub">${esc(kindLine)}</span>` : ''}</div></div>
-    ${down ? `<div class="sh-card fl-downcard" style="cursor:default"><span style="flex:1"><b>Down for repair</b><span class="sh-sub">${esc(r.down.note || 'Out of service')} · since ${esc(ago(r.down.at))}</span></span><button type="button" class="sh-btn ghost" data-fup>Back in service</button></div>` : ''}
+    ${down ? `<div class="sh-card fl-downcard" style="cursor:default"><span style="flex:1"><b>Out of service</b><span class="sh-sub">${esc(r.down.note || 'No reason given')} · since ${esc(ago(r.down.at))}</span></span><button type="button" class="sh-btn ghost" data-fup>Back in service</button></div>` : ''}
 
     <form class="sh-card fl-readform" data-fread="${esc(r.id)}" style="cursor:default">
       <span class="fl-k">${r.kind === 'vehicle' ? 'Miles' : 'Hours'}</span>
@@ -210,19 +251,42 @@ function unitHtml(r) {
       <p class="sh-foot fl-msg" role="status">${esc(flash[r.id] || '')}</p>
     </form>
 
+    ${issuesHtml(r)}
+
     <section class="fl-sec" aria-labelledby="h-fsched"><h2 class="sh-h2" id="h-fsched">Service schedule</h2>
       <div class="sh-card fl-svcs" style="cursor:default">${due.map(bar).join('') || '<span class="sh-sub">No services tracked.</span>'}</div>
-      <button type="button" class="sh-btn ghost fl-wide" data-flogbook>Open in the Logbook: log a service, specs, parts</button></section>
+      <button type="button" class="sh-btn ghost fl-wide" data-flogbook>Maintenance log: log a service</button></section>
 
     <section class="fl-sec" aria-labelledby="h-fnum"><h2 class="sh-h2" id="h-fnum">Unit number</h2>
       <form class="fl-inrow" data-funitnum><input name="u" maxlength="12" autocomplete="off" value="${esc(r.unit || '')}" placeholder="${esc(nextUnit(units().map((x) => x.unit).filter(Boolean)))}" aria-label="Unit number"><button type="submit" class="sh-btn ghost">Save</button></form>
       <p class="sh-foot" role="status">${esc(unitMsg || 'The number painted or stickered on it, like T-04 or TR-12. Shows everywhere in Fleet.')}</p></section>
 
-    ${down ? '' : `<section class="fl-sec">${downOpen ? `<form class="fl-inrow" data-fdown><input name="note" maxlength="120" placeholder="What's wrong? (optional)" aria-label="What's wrong"><button type="submit" class="sh-btn">Mark down</button></form>
-      <button type="button" class="sh-linkbtn" data-fdowncancel>Cancel</button>` : '<button type="button" class="sh-btn ghost fl-wide" data-fdownopen>Mark down for repair</button>'}</section>`}
+    ${down ? '' : `<section class="fl-sec">${downOpen ? `<form class="fl-inrow" data-fdown><input name="note" maxlength="120" placeholder="What's wrong? (optional)" aria-label="What's wrong"><button type="submit" class="sh-btn">Mark out of service</button></form>
+      <button type="button" class="sh-linkbtn" data-fdowncancel>Cancel</button>` : '<button type="button" class="sh-btn ghost fl-wide" data-fdownopen>Mark out of service</button>'}</section>`}
 
     ${recent.length ? `<section class="fl-sec" aria-labelledby="h-frec"><h2 class="sh-h2" id="h-frec">Recent readings</h2><div class="sh-card fl-list" style="cursor:default">${recent.map((x) => `<div class="fl-li"><span>${fmt(num(x.v))} ${meterWord(r)}</span><span class="sh-sub">${esc(ago(x.at))}${x.name ? ' · ' + esc(x.name) : ''}</span></div>`).join('')}</div></section>` : ''}
   </div>`;
+}
+
+function issuesHtml(r) {
+  const open = openIssues(r);
+  const fixed = fixedIssues(r).slice(0, 3);
+  const down = r.down && r.down.on;
+  const form = issueOpen ? `<form class="sh-card fl-issueform" data-fissueform style="cursor:default">
+      <label class="fl-lbl" for="flIssue">What's wrong?</label>
+      <input id="flIssue" name="text" maxlength="300" autocomplete="off" placeholder="PTO slipping, cracked windshield…">
+      <fieldset class="fl-sev"><legend class="fl-lbl">How bad?</legend>
+        ${Object.entries(SEV).map(([k, l]) => `<label><input type="radio" name="sev" value="${k}"${k === 'soon' ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</fieldset>
+      ${down ? '' : '<label class="fl-check"><input type="checkbox" name="down"> Mark it out of service too</label>'}
+      <div class="fl-inrow"><button type="submit" class="sh-btn">Log issue</button><button type="button" class="sh-btn ghost" data-fissuecancel>Cancel</button></div>
+      <p class="sh-foot fl-msg" role="status"></p></form>`
+    : '<button type="button" class="sh-btn ghost fl-wide" data-fissueopen>+ Log an issue</button>';
+  return `<section class="fl-sec" aria-labelledby="h-fiss"><h2 class="sh-h2" id="h-fiss">Issues <small>${open.length} open</small></h2>
+    ${open.map((i) => `<div class="sh-card fl-issue" style="cursor:default"><span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(ago(i.at))}${i.name ? ' by ' + esc(i.name) : ''}</span></span>
+      <span class="fl-issueacts">${sevPill(i.sev)}<button type="button" class="sh-btn ghost fl-fix" data-ffix="${esc(i.id)}">${fixSure === i.id ? 'Tap to confirm' : 'Fixed'}</button></span></div>`).join('')}
+    ${form}
+    ${fixed.length ? `<details class="sh-more fl-fixed"><summary>Fixed recently (${fixed.length})</summary>${fixed.map((i) => `<div class="fl-li"><span>${esc(i.text)}</span><span class="sh-sub">fixed ${esc(ago(i.fixed.at))}${i.fixed.name ? ' by ' + esc(i.fixed.name) : ''}</span></div>`).join('')}</details>` : ''}
+  </section>`;
 }
 
 function onUnitsClick(e) {
@@ -232,6 +296,16 @@ function onUnitsClick(e) {
   if (t('[data-fkind]')) { kindPick = t('[data-fkind]').dataset.fkind; renderUnits(); return; }
   if (t('[data-fadd]')) { ctx.openMachine('', true); return; }
   if (t('[data-flogbook]')) { ctx.openMachine(openId); return; }
+  if (t('[data-fissueopen]')) { issueOpen = true; renderUnits(); focusIssue(); return; }
+  if (t('[data-fissuecancel]')) { issueOpen = false; renderUnits(); return; }
+  if (t('[data-ffix]')) {
+    const id = t('[data-ffix]').dataset.ffix;
+    if (fixSure !== id) { fixSure = id; renderUnits(); return; }
+    fixSure = '';
+    const r = units().find((x) => x.id === openId); const u = ctx.user();
+    if (r) saveUnit(openId, fixIssue(r, id, { by: u ? u.uid : '', name: u && u.displayName ? u.displayName.split(' ')[0] : '' })).catch((err) => { flash[openId] = "Couldn't save: " + (err.code || err.message); renderUnits(); });
+    return;
+  }
   if (t('[data-fdownopen]')) { downOpen = true; renderUnits(); const i = $('p-units').querySelector('[data-fdown] input'); if (i) i.focus(); return; }
   if (t('[data-fdowncancel]')) { downOpen = false; renderUnits(); return; }
   if (t('[data-fup]')) { saveUnit(openId, { down: { on: false, note: '', at: new Date().toISOString() } }).catch((err) => { flash[openId] = "Couldn't save: " + (err.code || err.message); renderUnits(); }); }
@@ -276,6 +350,18 @@ async function onSubmit(e) {
     renderUnits();
     return;
   }
+  if (f.matches('[data-fissueform]')) {
+    e.preventDefault();
+    const r = units().find((x) => x.id === openId); if (!r) return;
+    const u = ctx.user();
+    const patch = addIssue(r, { text: f.elements.text.value, sev: (f.querySelector('input[name="sev"]:checked') || {}).value, by: u ? u.uid : '', name: u && u.displayName ? u.displayName.split(' ')[0] : '' });
+    if (!patch) { f.querySelector('.fl-msg').textContent = 'Say what\'s wrong first.'; f.elements.text.focus(); return; }
+    if (f.elements.down && f.elements.down.checked) patch.down = { on: true, note: String(f.elements.text.value).trim().slice(0, 120), at: new Date().toISOString() };
+    delete f.elements.text.dataset.typed;
+    try { await saveUnit(openId, patch); issueOpen = false; } catch (err) { f.querySelector('.fl-msg').textContent = "Couldn't save: " + (err.code || err.message); return; }
+    renderUnits();
+    return;
+  }
   if (f.matches('[data-fdown]')) {
     e.preventDefault();
     const note = String(f.elements.note.value || '').trim().slice(0, 120);
@@ -300,7 +386,7 @@ export function renderReadings() {
       return `<form class="sh-card fl-readrow" data-fread="${esc(r.id)}" style="cursor:default">
         <div class="fl-rrh">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${last ? `${fmt(last.v)} ${meterWord(r)} · ${esc(ago(last.at))}` : 'No reading yet'}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></div>
         <label class="fl-inrow"><span class="sr">${r.kind === 'vehicle' ? 'Odometer' : 'Hour meter'} for ${esc(r.unit || nameOf(r))}</span><input name="v" inputmode="decimal" autocomplete="off" placeholder="${m.v == null ? (r.kind === 'vehicle' ? 'Odometer' : 'Hour meter') : (m.est ? '~' : '') + esc(fmt(Math.ceil(m.v)))}"><span class="fl-unitword">${meterWord(r)}</span><button type="submit" class="sh-btn ghost">Save</button></label>
-        <p class="sh-foot fl-msg" role="status">${esc(flash[r.id] || '')}</p></form>`; }).join('') : '<p class="sh-empty">No units yet. Add them on the Units tab.</p>'}`; });
+        <div class="fl-rrf"><p class="sh-foot fl-msg" role="status">${esc(flash[r.id] || '')}</p><button type="button" class="sh-linkbtn" data-fissue="${esc(r.id)}">Report an issue${openIssues(r).length ? ` (${openIssues(r).length} open)` : ''}</button></div></form>`; }).join('') : '<p class="sh-empty">No units yet. Add them on the Units tab.</p>'}`; });
   box.scrollTop = scroll;
   if (focusAfter) { const i = box.querySelector(`[data-fread="${CSS.escape(focusAfter)}"] input`); focusAfter = ''; if (i) i.focus(); }
 }
@@ -340,4 +426,4 @@ function saveCfg(patch) {
 }
 
 export const fleetOpenUnit = () => openId;
-export function resetFleetView() { openId = ''; q = ''; kindPick = 'all'; flash = {}; }
+export function resetFleetView() { openId = ''; q = ''; kindPick = 'all'; flash = {}; issueOpen = false; fixSure = ''; }

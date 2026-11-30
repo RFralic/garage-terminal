@@ -26,7 +26,7 @@ import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
-import { fleetHomeHtml, fleetSettingsHtml, initFleet, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
+import { fleetHomeHtml, fleetSettingsHtml, initFleet, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -88,16 +88,16 @@ function modeHtml() {
     <p class="sh-foot">You can change this any time in Settings → Shop mode.</p></div>`;
 }
 const eyebrow = () => { const el = $('shEyebrow'); if (el) el.textContent = shopOf ? (shopOf.shopName || 'Shop') : fleetOn() ? 'Garage Terminal · Fleet' : custOn() ? 'Garage Terminal · Shop' : 'Garage Terminal'; };
-// Fleet mode's tabs: Home · Units · Readings · Parts · Tools (no Jobs, Schedule or Machines)
+// Fleet mode's tabs: Home · Units · Maintenance · Readings · Parts · Tools (no Jobs, Schedule or Machines)
 function fleetTabs() {
   const f = fleetOn();
-  for (const [t, show_] of [['units', f], ['readings', f], ['jobs', !f], ['machines', !f]]) { const b = document.querySelector(`.sh-tabs [data-tab="${t}"]`); if (b) b.hidden = !show_; }
-  if (!f && (tab === 'units' || tab === 'readings')) show('home');
+  for (const [t, show_] of [['units', f], ['maint', f], ['readings', f], ['jobs', !f], ['machines', !f]]) { const b = document.querySelector(`.sh-tabs [data-tab="${t}"]`); if (b) b.hidden = !show_; }
+  if (!f && ['units', 'maint', 'readings'].includes(tab)) show('home');
 }
 
 // ---------- tabs ------------------------------------------------------------------------
 
-const TITLES = { home: 'Home', units: 'Units', readings: 'Readings', jobs: 'Job_Board', schedule: 'Schedule', timesheet: 'Timesheet', upgrade: 'Plans', machines: 'Machines', parts: 'Parts', tools: 'Tools', settings: 'Settings' };
+const TITLES = { home: 'Home', units: 'Units', maint: 'Maintenance', readings: 'Readings', jobs: 'Job_Board', schedule: 'Schedule', timesheet: 'Timesheet', upgrade: 'Plans', machines: 'Machines', parts: 'Parts', tools: 'Tools', settings: 'Settings' };
 const FRAMES = {
   jobs: '/apps/job-board?shop=1',
   machines: '/apps/logbook?shop=1&view=machines',
@@ -190,6 +190,7 @@ function show(name, { again = false } = {}) {
   if (name === 'upgrade') renderUpgrade();
   if (name === 'units') renderUnits();
   if (name === 'readings') renderReadings();
+  if (name === 'maint') renderMaint();
   try { history.replaceState(null, '', name === 'home' ? location.pathname : '#' + name); } catch { /* fine */ }
 }
 
@@ -769,6 +770,7 @@ function renderHome() {
   if (tab === 'timesheet') renderTimesheet();
   if (tab === 'units' && records) renderUnits();
   if (tab === 'readings' && records) renderReadings();
+  if (tab === 'maint' && records) renderMaint();
   try { syncClockListen(); } catch { /* first call can come before the clock code below has loaded */ }
   schedTabShown();
   if (tab !== 'home') return;
