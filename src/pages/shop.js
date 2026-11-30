@@ -66,9 +66,19 @@ const fleetEnabled = () => (shopOf ? memberSides().includes('fleet') : fleetFlag
 const shopEnabled = () => (shopOf ? memberSides().includes('shop') : custOn());
 const bothSides = () => fleetEnabled() && shopEnabled();
 const sideKey = () => 'gt-side-' + (user ? user.uid : '');
-const savedSide = () => { try { return localStorage.getItem(sideKey()) === 'fleet' ? 'fleet' : 'shop'; } catch { return 'shop'; } };
+// Settings → Opens on: the side used last, or always Shop / always Fleet (per device, gt-opens-<uid>).
+// Tapping the switch changes the side for this visit either way.
+const opensKey = () => 'gt-opens-' + (user ? user.uid : '');
+const opensPref = () => { try { const v = localStorage.getItem(opensKey()); return v === 'shop' || v === 'fleet' ? v : 'last'; } catch { return 'last'; } };
+let sidePicked = ''; // picked with the switch on this visit
+const savedSide = () => {
+  if (sidePicked) return sidePicked;
+  if (opensPref() !== 'last') return opensPref();
+  try { return localStorage.getItem(sideKey()) === 'fleet' ? 'fleet' : 'shop'; } catch { return 'shop'; }
+};
 const fleetOn = () => fleetEnabled() && (!shopEnabled() || savedSide() === 'fleet');
 function setSide(x) {
+  sidePicked = x;
   try { localStorage.setItem(sideKey(), x); } catch { /* this visit only */ }
   eyebrow(); fleetTabs(); schedTabShown();
   if (tab !== 'home') show('home'); else renderHome();
@@ -1496,43 +1506,50 @@ $('p-settings').addEventListener('click', (e) => {
 });
 
 // Settings → Fleet mode (sysop only while it's a private beta): the switch, then its settings
-function fleetModeSection() {
-  if (!fleetAllowed()) return '';
-  const on = fleetFlag;
-  return `<section class="sh-set" aria-labelledby="h-fleetmode"><div class="sh-setrow"><h2 class="sh-h2" id="h-fleetmode">Fleet mode <small class="sh-beta">private beta</small></h2>
-      <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-fleetmode" data-fleetmode><span></span></button></div>
-    <p class="sh-setnow">${on ? (custOn() ? 'On, with Shop mode: the <b>Shop | Fleet</b> switch on Home flips between them. Only you can see this.' : 'On: Home, Units and Readings are set up for a fleet. Only you can see this.') : 'Off. For a farm\'s tractors or a company\'s trucks: unit numbers, hours and miles on a schedule, maintenance across the fleet. Only you can see this.'}</p></section>`
-    + (on ? fleetSettingsHtml() : '');
+// Settings → What you use it for: Shop mode and Fleet mode (Fleet: sysop only while it's a private beta)
+function modesSection() {
+  if (shopOf) return '';
+  const shop = custOn(), fleet = fleetFlag && fleetAllowed();
+  const sw = (on, label, attr) => `<button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${label}" ${attr}><span></span></button>`;
+  const now = shop && fleet ? 'Both on: a <b>Shop | Fleet</b> switch shows at the top of Home.'
+    : shop ? 'Shop: set up for working on other people\'s machines.' : fleet ? 'Fleet: your own machines as a fleet. Only you can see Fleet mode.' : 'Neither: just your own machines, projects, parts and tools.';
+  return `<section class="sh-set" aria-labelledby="h-modes"><h2 class="sh-h2" id="h-modes">What you use it for</h2>
+    <div class="sh-setrow"><span style="flex:1;min-width:0"><b>Shop mode</b><span class="sh-sub">Customer jobs, invoices, the schedule, customer machines.</span></span>${sw(shop, 'Shop mode', 'data-shopmode')}</div>
+    ${shop && !covers('pro') ? `<p class="sh-upnote"><span class="sh-pill warn">Pro Shop</span> Shop mode is part of Pro Shop. It's free while Garage Terminal is in beta. <button type="button" class="sh-linkbtn" data-upopen>See plans</button></p>` : ''}
+    ${fleetAllowed() ? `<div class="sh-setrow"><span style="flex:1;min-width:0"><b>Fleet mode <small class="sh-beta">private beta</small></b><span class="sh-sub">Your own machines as units: unit numbers, readings, issues, operators.</span></span>${sw(fleet, 'Fleet mode', 'data-fleetmode')}</div>` : ''}
+    <p class="sh-setnow">${now}</p>
+    <details class="sh-more">
+      <summary>What shop mode turns on</summary>
+      <div class="sh-setlist">
+      <ul>
+        <li><b>Customer jobs</b> in Jobs, with job numbers, promised dates and Ready for pickup</li>
+        <li>The <b>customer list</b>: name, phone, address and every job they've had</li>
+        <li><b>Invoices, work reports and receipts</b> (PDF, print, receipt printer), with Notes for the customer</li>
+        <li><b>Labor clock</b> and labor rate on jobs</li>
+        <li><b>Shop info</b>: your shop's name, address and phone on invoices</li>
+        <li><b>Inventory check on customer jobs</b>: which of their parts are on your shelf</li>
+        <li><b>Scheduling</b>: the Schedule tab, drop-offs and pickups in Job_Board, and Today + This week on Home</li>
+        <li><b>Coming up</b> on Home: promised dates and pickups for the next 7 days</li>
+      </ul>
+      </div>
+      <p class="sh-foot">Turning it off hides customer jobs; nothing is deleted, and they come back when you turn it on. Saved on this device, and the same switch as Customer jobs in Job_Board's ⚙ Settings. The Morning Brief has its own "Include Job_Board customer jobs" box.</p>
+    </details>
+  </section>`;
+}
+// Settings → Opens on (when there are two sides to open on)
+function opensOnSection() {
+  if (!bothSides()) return '';
+  const v = opensPref();
+  const opt = (k, label, sub) => `<label class="sh-radio fl-opens"><input type="radio" name="gtOpens" value="${k}" ${v === k ? 'checked' : ''} data-opens><span><b>${label}</b>${sub ? `<span class="sh-sub">${sub}</span>` : ''}</span></label>`;
+  return `<section class="sh-set" aria-labelledby="h-opens"><h2 class="sh-h2" id="h-opens">Opens on</h2>
+    <fieldset class="fl-opensset" aria-labelledby="h-opens">${opt('last', 'The side I used last', 'On this phone or computer.')}${opt('shop', 'Always Shop', '')}${opt('fleet', 'Always Fleet', '')}</fieldset></section>`;
 }
 // Employees shows only with Shop mode on, Team only with Fleet mode on (people in someone else's shop or
 // fleet always see theirs). Switching the mode off hides it; the team and their access stay as they were.
 const teamShown = () => !!(shopOf || awayFrom || fleetEnabled() || custOn());
 function renderSettings() {
   const on = shopEnabled();
-  $('p-settings').innerHTML = accountSection() + helpSection() + fleetModeSection() + (shopOf ? '' : `<section class="sh-set" aria-labelledby="h-shopmode">
-      <div class="sh-setrow">
-        <h2 class="sh-h2" id="h-shopmode">Shop mode</h2>
-        <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-shopmode" data-shopmode><span></span></button>
-      </div>
-      <p class="sh-setnow">${on ? 'On: set up for working on other people\'s machines.' : 'Off: just your own machines, projects, parts and tools.'}</p>
-      ${on && !covers('pro') ? `<p class="sh-upnote"><span class="sh-pill warn">Pro Shop</span> Shop mode is part of Pro Shop. It's free while Garage Terminal is in beta. <button type="button" class="sh-linkbtn" data-upopen>See plans</button></p>` : ''}
-      <details class="sh-more">
-        <summary>What shop mode turns on</summary>
-        <div class="sh-setlist">
-        <ul>
-          <li><b>Customer jobs</b> in Jobs, with job numbers, promised dates and Ready for pickup</li>
-          <li>The <b>customer list</b>: name, phone, address and every job they've had</li>
-          <li><b>Invoices, work reports and receipts</b> (PDF, print, receipt printer), with Notes for the customer</li>
-          <li><b>Labor clock</b> and labor rate on jobs</li>
-          <li><b>Shop info</b>: your shop's name, address and phone on invoices</li>
-          <li><b>Inventory check on customer jobs</b>: which of their parts are on your shelf</li>
-          <li><b>Scheduling</b>: the Schedule tab, drop-offs and pickups in Job_Board, and Today + This week on Home</li>
-          <li><b>Coming up</b> on Home: promised dates and pickups for the next 7 days</li>
-        </ul>
-        </div>
-        <p class="sh-foot">Turning it off hides customer jobs; nothing is deleted, and they come back when you turn it on. Saved on this device, and the same switch as Customer jobs in Job_Board's ⚙ Settings. The Morning Brief has its own "Include Job_Board customer jobs" box.</p>
-      </details>
-    </section>`) + `
+  $('p-settings').innerHTML = accountSection() + modesSection() + opensOnSection() + (fleetFlag && fleetAllowed() ? fleetSettingsHtml() : '') + helpSection() + `
     ${teamShown() ? teamSection() : ''}
     ${on ? clocksSection() : ''}
     ${on && (!shopOf || shopOf.perms.settings) ? `<section class="sh-set" aria-labelledby="h-limit">
@@ -1663,7 +1680,9 @@ $('p-settings').addEventListener('click', (e) => {
   setCustOn(!custOn());
   saveMode(custOn() ? 'shop' : 'home');
   if (custOn()) setTimeout(() => showPaid('shop'), 0);
-  eyebrow();
+  if (custOn() && fleetFlag) { sidePicked = 'shop'; try { localStorage.setItem(sideKey(), 'shop'); } catch { /* fine */ } }
+  if (team.on || team.members.length) syncShop(); // the team's apps follow (shops/{me}.options.shop)
+  eyebrow(); fleetTabs(); schedTabShown();
   // Job_Board reads the setting when it opens: reload it if it's already open
   const f = $('p-jobs').querySelector('iframe');
   if (f) f.src = FRAMES.jobs;
@@ -1680,14 +1699,22 @@ $('p-settings').addEventListener('click', (e) => {
   // Fleet is its own switch now (the older appMode 'fleet' becomes 'home' + fleet)
   setDoc(doc(db, 'logbook', user.uid, 'trackerSettings', 'shop'), { fleet: fleetFlag, ...(appMode === 'fleet' ? { appMode: 'home' } : {}) }, { merge: true }).catch(() => {});
   if (appMode === 'fleet') appMode = 'home';
-  if (fleetFlag && custOn()) try { localStorage.setItem(sideKey(), 'fleet'); } catch { /* fine */ }
+  if (fleetFlag && custOn()) { sidePicked = 'fleet'; try { localStorage.setItem(sideKey(), 'fleet'); } catch { /* fine */ } }
   listenFleet(fleetFlag ? user.uid : '');
   for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; }
   eyebrow(); fleetTabs(); renderSettings(); renderHome();
   if (team.on || team.members.length) syncShop(); // the team's apps follow (shops/{me}.options.fleet)
   const b = $('p-settings').querySelector('[data-fleetmode]'); if (b) b.focus();
 });
-$('p-settings').addEventListener('change', (e) => { onFleetSettingsChange(e); });
+$('p-settings').addEventListener('change', (e) => {
+  if (e.target.matches('[data-opens]')) {
+    try { localStorage.setItem(opensKey(), e.target.value); } catch { /* fine */ }
+    if (e.target.value !== 'last') { sidePicked = ''; try { localStorage.setItem(sideKey(), e.target.value); } catch { /* fine */ } }
+    eyebrow(); fleetTabs(); schedTabShown();
+    return;
+  }
+  onFleetSettingsChange(e);
+});
 $('shGear').addEventListener('click', () => show(tab === 'settings' ? lastTab : 'settings'));
 
 // Flipped inside Job_Board (Jobs tab): keep Home and Settings in step
