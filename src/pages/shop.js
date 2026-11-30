@@ -1459,6 +1459,9 @@ function fleetModeSection() {
     <p class="sh-setnow">${on ? 'On: Home, Units and Readings are set up for a fleet. Only you can see this.' : 'Off. For a farm\'s tractors or a company\'s trucks: unit numbers, hours and miles on a schedule, maintenance across the fleet. Only you can see this.'}</p></section>`
     + (on ? fleetSettingsHtml() : '');
 }
+// Employees shows only with Shop mode on, Team only with Fleet mode on (people in someone else's shop or
+// fleet always see theirs). Switching the mode off hides it; the team and their access stay as they were.
+const teamShown = () => !!(shopOf || awayFrom || fleetOn() || custOn());
 function renderSettings() {
   const on = custOn() && !fleetOn();
   $('p-settings').innerHTML = accountSection() + helpSection() + fleetModeSection() + (shopOf || fleetOn() ? '' : `<section class="sh-set" aria-labelledby="h-shopmode">
@@ -1485,7 +1488,7 @@ function renderSettings() {
         <p class="sh-foot">Turning it off hides customer jobs; nothing is deleted, and they come back when you turn it on. Saved on this device, and the same switch as Customer jobs in Job_Board's ⚙ Settings. The Morning Brief has its own "Include Job_Board customer jobs" box.</p>
       </details>
     </section>`) + `
-    ${teamSection()}
+    ${teamShown() ? teamSection() : ''}
     ${fleetOn() ? '' : clocksSection()}
     ${on && (!shopOf || shopOf.perms.settings) ? `<section class="sh-set" aria-labelledby="h-limit">
       <h2 class="sh-h2" id="h-limit">Daily job limit</h2>
