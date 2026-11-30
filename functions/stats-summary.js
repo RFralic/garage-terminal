@@ -32,3 +32,26 @@ export function summarize({ users = [], seen = {}, modes = {}, shops = [], membe
   };
 }
 
+
+/**
+ * /mod → Accounts rows, newest first. users: [{uid, name, email, verified, disabled, created, lastActive}],
+ * seen: {uid: {day, mode, installed}}, modes: {uid: 'home'|'shop'}, access: {email: {plan, until}},
+ * memberOf: {uid: {owner, shop, role}}, interest: {uid: plan}, shops: {owner: {name, on}}.
+ */
+export function accountRows({ users = [], seen = {}, modes = {}, access = {}, memberOf = {}, interest = {}, shops = {}, today = key(Date.now()) }) {
+  return users.map((u) => {
+    const s = seen[u.uid] || {};
+    const seenMs = s.day ? Date.parse(s.day + 'T12:00:00Z') : 0;
+    const g = u.email ? access[u.email.toLowerCase()] : null;
+    const grant = g && g.plan && (!g.until || g.until >= today) ? { plan: g.plan, until: g.until || '' } : null;
+    const mem = memberOf[u.uid] || null;
+    return {
+      uid: u.uid, name: u.name || '', email: u.email || '', verified: !!u.verified, disabled: !!u.disabled,
+      created: u.created || 0, lastActive: Math.max(u.lastActive || 0, seenMs),
+      mode: mem ? 'member' : modes[u.uid] || s.mode || '',
+      installed: s.installed === true,
+      grant, member: mem, interest: interest[u.uid] || '',
+      ownsShop: !!(shops[u.uid] && shops[u.uid].on),
+    };
+  }).sort((a, b) => b.created - a.created);
+}

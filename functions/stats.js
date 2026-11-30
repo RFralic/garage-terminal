@@ -14,7 +14,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 
-import { DAY, key, summarize } from './stats-summary.js';
+import { DAY, accountRows, key, summarize } from './stats-summary.js';
 
 export async function statsHandler(request) {
   const uid = request.auth && request.auth.uid;
@@ -63,4 +63,55 @@ export async function statsHandler(request) {
     interest: interestSnap.docs.map((d) => d.get('plan')),
     emails: { shop: shopMail.data().count, maintenance: maintMail.data().count, morningBrief: briefs.data().count },
   });
+}
+
+// ---------- /mod → Accounts (sysop only) ------------------------------------------------
+// Every Garage Terminal account with its account details only: name, email, signed up, last
+// active, home garage / shop, installed, membership (free plan / Founding shop / Tester from
+// access/{email}, or employee at a shop) and any "I'm interested" plan. Never anyone's jobs,
+// machines or customers. Shaped by accountRows() in stats-summary.js.
+export async function accountsHandler(request) {
+  const uid = request.auth && request.auth.uid;
+  const db = getFirestore();
+  if (!uid || !(await db.doc(`admins/${uid}`).get()).exists) throw new HttpsError('permission-denied', 'Sysop only');
+
+  const users = [];
+  let page;
+  do {
+    page = await getAuth().listUsers(1000, page && page.pageToken);
+    for (const u of page.users) {
+      const m = u.metadata || {};
+      users.push({
+        uid: u.uid, name: u.displayName || '', email: u.email || '', verified: !!u.emailVerified, disabled: !!u.disabled,
+        created: Date.parse(m.creationTime || '') || 0,
+        lastActive: Math.max(Date.parse(m.lastSignInTime || '') || 0, Date.parse(m.lastRefreshTime || '') || 0),
+      });
+    }
+  } while (page.pageToken);
+
+  const [seenSnap, settingsSnap, accessSnap, shopsSnap, membersSnap, interestSnap] = await Promise.all([
+    db.collection('seen').get(),
+    db.collectionGroup('trackerSettings').get(),
+    db.collection('access').get(),
+    db.collection('shops').get(),
+    db.collectionGroup('members').get(),
+    db.collection('upgradeInterest').get(),
+  ]);
+  const seen = Object.fromEntries(seenSnap.docs.map((d) => [d.id, d.data()]));
+  const modes = {};
+  for (const d of settingsSnap.docs) {
+    if (d.id !== 'shop' || d.ref.parent.parent?.parent?.id !== 'logbook') continue;
+    const m = d.get('appMode');
+    if (m === 'home' || m === 'shop') modes[d.ref.parent.parent.id] = m;
+  }
+  const access = Object.fromEntries(accessSnap.docs.map((d) => [d.id, d.data()]));
+  const shopNames = Object.fromEntries(shopsSnap.docs.map((d) => [d.id, { name: d.get('name') || '', on: d.get('on') === true }]));
+  const memberOf = {};
+  for (const d of membersSnap.docs) {
+    const owner = d.ref.parent.parent;
+    if (owner?.parent?.id !== 'shops') continue;
+    memberOf[d.id] = { owner: owner.id, shop: (shopNames[owner.id] || {}).name || '', role: d.get('role') || 'tech' };
+  }
+  const interest = Object.fromEntries(interestSnap.docs.map((d) => [d.id, d.get('plan')]));
+  return { accounts: accountRows({ users, seen, modes, access, memberOf, interest, shops: shopNames }) };
 }

@@ -6,6 +6,7 @@
 //   bbsPostCreated, bbsPostDeleted, bbsThreadDeleted, bbsFileDeleted, bbsChatDeleted, bbsDmDeleted: BBS clean-up (bbs-content.js)
 //   bbsChatCleanup: every night, Shop Talk messages older than 7 days are deleted (bbs.js)
 //   modStats: /mod → Stats, usage totals for the sysop (stats.js)
+//   modAccounts: /mod → Accounts, every account's details for the sysop (stats.js)
 //
 // These run on Google's servers (not in the browser) with full access, so they
 // can update numbers that members are never allowed to touch directly:
@@ -29,7 +30,7 @@ import { moderateHandler } from './moderate.js';
 import { bbsHandler, knockHandler, requestEmail, welcomeEmail, cleanupChat } from './bbs.js';
 import { postCreated, postDeleted, threadDeleted, fileDeleted, chatDeleted, dmDeleted } from './bbs-content.js';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { statsHandler } from './stats.js';
+import { accountsHandler, statsHandler } from './stats.js';
 
 initializeApp();
 const db = getFirestore();
@@ -112,3 +113,7 @@ export const bbsChatCleanup = onSchedule({ schedule: 'every day 03:30', timeZone
 // Usage totals for the sysop (accounts, active, installed, home vs shop, landing views).
 // Checks the caller is the sysop itself.
 export const modStats = onCall({ maxInstances: 2, memory: '512MiB', timeoutSeconds: 60 }, statsHandler);
+
+// ---------- /mod → Accounts -----------------------------------------------------------
+// Every account's details (never their data) for the sysop. Checks the caller is the sysop.
+export const modAccounts = onCall({ maxInstances: 2, memory: '512MiB', timeoutSeconds: 60 }, accountsHandler);

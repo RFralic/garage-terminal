@@ -92,3 +92,11 @@ button.stat:hover{border-color:var(--amber)}
 .acc-until .field{flex:1 1 160px;min-width:0}
 .mstats{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
 @media (max-width:520px){.mstats .stat{padding:12px}.mstats .stat-num{font-size:26px}}
+
+.acc-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.acc-bar .field{flex:1 1 200px;min-width:0}
+.acc-bar select.field{flex:0 1 200px}
+.acc-tags{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0}
+.acc-list .mod-meta{overflow-wrap:anywhere}
+.tag-ok{color:#6cc48c;border-color:#6cc48c}
+.tag-warn{color:var(--amber);border-color:var(--amber)}
