@@ -282,3 +282,21 @@ describe('daily shop email settings (shopEmails)', () => {
     await assertFails(getDoc(doc(as('ryan'), 'shopEmailCodes', 'ryan')));
   });
 });
+
+describe('maintenance emails (maintEmails), separate from the Morning Brief', () => {
+  const m = (o = {}) => ({ enabled: true, kind: 'alerts', hour: 6, weekday: 1, tz: 'America/New_York', sendNow: false, updatedAt: serverTimestamp(), ...o });
+  test('your own: set, read; bad values refused', async () => {
+    const db = as('ryan');
+    await assertSucceeds(setDoc(doc(db, 'maintEmails', 'ryan'), m()));
+    await assertSucceeds(setDoc(doc(db, 'maintEmails', 'ryan'), m({ kind: 'weekly', weekday: 6 })));
+    await assertSucceeds(getDoc(doc(db, 'maintEmails', 'ryan')));
+    await assertSucceeds(getDoc(doc(db, 'maintEmailStatus', 'ryan')));
+    await assertFails(setDoc(doc(db, 'maintEmails', 'ryan'), m({ kind: 'hourly' })));
+    await assertFails(setDoc(doc(db, 'maintEmails', 'ryan'), m({ to: 'x@example.com' })));
+    await assertFails(setDoc(doc(db, 'maintEmailStatus', 'ryan'), { lastResult: 'x' }));
+  });
+  test("nobody else's", async () => {
+    await assertFails(setDoc(doc(as('mallory'), 'maintEmails', 'ryan'), m()));
+    await assertFails(getDoc(doc(as('mallory'), 'maintEmails', 'ryan')));
+  });
+});

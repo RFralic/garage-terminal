@@ -21,7 +21,7 @@ import { collection, deleteDoc, doc, getDoc, onSnapshot, query, serverTimestamp,
 // (the shop clock below also uses these)
 import { auth, db } from '../lib/firebase.js';
 import { finishRedirectSignIn, logOff, signInWithGoogle, watchSession } from '../lib/session.js';
-import { DEFAULT_SECTIONS, WEEKDAYS, buildBrief } from '../brief/brief.js';
+import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { startTour, tourOpen } from './shop-tour.js';
 
@@ -1089,8 +1089,8 @@ function listenMail() {
   if (!user) return;
   const uid = user.uid;
   mailUnsubs = [
-    onSnapshot(doc(db, 'briefs', uid), (d) => { briefCfg = d.exists() ? d.data() : null; if (tab === 'settings') renderSettings(); }, () => {}),
-    onSnapshot(doc(db, 'briefStatus', uid), (d) => { briefStatus = d.exists() ? d.data() || {} : {}; if (tab === 'settings') renderSettings(); }, () => {}),
+    onSnapshot(doc(db, 'maintEmails', uid), (d) => { maintCfg = d.exists() ? d.data() : null; if (tab === 'settings') renderSettings(); }, () => {}),
+    onSnapshot(doc(db, 'maintEmailStatus', uid), (d) => { maintStatus = d.exists() ? d.data() || {} : {}; if (tab === 'settings') renderSettings(); }, () => {}),
     onSnapshot(doc(db, 'shopEmails', uid), (d) => { mailCfg = d.exists() ? d.data() : null; sendMailCode(); if (tab === 'settings') renderSettings(); }, () => {}),
     onSnapshot(doc(db, 'shopEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; if (tab === 'settings') renderSettings(); }, () => {}),
   ];
@@ -1169,37 +1169,32 @@ $('p-settings').addEventListener('click', (e) => {
 });
 
 // ---------- maintenance emails (Settings, your own garage) -----------------------------------------
-// The Morning Brief's settings (briefs/{uid}, sent by scripts/send-briefs.mjs), set up here for a
-// home garage: maintenance coming due on your own machines, by email to your sign-in address.
-// "Only when something comes due" = mode 'maintenance'; a daily or weekly summary = mode 'brief'.
-// Calendar, Pantry and the other sections stay on /apps/morning-brief (not linked from here).
-let briefCfg = null;
-let briefStatus = {};
-let briefMsg = '';
+// maintEmails/{uid}: { enabled, kind ('alerts' | 'daily' | 'weekly'), hour, weekday, tz, sendNow, updatedAt };
+// sent by scripts/send-maint-emails.mjs to the sign-in email, status in maintEmailStatus/{uid}.
+// Its own settings and email, separate from the Morning Brief (briefs/{uid}).
+let maintCfg = null;
+let maintStatus = {};
+let maintMsg = '';
+let maintKind = '';      // a choice not saved yet (shows the right fields)
 const maintShown = () => !!user && !shopOf && !custOn();
-const briefBase = () => ({
-  enabled: false, hour: 6, icsUrl: '', sections: { ...DEFAULT_SECTIONS }, frequency: 'daily', weekday: 1, mode: 'maintenance',
-  ...(briefCfg || {}),
-  email: user.email, tz: (briefCfg && briefCfg.tz) || TZ, sendNow: false, updatedAt: serverTimestamp(),
-});
-async function saveBrief(patch, msg) {
-  if (!user.email || !user.emailVerified) { briefMsg = 'This account has no verified email address to send to.'; renderSettings(); return; }
-  const next = { ...briefBase(), ...patch };
-  for (const k of Object.keys(next)) if (!['enabled', 'email', 'hour', 'tz', 'icsUrl', 'sections', 'sendNow', 'updatedAt', 'frequency', 'weekday', 'mode', 'aheadDays'].includes(k)) delete next[k];
-  try { await setDoc(doc(db, 'briefs', user.uid), next); briefMsg = msg || ''; } catch (err) { briefMsg = "Couldn't save: " + (err.code || err.message); }
+const maintBase = () => ({ enabled: false, kind: 'alerts', hour: 6, weekday: 1, ...(maintCfg || {}), tz: TZ, sendNow: false, updatedAt: serverTimestamp() });
+async function saveMaint(patch, msg) {
+  if (!user.email || !user.emailVerified) { maintMsg = 'This account has no verified email address to send to.'; renderSettings(); return; }
+  const next = { ...maintBase(), ...patch };
+  for (const k of Object.keys(next)) if (!['enabled', 'kind', 'hour', 'weekday', 'tz', 'sendNow', 'updatedAt'].includes(k)) delete next[k];
+  try { await setDoc(doc(db, 'maintEmails', user.uid), next); maintMsg = msg || ''; maintKind = ''; } catch (err) { maintMsg = "Couldn't save: " + (err.code || err.message); }
   if (tab === 'settings') renderSettings();
 }
-const kindOf = (b) => (b.mode === 'maintenance' ? 'alerts' : b.frequency === 'weekly' ? 'weekly' : 'daily');
 function maintMailSection() {
   if (!maintShown()) return '';
-  const b = briefBase();
-  const on = !!(briefCfg && briefCfg.enabled);
-  const k = kindOf(b);
-  const st = briefStatus.lastResult ? `Last: ${briefStatus.lastResult}` : '';
+  const b = maintBase();
+  const on = !!(maintCfg && maintCfg.enabled);
+  const k = maintKind || b.kind;
+  const st = maintStatus.lastResult ? `Last: ${maintStatus.lastResult}` : '';
   return `<section class="sh-set" aria-labelledby="h-maintmail">
       <div class="sh-setrow"><span style="flex:1;min-width:0"><b id="h-maintmail" class="sh-h2" style="display:block">Maintenance emails</b><span class="sh-sub">An email when service comes due on your machines (by hours, miles or months, the same as the Due list), plus your Home Projects upkeep. Goes to ${esc(user.email || 'your sign-in email')}.</span></span>
-        <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-maintmail" data-briefon><span></span></button></div>
-      <form class="sh-mailform" data-briefform>
+        <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-maintmail" data-mainton><span></span></button></div>
+      <form class="sh-mailform" data-maintform>
         <fieldset><legend>What to send</legend>
           <label class="sh-radio"><input type="radio" name="kind" value="alerts" ${k === 'alerts' ? 'checked' : ''}> Only when something comes due <span class="sh-sub">Checked every morning. One email when something new comes due, then a reminder once a week while it stays due.</span></label>
           <label class="sh-radio"><input type="radio" name="kind" value="daily" ${k === 'daily' ? 'checked' : ''}> A morning summary every day <span class="sh-sub">What's due, parts running low and your open projects.</span></label>
@@ -1209,35 +1204,31 @@ function maintMailSection() {
           <label>${k === 'alerts' ? 'Check at' : 'Send at'}<select name="hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === b.hour ? 'selected' : ''}>${hm(h, 0)}</option>`).join('')}</select></label>
           ${k === 'weekly' ? `<label>On<select name="weekday">${WEEKDAYS.map((d, i) => `<option value="${i}" ${i === b.weekday ? 'selected' : ''}>${d}</option>`).join('')}</select></label>` : ''}
         </div>
-        <div class="sh-formbtns"><button type="submit" class="sh-btn">Save</button><button type="button" class="sh-btn ghost" data-brieftest>Send a test now</button></div>
-        <p class="sh-foot" id="shBriefMsg" role="status" style="margin:0">${esc(briefMsg || st)}</p>
+        <div class="sh-formbtns"><button type="submit" class="sh-btn">Save</button><button type="button" class="sh-btn ghost" data-mainttest>Send a test now</button></div>
+        <p class="sh-foot" id="shMaintMsg" role="status" style="margin:0">${esc(maintMsg || st)}</p>
       </form>
     </section>`;
 }
 $('p-settings').addEventListener('change', (e) => {
-  const r = e.target.closest('[data-briefform] input[name="kind"]');
+  const r = e.target.closest('[data-maintform] input[name="kind"]');
   if (!r) return;
-  // show the right time/day fields straight away (saved with Save)
-  const k = r.value;
-  briefCfg = { ...(briefCfg || {}), mode: k === 'alerts' ? 'maintenance' : 'brief', frequency: k === 'weekly' ? 'weekly' : 'daily', _unsaved: true };
-  briefMsg = 'Tap Save to keep this.';
-  renderSettings();
+  maintKind = r.value; maintMsg = 'Tap Save to keep this.'; renderSettings();
 });
 $('p-settings').addEventListener('submit', (e) => {
-  const f = e.target.closest('[data-briefform]');
+  const f = e.target.closest('[data-maintform]');
   if (!f) return;
   e.preventDefault();
   const fd = new FormData(f);
-  const k = String(fd.get('kind') || 'alerts');
+  const kind = ['alerts', 'daily', 'weekly'].includes(fd.get('kind')) ? fd.get('kind') : 'alerts';
   const hour = Math.min(23, Math.max(0, parseInt(fd.get('hour'), 10) || 0));
-  const weekday = fd.get('weekday') != null ? parseInt(fd.get('weekday'), 10) : briefBase().weekday;
+  const weekday = fd.get('weekday') != null ? parseInt(fd.get('weekday'), 10) : maintBase().weekday;
   // the first save switches it on; after that, Save keeps the switch as it is
-  const patch = { mode: k === 'alerts' ? 'maintenance' : 'brief', frequency: k === 'weekly' ? 'weekly' : 'daily', weekday, hour, enabled: briefCfg && typeof briefCfg.enabled === 'boolean' ? briefCfg.enabled : true };
-  saveBrief(patch, k === 'alerts' ? `Saved. Checked each morning around ${hm(hour, 0)}; you'll get an email when something comes due.` : `Saved. ${k === 'weekly' ? `Every ${WEEKDAYS[weekday]}` : 'Every day'} shortly after ${hm(hour, 0)}.`);
+  saveMaint({ kind, hour, weekday, enabled: maintCfg && typeof maintCfg.enabled === 'boolean' ? maintCfg.enabled : true },
+    kind === 'alerts' ? `Saved. Checked each morning around ${hm(hour, 0)}; you'll get an email when something comes due.` : `Saved. ${kind === 'weekly' ? `Every ${WEEKDAYS[weekday]}` : 'Every day'} shortly after ${hm(hour, 0)}.`);
 });
 $('p-settings').addEventListener('click', (e) => {
-  if (e.target.closest('[data-briefon]')) { const on = !(briefCfg && briefCfg.enabled); saveBrief({ enabled: on }, on ? 'On.' : 'Off. No more maintenance emails.'); return; }
-  if (e.target.closest('[data-brieftest]')) saveBrief({ sendNow: true }, 'A test goes out within half an hour.');
+  if (e.target.closest('[data-mainton]')) { const on = !(maintCfg && maintCfg.enabled); saveMaint({ enabled: on }, on ? 'On.' : 'Off. No more maintenance emails.'); return; }
+  if (e.target.closest('[data-mainttest]')) saveMaint({ sendNow: true }, 'A test goes out within half an hour.');
 });
 
 function renderSettings() {

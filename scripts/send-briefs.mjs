@@ -1,8 +1,7 @@
 // send-briefs.mjs: emails each member's Morning Brief when it's due.
 //
 // Run every 30 minutes by .github/workflows/morning-brief.yml. For each member
-// who turned the brief on (briefs/{uid}, set on /apps/morning-brief, or in the shop app's
-// Settings → Maintenance emails for a home garage):
+// who turned the brief on (briefs/{uid}, set on /apps/morning-brief):
 //   - daily, or weekly on their chosen day (frequency, weekday)
 //   - or "only maintenance alerts" (mode: 'maintenance'): checked every day at
 //     their time, emailed only when something new or worse comes due, or once
@@ -128,7 +127,7 @@ for (const [uid, snap] of docs) {
           apiKey, from: FROM, to: account.email, replyTo: REPLY_TO,
           subject: test ? `[Test] ${mail.subject}` : mail.subject,
           html: mail.html, text: mail.text,
-          headers: { 'List-Unsubscribe': `<${SITE}/shop?tab=settings>` },
+          headers: { 'List-Unsubscribe': `<${SITE}/apps/morning-brief>` },
         });
       }
       await statusRef.set({

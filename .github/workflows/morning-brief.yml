@@ -1,11 +1,11 @@
-# Sends Morning Brief emails (scripts/send-briefs.mjs) and daily shop emails
-# (scripts/send-shop-emails.mjs). Runs every 30 minutes;
+# Sends Morning Brief emails (scripts/send-briefs.mjs), daily shop emails
+# (scripts/send-shop-emails.mjs) and maintenance emails (scripts/send-maint-emails.mjs). Runs every 30 minutes;
 # each member's brief goes out on the first run after their chosen time.
 # GitHub may start scheduled runs a few minutes late, which is fine here.
 #
 # Needs secrets: FIREBASE_SERVICE_ACCOUNT (already set) and RESEND_API_KEY
 # (a Resend API key with sending access for garageterminal.com).
-name: Morning Brief and shop emails
+name: Morning Brief and Garage Terminal emails
 
 on:
   schedule:
@@ -43,6 +43,11 @@ jobs:
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" node scripts/send-shop-emails.mjs
+      - name: Send maintenance emails that are due
+        if: ${{ !cancelled() }}
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" node scripts/send-maint-emails.mjs
       - name: Clean up
         if: ${{ always() }}
         run: rm -f "$RUNNER_TEMP/sa.json"
