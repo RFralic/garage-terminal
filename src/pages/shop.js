@@ -21,6 +21,7 @@ import { collection, deleteDoc, doc, getDoc, increment, onSnapshot, query, serve
 // (the shop clock below also uses these)
 import { auth, db } from '../lib/firebase.js';
 import { finishRedirectSignIn, logOff, signIn, watchSession } from '../lib/session.js';
+import { canSetPassword, openSetPassword } from '../lib/signin.js';
 import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, grantActive } from '../lib/plans.js';
@@ -1200,6 +1201,8 @@ function accountSection() {
     <div class="sh-card sh-person" style="cursor:default"><span class="sh-av own">${esc(initials(name))}</span><span style="flex:1;min-width:0"><b>${esc(name)}</b><span class="sh-sub">${esc(user.email || '')}${shopOf ? ' · in ' + esc(shopOf.shopName || 'a shop') : ''}</span></span></div>
     ${planLine()}
     <div class="sh-formbtns">${shopOf ? '' : `<button type="button" class="sh-btn${myAccess() === 'home' ? '' : ' ghost'}" data-upopen>${myAccess() === 'home' ? 'Upgrade' : 'See plans'}</button>`}</div>
+    ${canSetPassword(user) ? `<div class="sh-formbtns"><button type="button" class="sh-btn ghost" data-setpw>Set a password</button></div>
+    <p class="sh-foot" style="margin:0">Sign in with your email and a password instead of waiting for a link. Already set one? This changes it.</p>` : ''}
     <div class="sh-formbtns"><button type="button" class="sh-btn ghost" data-switchacct>Switch account</button><button type="button" class="sh-btn ghost" data-signout>Sign out</button></div>
     <p class="sh-foot" id="shAcctMsg" role="status" style="margin:0">Signing out here signs this device out of all of Garage Terminal (Logbook, Job_Board and the other apps too).</p></section>`;
 }
@@ -1481,6 +1484,7 @@ $('p-settings').addEventListener('click', (e) => {
     logOff().then(() => show('home'), (err) => { $('shAcctMsg').textContent = "Couldn't sign out: " + (err.message || err.code); });
     return;
   }
+  if (t('[data-setpw]')) { openSetPassword(); return; }
   if (t('[data-switchacct]')) {
     // sign out, then the sign-in window (Google's account picker, or an email link) for the next one
     logOff().then(() => { show('home'); return signIn(); }).catch((err) => {

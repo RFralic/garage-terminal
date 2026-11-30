@@ -7,6 +7,10 @@
 //                               sent by the signInLink function from noreply@garageterminal.com.
 //                               The address is kept in localStorage gt-signin-email so the link
 //                               can finish on this device without asking again.
+//   Sign in with password       optional: anyone who signed in by email link can set a password
+//                               (openSetPassword, from Settings → Account in the shop app), so
+//                               signing back in doesn't need a new email. Same account, same data.
+//                               Forgot it? The email link still works, then set a new one.
 // finishEmailLink() (run by session.js on every page load) completes a link: it signs in, asks
 // for the address if the link was opened on another device, and tidies the address bar.
 //
@@ -16,11 +20,12 @@
 //
 // The window brings its own styles (it opens on every kind of page on the site).
 
-import { isSignInWithEmailLink, sendSignInLinkToEmail, signInWithEmailLink } from 'firebase/auth';
+import { EmailAuthProvider, isSignInWithEmailLink, reauthenticateWithCredential, sendSignInLinkToEmail, signInWithEmailAndPassword, signInWithEmailLink, updatePassword } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { auth, functions } from './firebase.js';
 
 const KEY = 'gt-signin-email';
+const MIN_PW = 8;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 let googleSignIn = null; // set by session.js (avoids a circular import)
 export function useGoogle(fn) { googleSignIn = fn; }
@@ -73,25 +78,52 @@ function open(html) {
 }
 
 /** The sign-in window. note = an optional line under the heading (e.g. why to sign in). */
-export function openSignIn({ note = '', message = '' } = {}) {
+export function openSignIn({ note = '', message = '', password = false } = {}) {
   open(`<h2 id="gtsH">Sign in to Garage Terminal</h2>
     ${note ? `<p>${esc(note)}</p>` : ''}
     <button type="button" class="gts-btn" data-g>Continue with Google</button>
     <div class="gts-or">or</div>
     <label class="gts-label" for="gtsEmail">Your email (any address, like your shop email)</label>
-    <input class="gts-in" id="gtsEmail" type="email" inputmode="email" autocomplete="email" placeholder="you@yourshop.com" value="${esc(saved())}" maxlength="254">
-    <button type="button" class="gts-btn primary" data-send>Email me a sign-in link</button>
+    <input class="gts-in" id="gtsEmail" type="email" inputmode="email" autocomplete="${password ? 'username' : 'email'}" placeholder="you@yourshop.com" value="${esc(saved())}" maxlength="254">
+    ${password ? `<label class="gts-label" for="gtsPw">Password</label>
+    <input class="gts-in" id="gtsPw" type="password" autocomplete="current-password" maxlength="128">
+    <button type="button" class="gts-btn primary" data-pwin>Sign in</button>` : '<button type="button" class="gts-btn primary" data-send>Email me a sign-in link</button>'}
     <p class="gts-msg" role="status">${esc(message)}</p>
-    <p class="gts-small">No Google account needed. We email you a link; tap it and you're in. No password to remember.</p>
-    <div class="gts-row"><span></span><button type="button" class="gts-link" data-x>Cancel</button></div>`);
+    ${password ? '<p class="gts-small">Forgot your password, or never set one? Get a sign-in link instead, then set a new password in Settings → Account.</p>'
+      : '<p class="gts-small">No Google account needed. We email you a link; tap it and you\'re in.</p>'}
+    <div class="gts-row">${password ? '<button type="button" class="gts-link" data-mode="link">Email me a link instead</button>'
+      : '<button type="button" class="gts-link" data-mode="pw">Sign in with a password</button>'}<button type="button" class="gts-link" data-x>Cancel</button></div>`);
   const b = box();
   const msg = b.querySelector('.gts-msg');
   b.querySelector('[data-x]').onclick = close;
+  const input = b.querySelector('#gtsEmail');
+  b.querySelector('[data-mode]').onclick = () => {
+    const v = input.value.trim();
+    if (v) try { localStorage.setItem(KEY, v); } catch { /* fine */ }
+    openSignIn({ note, password: !password });
+    if (!password && v) { const pw = box().querySelector('#gtsPw'); if (pw) pw.focus(); }
+  };
   b.querySelector('[data-g]').onclick = async () => {
     msg.textContent = '';
     try { await googleSignIn(); close(); } catch (err) { msg.textContent = friendly(err); }
   };
-  const input = b.querySelector('#gtsEmail');
+  if (password) {
+    const pw = b.querySelector('#gtsPw');
+    const go = async () => {
+      const email = input.value.trim();
+      if (!EMAIL.test(email)) { msg.textContent = 'Type your whole email address, like you@yourshop.com.'; input.focus(); return; }
+      if (!pw.value) { msg.textContent = 'Type your password.'; pw.focus(); return; }
+      const btn = b.querySelector('[data-pwin]'); btn.disabled = true; msg.textContent = '';
+      try {
+        await signInWithEmailAndPassword(auth, email, pw.value);
+        try { localStorage.setItem(KEY, email); } catch { /* fine */ }
+        close();
+      } catch (err) { btn.disabled = false; msg.textContent = friendly(err); pw.select(); }
+    };
+    b.querySelector('[data-pwin]').onclick = go;
+    for (const f of [input, pw]) f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (f === input) pw.focus(); else go(); } });
+    return;
+  }
   const send = async () => {
     const email = input.value.trim();
     if (!EMAIL.test(email)) { msg.textContent = 'Type your whole email address, like you@yourshop.com.'; input.focus(); return; }
@@ -104,6 +136,69 @@ export function openSignIn({ note = '', message = '' } = {}) {
   };
   b.querySelector('[data-send]').onclick = send;
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+}
+
+/** True when the signed-in account uses an email address (link or password), so a password can be set. */
+export function canSetPassword(user = auth.currentUser) {
+  return !!(user && user.email && (user.providerData || []).some((p) => p.providerId === 'password'));
+}
+
+/**
+ * "Set a password" window: after it, the account can sign in with email + password as well as the
+ * email link. Firebase asks for a recent sign-in before changing a password; if it's been a while,
+ * the current password (when there is one) proves it, otherwise a fresh link sign-in does.
+ */
+export function openSetPassword({ done } = {}) {
+  const user = auth.currentUser;
+  if (!user) return;
+  let needOld = false;
+  const draw = (message = '') => {
+    open(`<h2 id="gtsH">Set a password</h2>
+      <p>Then you can sign in as <b>${esc(user.email)}</b> with this password, without waiting for an email. The email link still works too.</p>
+      <input type="email" autocomplete="username" value="${esc(user.email)}" hidden>
+      ${needOld ? `<label class="gts-label" for="gtsOld">Current password</label>
+      <input class="gts-in" id="gtsOld" type="password" autocomplete="current-password" maxlength="128">` : ''}
+      <label class="gts-label" for="gtsNew">New password (at least ${MIN_PW} characters)</label>
+      <input class="gts-in" id="gtsNew" type="password" autocomplete="new-password" maxlength="128" ${needOld ? '' : 'autofocus'}>
+      <label class="gts-label" for="gtsNew2">Type it again</label>
+      <input class="gts-in" id="gtsNew2" type="password" autocomplete="new-password" maxlength="128">
+      <button type="button" class="gts-btn primary" data-save>Save password</button>
+      <p class="gts-msg" role="status">${esc(message)}</p>
+      <div class="gts-row"><span></span><button type="button" class="gts-link" data-x>Cancel</button></div>`);
+    const b = box();
+    const msg = b.querySelector('.gts-msg');
+    b.querySelector('[data-x]').onclick = close;
+    const nw = b.querySelector('#gtsNew'), nw2 = b.querySelector('#gtsNew2'), old = b.querySelector('#gtsOld');
+    if (old) old.focus();
+    const save = async () => {
+      if (nw.value.length < MIN_PW) { msg.textContent = `Use at least ${MIN_PW} characters.`; nw.focus(); return; }
+      if (nw.value !== nw2.value) { msg.textContent = "The two passwords don't match."; nw2.focus(); return; }
+      if (old && !old.value) { msg.textContent = 'Type your current password.'; old.focus(); return; }
+      const btn = b.querySelector('[data-save]'); btn.disabled = true; msg.textContent = '';
+      try {
+        if (old) await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old.value));
+        await updatePassword(user, nw.value);
+        open(`<h2 id="gtsH">Password saved</h2>
+          <p>Next time, tap <b>Sign in with a password</b> and use <b>${esc(user.email)}</b> with your new password.</p>
+          <div class="gts-row"><span></span><button type="button" class="gts-btn" data-ok autofocus style="width:auto">OK</button></div>`);
+        box().querySelector('[data-ok]').onclick = close;
+        if (done) done();
+      } catch (err) {
+        btn.disabled = false;
+        const c = (err && err.code) || '';
+        if (c === 'auth/requires-recent-login' && !needOld) {
+          needOld = true;
+          draw('For safety, confirm it’s you first. Type your current password. No password yet? Sign out, sign back in with your email link, and set it straight away.');
+          return;
+        }
+        if (c === 'auth/weak-password' || c === 'auth/password-does-not-meet-requirements') { msg.textContent = `Pick a longer or harder password (at least ${MIN_PW} characters).`; return; }
+        msg.textContent = friendly(err);
+      }
+    };
+    b.querySelector('[data-save]').onclick = save;
+    for (const f of [old, nw, nw2].filter(Boolean)) f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+  };
+  draw();
 }
 
 // Our own email (functions/signin.js: from noreply@garageterminal.com, Garage Terminal's design).
@@ -136,6 +231,8 @@ function friendly(err) {
   if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return '';
   if (c === 'auth/popup-blocked') return 'Your browser blocked the Google window. Allow pop-ups for this site, or sign in with your email instead.';
   if (c === 'auth/account-exists-with-different-credential') return 'This email already signs in with an email link. Use "Email me a sign-in link" instead.';
+  if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials'].includes(c)) return 'That email and password don\'t match.';
+  if (c === 'auth/requires-recent-login') return 'For safety, sign out and sign back in, then try again.';
   if (c === 'auth/invalid-email') return 'That email address doesn\'t look right.';
   if (c === 'auth/operation-not-allowed') return 'Email sign-in isn\'t switched on yet. Please use Google for now.';
   if (c === 'auth/quota-exceeded' || c === 'auth/too-many-requests' || c === 'functions/resource-exhausted') return 'Too many sign-in emails right now. Try again in a little while.';
