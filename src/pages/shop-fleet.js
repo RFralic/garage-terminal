@@ -52,8 +52,9 @@ export const units = () => (ctx && ctx.records() ? ctx.records().filter(isUnit) 
 // owner see every unit. Owners and fleet managers assign people and set unit numbers.
 // A unit's people: assigned = ['owner' | member id, ...] on the record.
 const me = () => (ctx && ctx.me ? ctx.me() : { id: 'owner', role: 'owner' });
-const isOperator = () => me().role === 'operator';
-const canManage = () => ['owner', 'fleetmgr'].includes(me().role);
+// what a team member may do comes from their role's permissions (Settings → Team → Edit roles)
+const isOperator = () => { const m = me(); return m.role !== 'owner' && !(m.perms && m.perms.allUnits); };
+const canManage = () => me().role === 'owner' || !!(me().perms && me().perms.assignUnits);
 export const assignedOf = (r) => (Array.isArray(r && r.assigned) ? r.assigned.filter((x) => typeof x === 'string') : []);
 const isMine = (r) => assignedOf(r).includes(me().id);
 /** The units this person works with. */
@@ -406,7 +407,7 @@ function assignHtml(r) {
   }
   if (ps.length < 2) return ''; // just the owner: nobody to assign
   return `<section class="fl-sec" aria-labelledby="h-fwho"><h2 class="sh-h2" id="h-fwho">Who runs it <small>${on.length ? on.length + ' assigned' : 'nobody yet'}</small></h2>
-    <div class="fl-people" role="group" aria-labelledby="h-fwho">${ps.map((p) => `<button type="button" data-fassign="${esc(p.id)}" aria-pressed="${on.includes(p.id)}">${esc(p.name || 'No name')}<span class="sh-sub">${esc(p.role === 'owner' ? 'Owner' : ({ operator: 'Operator', mechanic: 'Mechanic', fleetmgr: 'Fleet manager' })[p.role] || '')}</span></button>`).join('')}</div>
+    <div class="fl-people" role="group" aria-labelledby="h-fwho">${ps.map((p) => `<button type="button" data-fassign="${esc(p.id)}" aria-pressed="${on.includes(p.id)}">${esc(p.name || 'No name')}<span class="sh-sub">${esc(ctx.roleLabel ? ctx.roleLabel(p.role) : p.role)}</span></button>`).join('')}</div>
     <p class="sh-foot" style="margin:0">Operators only see the units they run. Tap a name to add or take them off.</p></section>`;
 }
 

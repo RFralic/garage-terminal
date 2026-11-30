@@ -472,9 +472,11 @@ service cloud.firestore {
     // tech / counter / manager: a repair shop's team; operator / mechanic / fleetmgr: a fleet's (Fleet mode)
     function shopRoles() { return ['tech', 'counter', 'manager', 'operator', 'mechanic', 'fleetmgr']; }
     function validPerms(p) {
-      return p is map && p.keys().hasOnly(['prices', 'phones', 'inventory', 'settings', 'deleteJobs', 'approveTime'])
+      // allUnits / assignUnits: Fleet (see every unit; set unit numbers and who runs each); checked in the app
+      return p is map && p.keys().hasOnly(['prices', 'phones', 'inventory', 'settings', 'deleteJobs', 'approveTime', 'allUnits', 'assignUnits'])
         && p.prices is bool && p.phones is bool && p.inventory is bool && p.settings is bool
-        && (!('deleteJobs' in p) || p.deleteJobs is bool) && (!('approveTime' in p) || p.approveTime is bool);
+        && (!('deleteJobs' in p) || p.deleteJobs is bool) && (!('approveTime' in p) || p.approveTime is bool)
+        && (!('allUnits' in p) || p.allUnits is bool) && (!('assignUnits' in p) || p.assignUnits is bool);
     }
     function onlyQty() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['qty', 'updatedAt']);
