@@ -573,7 +573,8 @@ export function renderReadings() {
 
 // ---------- Settings → Fleet --------------------------------------------------------------------
 
-export function fleetSettingsHtml() {
+// Settings → Fleet: hours and miles (the reading schedule); Fleet: emails sits with the other emails
+export function fleetHoursHtml() {
   return `<section class="sh-set" aria-labelledby="h-fset"><h2 class="sh-h2" id="h-fset">Fleet: hours and miles</h2>
     <p class="sh-setnow" style="margin:0">Readings keep every unit's meter current, so maintenance comes due on time.</p>
     <span class="sh-sub">Reading days</span>
@@ -582,8 +583,10 @@ export function fleetSettingsHtml() {
       <label><span class="sh-sub">Late after</span><select data-flate>${[0, 1, 2, 3, 5, 7].map((n) => `<option value="${n}"${n === cfg.lateDays ? ' selected' : ''}>${n === 0 ? 'Right away' : `${n} more day${n === 1 ? '' : 's'}`}</option>`).join('')}</select></label></div>
     <div class="sh-setrow"><span><b>Estimate between readings</b><span class="sh-sub">From each unit's average use, shown with ~ and "est." until the next real reading.</span></span>
       <button type="button" class="sh-switch${cfg.estimate ? ' on' : ''}" role="switch" aria-checked="${cfg.estimate}" aria-label="Estimate between readings" data-fest><span></span></button></div>
-    <p class="sh-foot" id="flSetMsg" role="status" style="margin:0"></p></section>
-  <section class="sh-set" aria-labelledby="h-fmail"><h2 class="sh-h2" id="h-fmail">Fleet: emails</h2>
+    <p class="sh-foot" id="flSetMsg" role="status" style="margin:0"></p></section>`;
+}
+export function fleetEmailsHtml() {
+  return `<section class="sh-set" aria-labelledby="h-fmail"><h2 class="sh-h2" id="h-fmail">Fleet: emails</h2>
     <div class="sh-setrow"><span><b>Reading-day reminders</b><span class="sh-sub">On each reading day at ${hm(cfg.hour)}, everyone who runs a unit gets an email listing the units still waiting for a reading. Units nobody runs come to you.</span></span>
       <button type="button" class="sh-switch${cfg.remind ? ' on' : ''}" role="switch" aria-checked="${cfg.remind}" aria-label="Reading-day reminders" data-fremind><span></span></button></div>
     <div class="sh-setrow"><span><b>Tell me what's late</b><span class="sh-sub">At ${hm(cfg.hour)}, an email to you when readings are late or missing, or a unit has a "Don't run it" issue. Sent when that changes, and once a week while it stays. Nothing late, no email.</span></span>

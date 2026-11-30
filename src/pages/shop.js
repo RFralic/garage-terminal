@@ -26,7 +26,7 @@ import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
-import { fleetAttention, fleetHomeHtml, fleetSettingsHtml, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
+import { fleetAttention, fleetEmailsHtml, fleetHomeHtml, fleetHoursHtml, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -1562,6 +1562,7 @@ function modesSection() {
     ${fleetAllowed() ? `<div class="sh-setrow"><span style="flex:1;min-width:0"><b>Fleet mode <small class="sh-beta">private beta</small></b><span class="sh-sub">Your own machines as units: unit numbers, readings, issues, operators.</span></span>${sw(fleet, 'Fleet mode', 'data-fleetmode')}</div>` : ''}
     <p class="sh-setnow">${now}</p>
     ${shop || fleet ? '<p class="sh-foot" style="margin:0">Both off is for a home garage: just your own machines, projects, parts and tools.</p>' : ''}
+    ${opensOnInner()}
     <details class="sh-more">
       <summary>What shop mode turns on</summary>
       <div class="sh-setlist">
@@ -1582,19 +1583,25 @@ function modesSection() {
 }
 // Settings → Opens on (when there are two sides to open on)
 function opensOnSection() {
+  if (!bothSides() || !shopOf) return ''; // the owner's is inside What you use it for (opensOnInner)
+  return `<section class="sh-set" aria-labelledby="h-opens"><h2 class="sh-h2" id="h-opens">Opens on</h2>${opensOnInner()}</section>`;
+}
+function opensOnInner() {
   if (!bothSides()) return '';
   const v = opensPref();
   const opt = (k, label, sub) => `<label class="sh-radio fl-opens"><input type="radio" name="gtOpens" value="${k}" ${v === k ? 'checked' : ''} data-opens><span><b>${label}</b>${sub ? `<span class="sh-sub">${sub}</span>` : ''}</span></label>`;
-  return `<section class="sh-set" aria-labelledby="h-opens"><h2 class="sh-h2" id="h-opens">Opens on</h2>
-    <fieldset class="fl-opensset" aria-labelledby="h-opens">${opt('last', 'The side I used last', 'On this phone or computer.')}${opt('shop', 'Always Shop', '')}${opt('fleet', 'Always Fleet', '')}</fieldset></section>`;
+  return `<fieldset class="fl-opensset"><legend class="sh-sub fl-openslegend">Opens on</legend>${opt('last', 'The side I used last', 'On this phone or computer.')}${opt('shop', 'Always Shop', '')}${opt('fleet', 'Always Fleet', '')}</fieldset>`;
 }
 // Employees shows only with Shop mode on, Team only with Fleet mode on (people in someone else's shop or
 // fleet always see theirs). Switching the mode off hides it; the team and their access stay as they were.
 const teamShown = () => !!(shopOf || awayFrom || fleetEnabled() || custOn());
 function renderSettings() {
   const on = shopEnabled();
-  $('p-settings').innerHTML = accountSection() + helpSection() + modesSection() + opensOnSection() + (fleetFlag && fleetAllowed() ? fleetSettingsHtml() : '') + `
+  const fleetMine = fleetFlag && fleetAllowed();
+  $('p-settings').innerHTML = accountSection() + helpSection() + modesSection() + `
     ${teamShown() ? teamSection() : ''}
+    ${opensOnSection()}
+    ${fleetMine ? fleetHoursHtml() : ''}
     ${on ? clocksSection() : ''}
     ${on && (!shopOf || shopOf.perms.settings) ? `<section class="sh-set" aria-labelledby="h-limit">
       <h2 class="sh-h2" id="h-limit">Daily job limit</h2>
@@ -1614,7 +1621,8 @@ function renderSettings() {
         <p class="sh-foot" id="shDelMsg" role="status" style="margin:0;grid-column:1/-1">${esc(delMsg)}</p></form>` : ''}
     </section>` : ''}
     ${mailSection()}
-    ${maintMailSection()}`;
+    ${maintMailSection()}
+    ${fleetMine ? fleetEmailsHtml() : ''}`;
 }
 
 $('p-settings').addEventListener('submit', async (e) => {
