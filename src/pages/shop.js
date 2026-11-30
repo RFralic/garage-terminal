@@ -21,7 +21,8 @@ import { collection, deleteDoc, doc, getDoc, onSnapshot, query, serverTimestamp,
 // (the shop clock below also uses these)
 import { auth, db } from '../lib/firebase.js';
 import { finishRedirectSignIn, logOff, signInWithGoogle, watchSession } from '../lib/session.js';
-import { buildBrief } from '../brief/brief.js';
+import { WEEKDAYS, buildBrief } from '../brief/brief.js';
+import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { startTour, tourOpen } from './shop-tour.js';
 
 const $ = (id) => document.getElementById(id);
@@ -104,6 +105,8 @@ function applyLink() {
   if (!q) return;
   pendingLink = null;
   try { sessionStorage.removeItem(LINK_KEY); } catch { /* fine */ }
+  const code = q.get('confirmemail');
+  if (code) { mailCode = code.slice(0, 64); sendMailCode(); show('settings'); return; }
   const from = q.get('from');
   const t = q.get('tab');
   for (const k of ['from', 'tab', 'shop', 'standalone']) q.delete(k);
@@ -351,6 +354,7 @@ onAuthStateChanged(auth, (u) => {
   const was = user && user.uid;
   user = u;
   authKnown = true;
+  listenMail();
   if (u && access === 'ok') startData();
   else { unsubs.forEach((x) => x()); unsubs = []; records = projects = null; memberUnsubs.forEach((x) => x()); memberUnsubs = []; shopOf = null; pendingInvite = null; rememberShop(); }
   // pages already open in a tab sign in or out with the app (startData reloads them once it knows whose shop)
@@ -1068,6 +1072,165 @@ function accountSection() {
     <p class="sh-foot" id="shAcctMsg" role="status" style="margin:0">Signing out here signs this device out of all of Garage Terminal (Logbook, Job_Board and the other apps too).</p></section>`;
 }
 
+// ---------- daily shop email (Settings) ------------------------------------------------------
+// shopEmails/{uid}: { enabled, shop (whose shop: the owner's uid), hour, minute, days, tz, to, confirm,
+// sendNow, updatedAt }; scripts/send-shop-emails.mjs sends it (with the Morning Brief's workflow) and
+// writes shopEmailStatus/{uid}. For the owner (Shop mode on) and Managers (their own copy).
+// "to" = '' for the sign-in email, or another address: the sender mails it a confirm link
+// (/shop?confirmemail=<code>), and opening that link while signed in saves the code here.
+let mailCfg = null;      // the saved doc (null = never set up)
+let mailStatus = {};
+let mailUnsubs = [];
+let mailMsg = '';
+let mailCode = '';       // from a confirm link, saved once the doc is in
+let mailOther = null;    // the "Another address" choice before it's saved
+function listenMail() {
+  mailUnsubs.forEach((x) => x()); mailUnsubs = []; mailCfg = null; mailStatus = {};
+  if (!user) return;
+  const uid = user.uid;
+  mailUnsubs = [
+    onSnapshot(doc(db, 'maintEmails', uid), (d) => { maintCfg = d.exists() ? d.data() : null; if (tab === 'settings') renderSettings(); }, () => {}),
+    onSnapshot(doc(db, 'maintEmailStatus', uid), (d) => { maintStatus = d.exists() ? d.data() || {} : {}; if (tab === 'settings') renderSettings(); }, () => {}),
+    onSnapshot(doc(db, 'shopEmails', uid), (d) => { mailCfg = d.exists() ? d.data() : null; sendMailCode(); if (tab === 'settings') renderSettings(); }, () => {}),
+    onSnapshot(doc(db, 'shopEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; if (tab === 'settings') renderSettings(); }, () => {}),
+  ];
+}
+const mailShown = () => !!user && (shopOf ? shopOf.role === 'manager' : custOn());
+const mailBase = () => ({
+  enabled: false, hour: DEFAULT_TIME.hour, minute: DEFAULT_TIME.minute, days: [...DEFAULT_DAYS], to: '', confirm: '',
+  ...(mailCfg || {}),
+  shop: shopOf ? shopOf.owner : user.uid, tz: TZ, sendNow: false, updatedAt: serverTimestamp(),
+});
+async function saveMail(patch, msg) {
+  const next = { ...mailBase(), ...patch };
+  for (const k of Object.keys(next)) if (!['enabled', 'shop', 'hour', 'minute', 'days', 'tz', 'to', 'confirm', 'sendNow', 'updatedAt'].includes(k)) delete next[k];
+  try { await setDoc(doc(db, 'shopEmails', user.uid), next); mailMsg = msg || ''; } catch (err) { mailMsg = "Couldn't save: " + (err.code || err.message); }
+  if (tab === 'settings') renderSettings();
+}
+function sendMailCode() {
+  if (!mailCode || !user || !mailCfg) return;
+  const code = mailCode; mailCode = '';
+  saveMail({ confirm: code }, 'Thanks. The address is being confirmed; it shows as confirmed within half an hour.');
+}
+const hm = (h, m) => `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+function mailSection() {
+  if (!mailShown()) return '';
+  const c = mailBase();
+  const on = !!(mailCfg && mailCfg.enabled);
+  const mine = String(user.email || '');
+  const other = mailOther !== null ? mailOther : !!c.to;
+  const confirmed = !!c.to && String(mailStatus.confirmedTo || '').toLowerCase() === c.to.toLowerCase();
+  const asked = !!c.to && !confirmed && String(mailStatus.confirmSentTo || '').toLowerCase() === c.to.toLowerCase();
+  const times = []; for (let h = 0; h < 24; h++) for (const m of [0, 30]) times.push([h, m]);
+  const st = mailStatus.lastResult ? `Last: ${mailStatus.lastResult}${mailStatus.lastSentDate ? ` (${mailStatus.lastSentDate})` : ''}` : '';
+  const shop = shopOf ? (shopOf.shopName || 'the shop') : myShopName();
+  return `<section class="sh-set" aria-labelledby="h-email">
+      <div class="sh-setrow"><span style="flex:1;min-width:0"><b id="h-email" class="sh-h2" style="display:block">Daily shop email</b><span class="sh-sub">${esc(shop)}'s day in your inbox: today's drop-offs and pickups, promised jobs that are overdue or at risk, jobs ready but not picked up, and parts to order. Separate from the Morning Brief.</span></span>
+        <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-email" data-mailon><span></span></button></div>
+      <form class="sh-mailform" data-mailform>
+        <fieldset class="sh-mailto"><legend>Send to</legend>
+          <label class="sh-radio"><input type="radio" name="dest" value="me" ${other ? '' : 'checked'}> My sign-in email <span class="sh-sub">${esc(mine)}</span></label>
+          <label class="sh-radio"><input type="radio" name="dest" value="other" ${other ? 'checked' : ''}> Another address</label>
+          ${other ? `<input type="email" name="to" value="${esc(c.to)}" placeholder="shop@example.com" maxlength="254" autocomplete="email" aria-label="Another address">
+          <span class="sh-sub">${confirmed ? '<span class="sh-pill ok">Confirmed</span>' : asked ? `Waiting for you to confirm: open the link we emailed to ${esc(c.to)}. Until then it goes to your sign-in email.` : c.to ? 'We\'ll email this address a link to confirm it. Until then it goes to your sign-in email.' : 'We\'ll email this address a link to confirm it first.'}</span>` : ''}
+        </fieldset>
+        <div class="sh-limitrow"><label>Time<select name="time">${times.map(([h, m]) => `<option value="${h}:${m}" ${h === c.hour && m === c.minute ? 'selected' : ''}>${hm(h, m)}</option>`).join('')}</select></label></div>
+        <fieldset class="sh-days"><legend>Days</legend>${DAYS.map((d, i) => `<label><input type="checkbox" name="day" value="${i}" ${c.days.includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</fieldset>
+        <div class="sh-formbtns"><button type="submit" class="sh-btn">Save</button><button type="button" class="sh-btn ghost" data-mailtest>Send a test now</button></div>
+        <p class="sh-foot" id="shMailMsg" role="status" style="margin:0">${esc(mailMsg || st)}</p>
+        <p class="sh-foot" style="margin:0">Times are ${esc(TZ.replace(/_/g, ' '))}; it goes out within half an hour of the time you pick.</p>
+      </form>
+    </section>`;
+}
+$('p-settings').addEventListener('change', (e) => {
+  const r = e.target.closest('[data-mailform] input[name="dest"]');
+  if (!r) return;
+  mailOther = r.value === 'other'; mailMsg = ''; renderSettings();
+  if (mailOther) { const i = $('p-settings').querySelector('[data-mailform] input[name="to"]'); if (i) i.focus(); }
+});
+$('p-settings').addEventListener('submit', (e) => {
+  const f = e.target.closest('[data-mailform]');
+  if (!f) return;
+  e.preventDefault();
+  const fd = new FormData(f);
+  const [h, m] = String(fd.get('time') || '6:30').split(':').map(Number);
+  const days = fd.getAll('day').map(Number).filter((n) => n >= 0 && n <= 6).sort();
+  const to = fd.get('dest') === 'other' ? String(fd.get('to') || '').trim() : '';
+  if (fd.get('dest') === 'other' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) { mailMsg = 'Type the whole address, like shop@example.com.'; renderSettings(); return; }
+  if (!days.length) { mailMsg = 'Pick at least one day.'; renderSettings(); return; }
+  const changed = to.toLowerCase() !== String((mailCfg && mailCfg.to) || '').toLowerCase();
+  mailOther = null;
+  saveMail({ hour: h, minute: m === 30 ? 30 : 0, days, to, ...(changed ? { confirm: '' } : {}), enabled: mailCfg ? mailCfg.enabled : true },
+    `Saved. ${hm(h, m === 30 ? 30 : 0)}, ${days.length === 7 ? 'every day' : days.map((d) => DAYS[d]).join(' ')}.${changed && to ? ` We'll email ${to} a link to confirm it.` : ''}`);
+});
+$('p-settings').addEventListener('click', (e) => {
+  if (e.target.closest('[data-mailon]')) { const on = !(mailCfg && mailCfg.enabled); saveMail({ enabled: on }, on ? 'On. The first one goes out at your next chosen time.' : 'Off. No more daily shop emails.'); return; }
+  if (e.target.closest('[data-mailtest]')) { saveMail({ sendNow: true }, 'A test goes out within half an hour.'); }
+});
+
+// ---------- maintenance emails (Settings, your own garage) -----------------------------------------
+// maintEmails/{uid}: { enabled, kind ('alerts' | 'daily' | 'weekly'), hour, weekday, tz, sendNow, updatedAt };
+// sent by scripts/send-maint-emails.mjs to the sign-in email, status in maintEmailStatus/{uid}.
+// Its own settings and email, separate from the Morning Brief (briefs/{uid}).
+let maintCfg = null;
+let maintStatus = {};
+let maintMsg = '';
+let maintKind = '';      // a choice not saved yet (shows the right fields)
+const maintShown = () => !!user && !shopOf && !custOn();
+const maintBase = () => ({ enabled: false, kind: 'alerts', hour: 6, weekday: 1, ...(maintCfg || {}), tz: TZ, sendNow: false, updatedAt: serverTimestamp() });
+async function saveMaint(patch, msg) {
+  if (!user.email || !user.emailVerified) { maintMsg = 'This account has no verified email address to send to.'; renderSettings(); return; }
+  const next = { ...maintBase(), ...patch };
+  for (const k of Object.keys(next)) if (!['enabled', 'kind', 'hour', 'weekday', 'tz', 'sendNow', 'updatedAt'].includes(k)) delete next[k];
+  try { await setDoc(doc(db, 'maintEmails', user.uid), next); maintMsg = msg || ''; maintKind = ''; } catch (err) { maintMsg = "Couldn't save: " + (err.code || err.message); }
+  if (tab === 'settings') renderSettings();
+}
+function maintMailSection() {
+  if (!maintShown()) return '';
+  const b = maintBase();
+  const on = !!(maintCfg && maintCfg.enabled);
+  const k = maintKind || b.kind;
+  const st = maintStatus.lastResult ? `Last: ${maintStatus.lastResult}` : '';
+  return `<section class="sh-set" aria-labelledby="h-maintmail">
+      <div class="sh-setrow"><span style="flex:1;min-width:0"><b id="h-maintmail" class="sh-h2" style="display:block">Maintenance emails</b><span class="sh-sub">An email when service comes due on your machines (by hours, miles or months, the same as the Due list), plus your Home Projects upkeep. Goes to ${esc(user.email || 'your sign-in email')}.</span></span>
+        <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-maintmail" data-mainton><span></span></button></div>
+      <form class="sh-mailform" data-maintform>
+        <fieldset><legend>What to send</legend>
+          <label class="sh-radio"><input type="radio" name="kind" value="alerts" ${k === 'alerts' ? 'checked' : ''}> Only when something comes due <span class="sh-sub">Checked every morning. One email when something new comes due, then a reminder once a week while it stays due.</span></label>
+          <label class="sh-radio"><input type="radio" name="kind" value="daily" ${k === 'daily' ? 'checked' : ''}> A morning summary every day <span class="sh-sub">What's due, parts running low and your open projects.</span></label>
+          <label class="sh-radio"><input type="radio" name="kind" value="weekly" ${k === 'weekly' ? 'checked' : ''}> A weekly summary</label>
+        </fieldset>
+        <div class="sh-limitrow">
+          <label>${k === 'alerts' ? 'Check at' : 'Send at'}<select name="hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === b.hour ? 'selected' : ''}>${hm(h, 0)}</option>`).join('')}</select></label>
+          ${k === 'weekly' ? `<label>On<select name="weekday">${WEEKDAYS.map((d, i) => `<option value="${i}" ${i === b.weekday ? 'selected' : ''}>${d}</option>`).join('')}</select></label>` : ''}
+        </div>
+        <div class="sh-formbtns"><button type="submit" class="sh-btn">Save</button><button type="button" class="sh-btn ghost" data-mainttest>Send a test now</button></div>
+        <p class="sh-foot" id="shMaintMsg" role="status" style="margin:0">${esc(maintMsg || st)}</p>
+      </form>
+    </section>`;
+}
+$('p-settings').addEventListener('change', (e) => {
+  const r = e.target.closest('[data-maintform] input[name="kind"]');
+  if (!r) return;
+  maintKind = r.value; maintMsg = 'Tap Save to keep this.'; renderSettings();
+});
+$('p-settings').addEventListener('submit', (e) => {
+  const f = e.target.closest('[data-maintform]');
+  if (!f) return;
+  e.preventDefault();
+  const fd = new FormData(f);
+  const kind = ['alerts', 'daily', 'weekly'].includes(fd.get('kind')) ? fd.get('kind') : 'alerts';
+  const hour = Math.min(23, Math.max(0, parseInt(fd.get('hour'), 10) || 0));
+  const weekday = fd.get('weekday') != null ? parseInt(fd.get('weekday'), 10) : maintBase().weekday;
+  // the first save switches it on; after that, Save keeps the switch as it is
+  saveMaint({ kind, hour, weekday, enabled: maintCfg && typeof maintCfg.enabled === 'boolean' ? maintCfg.enabled : true },
+    kind === 'alerts' ? `Saved. Checked each morning around ${hm(hour, 0)}; you'll get an email when something comes due.` : `Saved. ${kind === 'weekly' ? `Every ${WEEKDAYS[weekday]}` : 'Every day'} shortly after ${hm(hour, 0)}.`);
+});
+$('p-settings').addEventListener('click', (e) => {
+  if (e.target.closest('[data-mainton]')) { const on = !(maintCfg && maintCfg.enabled); saveMaint({ enabled: on }, on ? 'On.' : 'Off. No more maintenance emails.'); return; }
+  if (e.target.closest('[data-mainttest]')) saveMaint({ sendNow: true }, 'A test goes out within half an hour.');
+});
+
 function renderSettings() {
   const on = custOn();
   $('p-settings').innerHTML = accountSection() + helpSection() + (shopOf ? '' : `<section class="sh-set" aria-labelledby="h-shopmode">
@@ -1111,16 +1274,9 @@ function renderSettings() {
         <label>Miles charged<select name="delRound"><option value="rt" ${del.delRound ? 'selected' : ''}>There and back</option><option value="one" ${del.delRound ? '' : 'selected'}>One way</option></select></label>
         <button type="submit" class="sh-btn ghost">Save delivery fees</button>
         <p class="sh-foot" id="shDelMsg" role="status" style="margin:0;grid-column:1/-1">${esc(delMsg)}</p></form>` : ''}
-    </section>
-    <section class="sh-set sh-soon" aria-labelledby="h-email" aria-describedby="h-email-soon">
-      <div class="sh-setrow"><h2 class="sh-h2" id="h-email">Daily shop email</h2><span class="sh-pill steel" id="h-email-soon">Coming soon</span></div>
-      <p class="sh-foot" style="margin:0">Your shop's day in your inbox each morning: today's drop-offs and pickups, promised and at-risk jobs, jobs ready but not picked up, job parts to order or late, and low inventory. Separate from the Morning Brief.</p>
-      <fieldset disabled class="sh-soonbox">
-        <label>Send to<input type="email" placeholder="Shop email address (to be set up)"></label>
-        <div class="sh-limitrow"><label>Time<input type="time" value="06:30"></label><label>Days<select><option>Mon–Sat</option></select></label></div>
-        <button type="button" class="sh-switch" role="switch" aria-checked="false" aria-label="Daily shop email (coming soon)"><span></span></button>
-      </fieldset>
-    </section>` : ''}`;
+    </section>` : ''}
+    ${mailSection()}
+    ${maintMailSection()}`;
 }
 
 $('p-settings').addEventListener('submit', async (e) => {

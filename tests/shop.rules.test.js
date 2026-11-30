@@ -246,3 +246,57 @@ describe('shop clock', () => {
     await assertFails(getDoc(doc(as('mallory'), 'logbook', 'ryan', 'clock', 'owner_2026-11-26')));
   });
 });
+
+describe('daily shop email settings (shopEmails)', () => {
+  const mail = (shop, o = {}) => ({ enabled: true, shop, hour: 6, minute: 30, days: [1, 2, 3, 4, 5, 6], tz: 'America/New_York', to: '', confirm: '', sendNow: false, updatedAt: serverTimestamp(), ...o });
+
+  test('the owner sets their own; a different address is allowed (the sender confirms it)', async () => {
+    await assertSucceeds(setDoc(doc(as('ryan'), 'shopEmails', 'ryan'), mail('ryan')));
+    await assertSucceeds(setDoc(doc(as('ryan'), 'shopEmails', 'ryan'), mail('ryan', { to: 'shop@example.com', confirm: 'abc' })));
+    await assertSucceeds(getDoc(doc(as('ryan'), 'shopEmails', 'ryan')));
+    await assertSucceeds(getDoc(doc(as('ryan'), 'shopEmailStatus', 'ryan')));
+  });
+
+  test('bad values are refused', async () => {
+    const db = as('ryan');
+    await assertFails(setDoc(doc(db, 'shopEmails', 'ryan'), mail('ryan', { minute: 15 })));
+    await assertFails(setDoc(doc(db, 'shopEmails', 'ryan'), mail('ryan', { hour: 24 })));
+    await assertFails(setDoc(doc(db, 'shopEmails', 'ryan'), mail('ryan', { days: [7] })));
+    await assertFails(setDoc(doc(db, 'shopEmails', 'ryan'), mail('ryan', { to: 'not an email' })));
+    await assertFails(setDoc(doc(db, 'shopEmails', 'ryan'), mail('ryan', { extra: 1 })));
+  });
+
+  test('a Manager gets their own copy of the shop email; a Tech cannot', async () => {
+    await joined('mia', 'mia@example.com', 'm2', 'manager', ALL);
+    await joined('jake', 'jake@example.com', 'm1', 'tech', TECH);
+    await assertSucceeds(setDoc(doc(as('mia', 'mia@example.com'), 'shopEmails', 'mia'), mail('ryan')));
+    await assertFails(setDoc(doc(as('jake', 'jake@example.com'), 'shopEmails', 'jake'), mail('ryan')));
+    await assertFails(setDoc(doc(as('mallory'), 'shopEmails', 'mallory'), mail('ryan'))); // not in the shop
+  });
+
+  test("nobody reads or writes someone else's, the status or the codes", async () => {
+    await seed(env, (db) => setDoc(doc(db, 'shopEmails', 'ryan'), { enabled: true }));
+    await assertFails(getDoc(doc(as('mallory'), 'shopEmails', 'ryan')));
+    await assertFails(setDoc(doc(as('mallory'), 'shopEmails', 'ryan'), mail('ryan')));
+    await assertFails(setDoc(doc(as('ryan'), 'shopEmailStatus', 'ryan'), { lastSentDate: '2026-11-30' }));
+    await assertFails(getDoc(doc(as('ryan'), 'shopEmailCodes', 'ryan')));
+  });
+});
+
+describe('maintenance emails (maintEmails), separate from the Morning Brief', () => {
+  const m = (o = {}) => ({ enabled: true, kind: 'alerts', hour: 6, weekday: 1, tz: 'America/New_York', sendNow: false, updatedAt: serverTimestamp(), ...o });
+  test('your own: set, read; bad values refused', async () => {
+    const db = as('ryan');
+    await assertSucceeds(setDoc(doc(db, 'maintEmails', 'ryan'), m()));
+    await assertSucceeds(setDoc(doc(db, 'maintEmails', 'ryan'), m({ kind: 'weekly', weekday: 6 })));
+    await assertSucceeds(getDoc(doc(db, 'maintEmails', 'ryan')));
+    await assertSucceeds(getDoc(doc(db, 'maintEmailStatus', 'ryan')));
+    await assertFails(setDoc(doc(db, 'maintEmails', 'ryan'), m({ kind: 'hourly' })));
+    await assertFails(setDoc(doc(db, 'maintEmails', 'ryan'), m({ to: 'x@example.com' })));
+    await assertFails(setDoc(doc(db, 'maintEmailStatus', 'ryan'), { lastResult: 'x' }));
+  });
+  test("nobody else's", async () => {
+    await assertFails(setDoc(doc(as('mallory'), 'maintEmails', 'ryan'), m()));
+    await assertFails(getDoc(doc(as('mallory'), 'maintEmails', 'ryan')));
+  });
+});

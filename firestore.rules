@@ -810,6 +810,58 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    // shopEmails/{uid}: the daily shop email (shop app → Settings → Daily shop email).
+    // Each person's own: the owner's (shop == their uid), or a Manager's own copy of their
+    // shop's (shop == the owner, only while they're a Manager there). "to" is '' (their own
+    // verified sign-in email) or another address, which the sender only uses once it's been
+    // confirmed by a link mailed to it ("confirm" holds the code from that link).
+    match /shopEmails/{uid} {
+      allow read, delete: if isSelf(uid);
+      allow create, update: if isSelf(uid) && verifiedEmail()
+        && request.resource.data.keys().hasOnly(['enabled', 'shop', 'hour', 'minute', 'days', 'tz', 'to', 'confirm', 'sendNow', 'updatedAt'])
+        && request.resource.data.enabled is bool
+        && request.resource.data.sendNow is bool
+        && request.resource.data.shop is string
+        && (request.resource.data.shop == uid
+            || (shopMember(request.resource.data.shop) && memberRole(request.resource.data.shop) == 'manager'))
+        && request.resource.data.hour is int && request.resource.data.hour >= 0 && request.resource.data.hour <= 23
+        && request.resource.data.minute in [0, 30]
+        && request.resource.data.days is list && request.resource.data.days.size() <= 7
+        && request.resource.data.days.hasOnly([0, 1, 2, 3, 4, 5, 6])
+        && request.resource.data.tz is string && request.resource.data.tz.size() <= 64
+        && request.resource.data.to is string && request.resource.data.to.size() <= 254
+        && (request.resource.data.to == '' || request.resource.data.to.matches('^[^@\\s]+@[^@\\s]+[.][^@\\s]+$'))
+        && request.resource.data.confirm is string && request.resource.data.confirm.size() <= 64
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // maintEmails/{uid}: Garage Terminal's maintenance emails for your own garage (shop app →
+    // Settings → Maintenance emails). Separate from the Morning Brief (briefs/{uid}). Always to the
+    // person's own verified sign-in email. kind: 'alerts' (only when something comes due),
+    // 'daily' or 'weekly' (a summary). Sent by scripts/send-maint-emails.mjs.
+    match /maintEmails/{uid} {
+      allow read, delete: if isSelf(uid);
+      allow create, update: if isSelf(uid) && verifiedEmail()
+        && request.resource.data.keys().hasOnly(['enabled', 'kind', 'hour', 'weekday', 'tz', 'sendNow', 'updatedAt'])
+        && request.resource.data.enabled is bool
+        && request.resource.data.sendNow is bool
+        && request.resource.data.kind in ['alerts', 'daily', 'weekly']
+        && request.resource.data.hour is int && request.resource.data.hour >= 0 && request.resource.data.hour <= 23
+        && request.resource.data.weekday is int && request.resource.data.weekday >= 0 && request.resource.data.weekday <= 6
+        && request.resource.data.tz is string && request.resource.data.tz.size() <= 64
+        && request.resource.data.updatedAt == request.time;
+    }
+    match /maintEmailStatus/{uid} {
+      allow read: if isSelf(uid);
+    }
+
+    // shopEmailStatus/{uid}: when the last daily shop email went out, and whether a different
+    // address is confirmed. Written only by the sender. (The confirm codes themselves live in
+    // shopEmailCodes/{uid}, which nobody can read from the app.)
+    match /shopEmailStatus/{uid} {
+      allow read: if isSelf(uid);
+    }
+
     // briefStatus/{uid}: when the last brief went out, or why it didn't.
     // Written only by the sender.
     match /briefStatus/{uid} {
