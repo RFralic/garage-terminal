@@ -44,17 +44,25 @@ let shopDocSeen = false; // the owner's trackerSettings/shop has been read once
 let modeAsked = false;   // the question is on screen
 let modeWait = 0;
 const deviceModeSet = () => { try { return localStorage.getItem('jb-customers') !== null; } catch { return true; } };
+// Shop mode (jb-customers) is one setting per device, shared by the Logbook and Job_Board, so remember
+// whose it is (gt-mode-uid): when another account signs in on this device, its own answer applies.
+const modeUid = () => { try { return localStorage.getItem('gt-mode-uid') || ''; } catch { return ''; } };
+const markModeUid = () => { try { if (user) localStorage.setItem('gt-mode-uid', user.uid); } catch { /* fine */ } };
 function saveMode(m) {
   appMode = m;
+  markModeUid();
   if (user && !shopOf) setDoc(doc(db, 'logbook', user.uid, 'trackerSettings', 'shop'), { appMode: m }, { merge: true }).catch(() => {});
 }
 /** Works out the mode once the data is in; true = ask the question now. */
 function needMode() {
   if (shopOf || !user || !shopDocSeen || !records || !projects) return false;
-  if (appMode) { if (!deviceModeSet()) setCustOn(appMode === 'shop'); return false; }
+  const mine = modeUid() === user.uid; // this device's Shop mode setting was made by this account
+  if (appMode) { if (!deviceModeSet() || !mine) { setCustOn(appMode === 'shop'); markModeUid(); } return false; }
   const looksShop = projects.some((p) => p && p.kind === 'customer') || records.some((r) => r && r.owner && (r.owner.id || r.owner.name)) || team.on;
-  if (looksShop) { if (!deviceModeSet()) setCustOn(true); saveMode('shop'); return false; }
-  if (deviceModeSet() && !modeAsked) { saveMode(custOn() ? 'shop' : 'home'); return false; }
+  if (looksShop) { setCustOn(true); saveMode('shop'); return false; }
+  // An account from before the question existed (it has machines or projects, and this device's
+  // setting is its own) keeps what it was using. A new, empty account is always asked.
+  if (deviceModeSet() && mine && !modeAsked && (records.length || projects.length)) { saveMode(custOn() ? 'shop' : 'home'); return false; }
   return true;
 }
 function setMode(m) {
