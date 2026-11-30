@@ -469,7 +469,8 @@ service cloud.firestore {
     function hideMine(o) { return get(shopPath(o)).data.get('options', {}).get('hideMine', false) == true; }
     function myEmail() { return request.auth.token.email.lower(); }
     function verifiedEmail() { return signedIn() && request.auth.token.email is string && request.auth.token.email_verified == true; }
-    function shopRoles() { return ['tech', 'counter', 'manager']; }
+    // tech / counter / manager: a repair shop's team; operator / mechanic / fleetmgr: a fleet's (Fleet mode)
+    function shopRoles() { return ['tech', 'counter', 'manager', 'operator', 'mechanic', 'fleetmgr']; }
     function validPerms(p) {
       return p is map && p.keys().hasOnly(['prices', 'phones', 'inventory', 'settings', 'deleteJobs', 'approveTime'])
         && p.prices is bool && p.phones is bool && p.inventory is bool && p.settings is bool

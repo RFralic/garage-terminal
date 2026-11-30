@@ -26,7 +26,7 @@ import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
-import { fleetHomeHtml, fleetSettingsHtml, initFleet, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
+import { fleetHomeHtml, fleetSettingsHtml, initFleet, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -48,7 +48,8 @@ let modeWait = 0;
 // Fleet mode (appMode 'fleet', shop-fleet.js) is a private beta: only the sysop sees or can pick it.
 let sysop = false;
 const fleetAllowed = () => sysop && !shopOf;
-const fleetOn = () => appMode === 'fleet' && fleetAllowed();
+// A fleet's team members get Fleet mode from the owner (shops/{owner}.options.fleet, written by syncShop).
+const fleetOn = () => (shopOf ? shopOpts.fleet === true : appMode === 'fleet' && fleetAllowed());
 const deviceModeSet = () => { try { return localStorage.getItem('jb-customers') !== null; } catch { return true; } };
 // Shop mode (jb-customers) is one setting per device, shared by the Logbook and Job_Board, so remember
 // whose it is (gt-mode-uid): when another account signs in on this device, its own answer applies.
@@ -231,7 +232,14 @@ const ROLES = {
   tech: { label: 'Tech', perms: { prices: false, phones: false, inventory: false, settings: false, deleteJobs: false, approveTime: false }, does: 'Works jobs, clocks in and out, takes parts off the shelf' },
   counter: { label: 'Front counter', perms: { prices: true, phones: true, inventory: false, settings: false, deleteJobs: false, approveTime: false }, does: 'Books drop-offs and pickups, customers, invoices' },
   manager: { label: 'Manager', perms: { prices: true, phones: true, inventory: true, settings: true, deleteJobs: true, approveTime: true }, does: 'Runs the shop with you' },
+  // Fleet mode's team (shop-fleet.js): who sees which units is decided in the app (operators: the units
+  // assigned to them); the permissions below are what firestore.rules check.
+  operator: { fleet: true, label: 'Operator / Driver', perms: { prices: false, phones: false, inventory: false, settings: false, deleteJobs: false, approveTime: false }, does: 'Logs readings and issues on the units assigned to them' },
+  mechanic: { fleet: true, label: 'Mechanic', perms: { prices: false, phones: false, inventory: true, settings: false, deleteJobs: false, approveTime: false }, does: 'Every unit: logs services, issues and parts' },
+  fleetmgr: { fleet: true, label: 'Fleet manager', perms: { prices: true, phones: true, inventory: true, settings: true, deleteJobs: true, approveTime: true }, does: 'Runs the fleet with you: every unit, unit numbers and who runs what' },
 };
+const roleKeys = () => Object.keys(ROLES).filter((k) => !!ROLES[k].fleet === fleetOn());
+const defaultRole = () => (fleetOn() ? 'operator' : 'tech');
 const PERMS = [['prices', 'See prices, invoices and totals'], ['phones', "See customers' phone, email and address"], ['inventory', 'Add and edit inventory parts'], ['settings', 'Change shop info'], ['deleteJobs', 'Delete jobs'], ['approveTime', "Approve employees' time"]];
 const roleDefaults = () => Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, { ...r.perms }]));
 const permsOf = (role) => ({ ...ROLES.tech.perms, ...((team.roles || {})[role] || (ROLES[role] || ROLES.tech).perms) });
@@ -264,7 +272,7 @@ async function syncShop() {
   const me = user.uid;
   // the team members can see: names and roles (for Assigned to / Done by), and the options
   const people = [{ id: 'owner', name: String(user.displayName || 'Owner').slice(0, 60), role: 'owner' }, ...team.members.map((m) => ({ id: m.id, name: String(m.name || '').slice(0, 60), role: m.role }))].slice(0, 50);
-  try { await setDoc(doc(db, 'shops', me), { on: !!team.on, name: myShopName().slice(0, 80), people, options: { ...team.options }, updatedAt: new Date().toISOString() }); } catch { /* shown via inviteErr below if it matters */ }
+  try { await setDoc(doc(db, 'shops', me), { on: !!team.on, name: myShopName().slice(0, 80), people, options: { ...team.options, fleet: fleetOn() }, updatedAt: new Date().toISOString() }); } catch { /* shown via inviteErr below if it matters */ }
   if (!team.on && !team.members.length) return;
   const want = new Map(team.members.map((m) => [lower(m.email), m]));
   const had = lastInvites || new Set();
@@ -305,7 +313,7 @@ async function findShop(u) {
   shopOf = { owner: inv.owner, ownerName: inv.ownerName, shopName: inv.shopName, memberId: mem.memberId, role: mem.role, perms: mem.perms || {} };
   // removed, or Employees switched off: drop back to your own data right away
   memberUnsubs.push(onSnapshot(doc(db, 'shops', inv.owner, 'members', u.uid), (d) => { if (!d.exists()) leftShop('You were removed from ' + (inv.shopName || 'the shop') + '.'); else if (shopOf) { const was = JSON.stringify([shopOf.role, shopOf.perms]); shopOf.role = d.data().role; shopOf.perms = d.data().perms || {}; if (was !== JSON.stringify([shopOf.role, shopOf.perms])) { rememberShop(); for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; } renderHome(); } } }, () => leftShop('')));
-  memberUnsubs.push(onSnapshot(doc(db, 'shops', inv.owner), (d) => { const hidWas = !!shopOpts.hideMine; shopOpts = (d.exists() && d.data().options) || {}; if (shopOf && hidWas !== !!shopOpts.hideMine) { rememberShop(); listen(shopOf.owner); for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; } } peopleOf = (d.exists() && d.data().people) || []; if (!d.exists() || d.data().on !== true) leftShop((inv.shopName || 'The shop') + ' switched Employees off.'); }, () => leftShop('')));
+  memberUnsubs.push(onSnapshot(doc(db, 'shops', inv.owner), (d) => { const fleetWas = shopOpts.fleet === true; setTimeout(() => { if (shopOf && fleetWas !== (shopOpts.fleet === true)) { listenFleet(fleetOn() ? shopOf.owner : ''); eyebrow(); fleetTabs(); renderHome(); } }, 0); const hidWas = !!shopOpts.hideMine; shopOpts = (d.exists() && d.data().options) || {}; if (shopOf && hidWas !== !!shopOpts.hideMine) { rememberShop(); listen(shopOf.owner); for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; } } peopleOf = (d.exists() && d.data().people) || []; if (!d.exists() || d.data().on !== true) leftShop((inv.shopName || 'The shop') + ' switched Employees off.'); }, () => leftShop('')));
 }
 let leftMsg = '';
 function leftShop(msg) { if (!shopOf) return; leftMsg = msg; startData(); }
@@ -359,7 +367,7 @@ function listen(uid) {
     }, () => {})] : []),
     onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; shopDocSeen = true; } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
   ];
-  listenFleet(user && uid === user.uid && sysop ? uid : '');
+  listenFleet(fleetOn() || (user && uid === user.uid && sysop) ? uid : '');
   if (user && uid === user.uid) {
     unsubs.push(onSnapshot(collection(db, 'shops', uid, 'members'), (q) => {
       joinedBy = {}; q.docs.forEach((d) => { const v = d.data() || {}; if (v.memberId) joinedBy[v.memberId] = d.id; });
@@ -375,7 +383,10 @@ initFleet({
   show: (t) => show(t),
   // the unit in the Logbook (specs, service log, parts); '' = the machine list, to add one
   openMachine: (id) => { show('machines'); frameFor('machines').src = FRAMES.machines + (id ? '&m=' + encodeURIComponent(id) : ''); },
-  changed: () => { renderHome(); if (tab === 'settings') renderSettings(); },
+  changed: () => { renderHome(); if (tab === 'settings' && !teamEdit) renderSettings(); },
+  // who's using the app ('owner', or their member id + role) and the people units can be assigned to
+  me: () => (shopOf ? { id: shopOf.memberId, role: shopOf.role } : { id: 'owner', role: 'owner' }),
+  people: () => (shopOf ? peopleOf : [{ id: 'owner', name: (user && user.displayName) || 'You', role: 'owner' }, ...(team.on ? team.members : []).map((m) => ({ id: m.id, name: m.name, role: m.role }))]),
 });
 
 watchSession((s) => {
@@ -445,8 +456,9 @@ let schedShift = 0;  // 4 weeks: weeks moved from this week; month: months moved
 const weekStart = (k) => { const d = new Date(k + 'T12:00:00'); return addDays(k, -d.getDay()); };
 function schedTabShown() {
   const b = document.querySelector('.sh-tabs [data-tab="schedule"]');
-  if (b) b.hidden = !custOn();
-  if (!custOn() && tab === 'schedule') show('home');
+  const on = custOn() && !fleetOn();
+  if (b) b.hidden = !on;
+  if (!on && tab === 'schedule') show('home');
 }
 function schedItems(k) {
   const out = [];
@@ -1072,11 +1084,13 @@ $('p-tools').addEventListener('click', (e) => {
 // ---------- settings ---------------------------------------------------------------------
 
 function teamSection() {
+  const fl = fleetOn();
+  const word = fl ? 'fleet' : 'shop';
   if (shopOf) {
-    return `<section class="sh-set" aria-labelledby="h-team"><h2 class="sh-h2" id="h-team">Your shop</h2>
+    return `<section class="sh-set" aria-labelledby="h-team"><h2 class="sh-h2" id="h-team">Your ${word}</h2>
       <p class="sh-setnow">You're in ${esc(shopOf.shopName || 'the shop')} as ${esc((ROLES[shopOf.role] || ROLES.tech).label)}.</p>
       <p class="sh-foot" style="margin:0">${esc(shopOf.ownerName || 'The owner')} manages the team. Your own garage stays yours.</p>
-      <div class="sh-formbtns"><button type="button" class="sh-btn" data-toown>Switch to my own garage</button><button type="button" class="sh-btn ghost" data-leaveshop>Leave this shop</button></div>
+      <div class="sh-formbtns"><button type="button" class="sh-btn" data-toown>Switch to my own garage</button><button type="button" class="sh-btn ghost" data-leaveshop>Leave this ${word}</button></div>
       <p class="sh-foot" style="margin:0">Switch to my own garage opens your own machines, jobs and parts on this device; you stay signed in and on the team, and can switch back any time.</p></section>`;
   }
   if (awayFrom) {
@@ -1086,7 +1100,7 @@ function teamSection() {
       <button type="button" class="sh-btn" data-toshop>Switch to ${esc(awayFrom.shopName || 'the shop')}</button></section>`;
   }
   const me = user ? (user.displayName || user.email || 'You') : 'You';
-  const head = `<div class="sh-setrow"><h2 class="sh-h2" id="h-team">Employees</h2>
+  const head = `<div class="sh-setrow"><h2 class="sh-h2" id="h-team">${fl ? 'Team' : 'Employees'}</h2>
       <button type="button" class="sh-switch${team.on ? ' on' : ''}" role="switch" aria-checked="${team.on}" aria-labelledby="h-team" data-teamon><span></span></button></div>`;
   if (!team.on) {
     return `<section class="sh-set" aria-labelledby="h-team">${head}
@@ -1094,25 +1108,36 @@ function teamSection() {
       <p class="sh-foot" style="margin:0">Nothing about employees shows anywhere: no Assigned to, no Done by, no people to manage. Turn it on to add the people who work in your shop.${team.members.length ? ` Your ${team.members.length} saved ${team.members.length === 1 ? 'person is' : 'people are'} kept for when you turn it back on.` : ''}</p></section>`;
   }
   const row = (m) => `<button type="button" class="sh-card sh-person" data-member="${esc(m.id)}"><span class="sh-av">${esc(initials(m.name))}</span>
-      <span style="flex:1;min-width:0"><b>${esc(m.name || 'No name')}</b><span class="sh-sub">${esc(ROLES[m.role] ? ROLES[m.role].label : 'Tech')} · ${esc(m.email)}</span></span>
+      <span style="flex:1;min-width:0"><b>${esc(m.name || 'No name')}</b><span class="sh-sub">${esc(ROLES[m.role] ? ROLES[m.role].label : 'Tech')} · ${esc(m.email)}</span>${fl ? (() => { const mine = unitsForAssign().filter((u) => u.assigned.includes(m.id)); return mine.length ? `<span class="fl-chips">${mine.map((u) => `<span class="fl-unit">${esc(u.unit || '—')}</span>`).join('')}</span>` : (m.role === 'operator' ? '<span class="sh-sub" style="color:var(--warn)">No units assigned</span>' : ''); })() : ''}</span>
       <span class="sh-pill ${joinedBy[m.id] ? 'ok' : inviteErr[m.id] ? 'over' : 'warn'}">${joinedBy[m.id] ? 'Joined' : inviteErr[m.id] ? 'Problem' : 'Invited'}</span></button>
       ${inviteErr[m.id] ? `<p class="sh-foot" style="margin:-2px 0 4px;color:var(--danger)">${esc(m.name)}: ${esc(inviteErr[m.id])}</p>` : joinedBy[m.id] ? '' : `<div class="sh-invrow"><a class="sh-btn ghost" href="${esc(inviteMail(m))}">Email the invite</a><button type="button" class="sh-btn ghost" data-copyinv="${esc(m.id)}">Copy invite</button></div>`}`;
   const can = (role) => PERMS.filter(([k]) => permsOf(role)[k]).map(([, l]) => l.toLowerCase()).join(', ') || 'nothing more';
-  const form = (m) => { const role = (m && m.role) || 'tech';
+  const form = (m) => { const role = (m && ROLES[m.role] && !!ROLES[m.role].fleet === fl && m.role) || defaultRole();
+    const unitsBox = fl ? `<fieldset class="sh-roles fl-assign"><legend>Units ${m ? esc(m.name || 'they') : 'they'} run</legend>${unitsForAssign().map((u) => `<label class="fl-check"><input type="checkbox" name="unit" value="${esc(u.id)}" ${m && u.assigned.includes(m.id) ? 'checked' : ''}> <span class="fl-unit">${esc(u.unit || '—')}</span> ${esc(u.name)}${u.others ? ` <span class="sh-sub">· ${esc(u.others)}</span>` : ''}</label>`).join('') || '<p class="sh-foot" style="margin:0">No units yet.</p>'}
+      <p class="sh-foot" style="margin:0">Operators see only these units. A unit can have more than one person.</p></fieldset>` : '';
     return `<form class="sh-teamform" data-teamform="${m ? esc(m.id) : 'new'}">
       <b>${m ? 'Edit ' + esc(m.name || 'employee') : 'Add an employee'}</b>
       <label>Name<input name="name" required maxlength="60" value="${esc(m ? m.name : '')}" autocomplete="off"></label>
       <label>Their email<input name="email" type="email" required maxlength="120" value="${esc(m ? m.email : '')}" autocomplete="off" inputmode="email"></label>
-      <fieldset class="sh-roles"><legend>Role</legend>${Object.entries(ROLES).map(([k, r]) => `<label class="sh-role"><input type="radio" name="role" value="${k}" ${k === role ? 'checked' : ''}><span><b>${r.label}</b><span class="sh-sub">${r.does}. Also: ${esc(can(k))}.</span></span></label>`).join('')}</fieldset>
-      <p class="sh-foot" style="margin:0">What each role can see and do is set below, under What each role can do.</p>
+      <fieldset class="sh-roles"><legend>Role</legend>${Object.entries(ROLES).filter(([k]) => roleKeys().includes(k)).map(([k, r]) => `<label class="sh-role"><input type="radio" name="role" value="${k}" ${k === role ? 'checked' : ''}><span><b>${r.label}</b><span class="sh-sub">${r.does}.${r.fleet ? '' : ` Also: ${esc(can(k))}.`}</span></span></label>`).join('')}</fieldset>
+      ${fl ? unitsBox : '<p class="sh-foot" style="margin:0">What each role can see and do is set below, under What each role can do.</p>'}
       <div class="sh-formbtns"><button type="submit" class="sh-btn">${m ? 'Save' : 'Add'}</button><button type="button" class="sh-btn ghost" data-teamcancel>Cancel</button></div>
       ${m ? `<button type="button" class="sh-linkbtn" data-teamremove="${esc(m.id)}">Remove ${esc(m.name || 'this person')}</button>` : ''}
       <p class="sh-foot" id="shTeamMsg" role="status" style="margin:0"></p></form>`; };
   const editing = teamEdit && teamEdit !== 'new' ? team.members.find((m) => m.id === teamEdit) : null;
+  if (fl) {
+    return `<section class="sh-set" aria-labelledby="h-team">${head}
+    <div class="sh-card sh-person" style="cursor:default"><span class="sh-av own">${esc(initials(me))}</span><span style="flex:1;min-width:0"><b>${esc(me)}</b><span class="sh-sub">Owner · the fleet's data is on your account</span></span></div>
+    ${team.members.map((m) => (editing && editing.id === m.id ? form(m) : row(m))).join('')}
+    ${teamEdit === 'new' ? form(null) : '<button type="button" class="sh-btn ghost" data-teamadd>+ Add a person</button>'}
+    <p class="sh-foot" style="margin:0">Each person signs in at garageterminal.com/shop with the email you entered here (Google, an email link or a password), then taps Join.</p>
+    <div class="sh-opts"><b>Roles</b>${roleKeys().map((k) => `<p class="sh-foot" style="margin:0"><b style="color:var(--ink)">${ROLES[k].label}</b>: ${esc(ROLES[k].does)}.</p>`).join('')}</div>
+    <p class="sh-foot" style="margin:0">Turning the team off hides all of this. Nothing is deleted.</p></section>`;
+  }
   return `<section class="sh-set" aria-labelledby="h-team">${head}
     <div class="sh-card sh-person" style="cursor:default"><span class="sh-av own">${esc(initials(me))}</span><span style="flex:1;min-width:0"><b>${esc(me)}</b><span class="sh-sub">Owner · this shop's data is on your account</span></span></div>
     ${team.members.map((m) => (editing && editing.id === m.id ? form(m) : row(m))).join('')}
-    ${teamEdit === 'new' ? form(null) : `<button type="button" class="sh-btn ghost" data-teamadd>+ Add an employee</button>`}
+    ${teamEdit === 'new' ? form(null) : `<button type="button" class="sh-btn ghost" data-teamadd>+ Add ${fl ? 'a person' : 'an employee'}</button>`}
     <p class="sh-foot" style="margin:0">Each person signs in at garageterminal.com/shop with the email you entered here (with Google, or by email if it isn't a Google account), then taps Join. They see your shop's jobs, machines and parts; their role decides what they can change.</p>
     <div class="sh-opts"><b>What each role can do</b>
       <p class="sh-foot" style="margin:0 0 4px">Everyone with that role follows it; changes reach them right away. Every role can work jobs, clock in, add machines and log services, and take parts off the shelf.</p>
@@ -1435,7 +1460,7 @@ function fleetModeSection() {
     + (on ? fleetSettingsHtml() : '');
 }
 function renderSettings() {
-  const on = custOn();
+  const on = custOn() && !fleetOn();
   $('p-settings').innerHTML = accountSection() + helpSection() + fleetModeSection() + (shopOf || fleetOn() ? '' : `<section class="sh-set" aria-labelledby="h-shopmode">
       <div class="sh-setrow">
         <h2 class="sh-h2" id="h-shopmode">Shop mode</h2>
@@ -1461,7 +1486,7 @@ function renderSettings() {
       </details>
     </section>`) + `
     ${teamSection()}
-    ${clocksSection()}
+    ${fleetOn() ? '' : clocksSection()}
     ${on && (!shopOf || shopOf.perms.settings) ? `<section class="sh-set" aria-labelledby="h-limit">
       <h2 class="sh-h2" id="h-limit">Daily job limit</h2>
       <form class="sh-limit" data-limit><label for="shLimit" class="sh-foot" style="margin:0">Scheduling warns when a day already has this many jobs coming in (drop-offs and pickups). It never blocks. Leave empty for no limit.</label>
@@ -1488,14 +1513,17 @@ $('p-settings').addEventListener('submit', async (e) => {
   if (tf) {
     e.preventDefault();
     const fd = new FormData(tf);
-    const name = String(fd.get('name') || '').trim(), email = String(fd.get('email') || '').trim().toLowerCase(), role = ROLES[fd.get('role')] ? fd.get('role') : 'tech';
+    const name = String(fd.get('name') || '').trim(), email = String(fd.get('email') || '').trim().toLowerCase(), role = ROLES[fd.get('role')] && roleKeys().includes(fd.get('role')) ? fd.get('role') : defaultRole();
+    const unitIds = fd.getAll('unit').map(String);
     if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $('shTeamMsg').textContent = 'Add a name and a full email address.'; return; }
     const id = tf.dataset.teamform;
     if (team.members.some((m) => m.email === email && m.id !== id) || (user && String(user.email || '').toLowerCase() === email)) { $('shTeamMsg').textContent = 'That email is already on your team.'; return; }
     const perms = permsOf(role);
-    if (id === 'new') team.members.push({ id: Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4), name, email, role, perms, status: 'added', addedAt: new Date().toISOString() });
+    const newId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    if (id === 'new') team.members.push({ id: newId, name, email, role, perms, status: 'added', addedAt: new Date().toISOString() });
     else { const was = team.members.find((m) => m.id === id); if (was && lower(was.email) !== email) await dropMember(was); Object.assign(was || {}, { name, email, role, perms }); }
     teamEdit = null;
+    if (fleetOn()) setAssignments(id === 'new' ? newId : id, unitIds).catch(() => {});
     try { await saveTeam(); } catch (err) { renderSettings(); $('p-settings').querySelector('.sh-set:nth-of-type(2) .sh-foot')?.append(" Couldn't save: " + (err.message || err.code)); return; }
     renderSettings();
     return;
@@ -1559,7 +1587,7 @@ $('p-settings').addEventListener('click', (e) => {
     });
     return;
   }
-  if (t('[data-teamon]')) { team.on = !team.on; teamEdit = null; saveTeam().catch(() => {}); renderSettings(); $('p-settings').querySelector('[data-teamon]').focus(); if (team.on) showPaid('employees'); return; }
+  if (t('[data-teamon]')) { team.on = !team.on; teamEdit = null; saveTeam().catch(() => {}); renderSettings(); $('p-settings').querySelector('[data-teamon]').focus(); if (team.on && !fleetOn()) showPaid('employees'); return; }
   if (t('[data-teamadd]')) { teamEdit = 'new'; renderSettings(); $('p-settings').querySelector('[data-teamform] input[name="name"]').focus(); return; }
   if (t('[data-member]')) { teamEdit = t('[data-member]').dataset.member; renderSettings(); $('p-settings').querySelector('[data-teamform] input[name="name"]').focus(); return; }
   if (t('[data-teamcancel]')) { teamEdit = null; renderSettings(); return; }
@@ -1579,6 +1607,7 @@ $('p-settings').addEventListener('click', (e) => {
     const id = t('[data-teamremove]').dataset.teamremove; const m = team.members.find((x) => x.id === id);
     if (m && t('[data-teamremove]').dataset.sure !== '1') { const b = t('[data-teamremove]'); b.dataset.sure = '1'; b.textContent = `Tap again to remove ${m.name || 'them'}`; return; }
     if (m) dropMember(m);
+    if (m && fleetOn()) setAssignments(id, []).catch(() => {});
     team.members = team.members.filter((x) => x.id !== id); teamEdit = null; saveTeam().catch(() => {}); renderSettings(); return;
   }
   if (!e.target.closest('[data-shopmode]')) return;
@@ -1604,6 +1633,7 @@ $('p-settings').addEventListener('click', (e) => {
   saveMode(m);
   for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; }
   eyebrow(); fleetTabs(); renderSettings(); renderHome();
+  if (team.on || team.members.length) syncShop(); // the team's apps follow (shops/{me}.options.fleet)
   const b = $('p-settings').querySelector('[data-fleetmode]'); if (b) b.focus();
 });
 $('p-settings').addEventListener('change', (e) => { onFleetSettingsChange(e); });

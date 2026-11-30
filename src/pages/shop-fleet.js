@@ -27,7 +27,7 @@ const ago = (iso) => {
   return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 14 ? `${d} days ago` : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 };
 
-let ctx = null;            // from shop.js: { uid(), user(), records(), show(tab), openMachine(id), changed() }
+let ctx = null;            // from shop.js: { uid(), user(), records(), show(tab), openMachine(id), changed(), me(), people() }
 let cfg = cfgOf(null);
 let cfgUid = '';
 let cfgUnsub = null;
@@ -43,6 +43,30 @@ let focusAfter = '';      // Readings tab: the unit whose box gets the cursor af
 
 export const fleetCfg = () => cfg;
 export const units = () => (ctx && ctx.records() ? ctx.records().filter(isUnit) : []);
+// The team (step 2): operators see only the units assigned to them; mechanics, fleet managers and the
+// owner see every unit. Owners and fleet managers assign people and set unit numbers.
+// A unit's people: assigned = ['owner' | member id, ...] on the record.
+const me = () => (ctx && ctx.me ? ctx.me() : { id: 'owner', role: 'owner' });
+const isOperator = () => me().role === 'operator';
+const canManage = () => ['owner', 'fleetmgr'].includes(me().role);
+export const assignedOf = (r) => (Array.isArray(r && r.assigned) ? r.assigned.filter((x) => typeof x === 'string') : []);
+const isMine = (r) => assignedOf(r).includes(me().id);
+/** The units this person works with. */
+export const visible = () => (isOperator() ? units().filter(isMine) : units());
+const peopleNames = (r) => { const ps = ctx && ctx.people ? ctx.people() : []; return assignedOf(r).map((id) => (ps.find((p) => p.id === id) || {}).name).filter(Boolean); };
+/** Units for the Team form: id, unit number, name, who's on it, and the others' names. */
+export function unitsForAssign() {
+  return units().sort((a, b) => unitCompare(a.unit, b.unit)).map((r) => ({ id: r.id, unit: r.unit || '', name: nameOf(r), assigned: assignedOf(r), others: peopleNames(r).join(', ') }));
+}
+/** Give one person exactly these units (Team form). */
+export async function setAssignments(personId, unitIds) {
+  const want = new Set(unitIds);
+  await Promise.all(units().map((r) => {
+    const has = assignedOf(r).includes(personId);
+    if (has === want.has(r.id)) return null;
+    return saveUnit(r.id, { assigned: has ? assignedOf(r).filter((x) => x !== personId) : [...assignedOf(r), personId] });
+  }));
+}
 export const nameOf = (r) => String(r.name || '').trim()
   || [r.kind === 'vehicle' ? r.year : '', r.make, r.model].map((x) => String(x || '').trim()).filter(Boolean).join(' ')
   || r.equipment || (r.kind === 'vehicle' ? 'Vehicle' : 'Machine');
@@ -110,12 +134,12 @@ const focusIssue = () => { const i = $('p-units').querySelector('[data-fissuefor
 
 // Everything due across the fleet (worst first), and every open issue (Don't run it first)
 function dueAcross(today) {
-  return units().map((r) => ({ r, ...statusOf(r, today) }))
+  return visible().map((r) => ({ r, ...statusOf(r, today) }))
     .flatMap((x) => x.due.filter((d) => d.state === 'over' || d.state === 'soon').map((d) => ({ ...x, d })))
     .sort((a, b) => (a.d.state === b.d.state ? b.d.pct - a.d.pct : a.d.state === 'over' ? -1 : 1));
 }
 const SEV_RANK = { stop: 0, soon: 1, note: 2 };
-const issuesAcross = () => units().flatMap((r) => openIssues(r).map((i) => ({ r, i })))
+const issuesAcross = () => visible().flatMap((r) => openIssues(r).map((i) => ({ r, i })))
   .sort((a, b) => (SEV_RANK[a.i.sev] ?? 2) - (SEV_RANK[b.i.sev] ?? 2) || String(b.i.at).localeCompare(String(a.i.at)));
 const sevPill = (sev) => `<span class="sh-pill ${sev === 'stop' ? 'over' : sev === 'soon' ? 'warn' : 'steel'}">${esc(SEV[sev] || SEV.soon)}</span>`;
 const issueCard = ({ r, i }) => `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(nameOf(r))} · ${esc(ago(i.at))}${i.name ? ' by ' + esc(i.name) : ''}</span></span>${sevPill(i.sev)}</button>`;
@@ -130,7 +154,7 @@ export function renderMaint() {
   const today = dayKey();
   const issues = issuesAcross();
   const due = dueAcross(today);
-  const down = units().filter((r) => r.down && r.down.on).sort((a, b) => unitCompare(a.unit, b.unit));
+  const down = visible().filter((r) => r.down && r.down.on).sort((a, b) => unitCompare(a.unit, b.unit));
   const scroll = box.scrollTop;
   box.innerHTML = `<section aria-labelledby="h-miss"><h2 class="sh-h2" id="h-miss">Open issues <small>${issues.length}</small></h2>${issues.length ? issues.map(issueCard).join('')
       : '<p class="sh-empty">No open issues. Log one from a unit\'s page or the Readings tab.</p>'}</section>
@@ -148,7 +172,8 @@ async function saveUnit(id, patch) {
 
 export function fleetHomeHtml() {
   const today = dayKey();
-  const list = units();
+  const list = visible();
+  if (!list.length && isOperator()) return `<div class="sh-signin" style="margin:0"><h2>No units yet</h2><p>Your fleet manager hasn't given you any units. Once they do, your units' readings and issues show here.</p></div>`;
   if (!list.length) {
     return `<section class="fl-start"><h2 class="sh-h2">Your fleet</h2>
       <div class="sh-signin" style="margin:0"><h2>Add your first unit</h2>
@@ -182,14 +207,15 @@ export function fleetHomeHtml() {
 
   const downHtml = down.length ? `<section aria-labelledby="h-fdown"><h2 class="sh-h2" id="h-fdown">Out of service <small>${down.length}</small></h2>${down.map(({ r }) => downCard(r)).join('')}</section>` : '';
 
-  return stats + dueHtml + readHtml + downHtml + '<p class="sh-foot">Fleet mode is a private beta: only you can see it. Units are your Logbook machines, so services you log there count here.</p>';
+  const mine = isOperator() ? `<p class="sh-foot" style="margin:0">Your units: ${list.map((r) => esc(r.unit || nameOf(r))).join(', ')}</p>` : '';
+  return mine + stats + dueHtml + readHtml + downHtml + (me().role === 'owner' ? '<p class="sh-foot">Fleet mode is a private beta: only you and your team can see it. Units are your Logbook machines, so services you log there count here.</p>' : '');
 }
 
 // ---------- Units -------------------------------------------------------------------------------
 
 export function renderUnits() {
   const box = $('p-units');
-  const r = openId && units().find((x) => x.id === openId);
+  const r = openId && visible().find((x) => x.id === openId);
   if (openId && !r) openId = '';
   const scroll = box.scrollTop;
   const sameView = box.dataset.view === (r ? r.id : 'list');
@@ -199,8 +225,8 @@ export function renderUnits() {
   else {
     box.innerHTML = `<div class="fl-bar"><label class="fl-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
         <input type="search" id="flSearch" placeholder="Unit #, make, model" aria-label="Search units" value="${esc(q)}"></label>
-        <button type="button" class="sh-btn" data-fadd>+ Add a unit</button></div>
-      <div class="fl-seg" role="group" aria-label="Show">${[['all', 'All'], ['vehicle', 'Vehicles'], ['engine', 'Engines & equipment']].map(([k, l]) => `<button type="button" data-fkind="${k}" aria-pressed="${kindPick === k}">${l}</button>`).join('')}</div>
+        ${isOperator() ? '' : '<button type="button" class="sh-btn" data-fadd>+ Add a unit</button>'}</div>
+      <div class="fl-seg" role="group" aria-label="Show">${[['all', isOperator() ? 'My units' : 'All'], ...(!isOperator() && units().some(isMine) ? [['mine', 'Mine']] : []), ['vehicle', 'Vehicles'], ['engine', 'Engines & equipment']].map(([k, l]) => `<button type="button" data-fkind="${k}" aria-pressed="${kindPick === k}">${l}</button>`).join('')}</div>
       <div id="flList"></div>`;
     drawList();
   }
@@ -212,15 +238,16 @@ function drawList() {
   const today = dayKey();
   const rank = { down: 0, over: 1, soon: 2, ok: 3 };
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const all = units();
-  const rows = all.filter((r) => kindPick === 'all' || (kindPick === 'vehicle' ? r.kind === 'vehicle' : r.kind !== 'vehicle'))
+  const all = visible();
+  const rows = all.filter((r) => kindPick === 'all' || (kindPick === 'mine' ? isMine(r) : kindPick === 'vehicle' ? r.kind === 'vehicle' : r.kind !== 'vehicle'))
     .filter((r) => { const hay = [r.unit, nameOf(r), r.make, r.model, r.equipment, r.year].join(' ').toLowerCase(); return words.every((w) => hay.includes(w)); })
     .map((r) => ({ r, ...statusOf(r, today) }))
     .sort((a, b) => rank[a.worst] - rank[b.worst] || unitCompare(a.r.unit, b.r.unit));
-  const noNum = all.filter((r) => !r.unit).length;
+  const noNum = canManage() ? all.filter((r) => !r.unit).length : 0;
   el.innerHTML = (noNum ? `<p class="sh-foot fl-note">${noNum} unit${noNum === 1 ? ' has' : 's have'} no unit number yet. Open one to give it a number.</p>` : '')
     + (rows.length ? rows.map(({ r, m, worst, due }) => { const p = PILL[worst]; const d = due.find((x) => x.state === worst);
-      return `<button type="button" class="sh-card fl-row" data-funit="${esc(r.id)}">${unitChip(r, true)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${esc(meterText(r, m))}${d && worst !== 'ok' ? ' · ' + esc(d.task) : ''}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></button>`; }).join('')
+      const who = peopleNames(r);
+      return `<button type="button" class="sh-card fl-row" data-funit="${esc(r.id)}">${unitChip(r, true)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${esc(meterText(r, m))}${d && worst !== 'ok' ? ' · ' + esc(d.task) : ''}${who.length && !isOperator() ? ' · ' + esc(who.join(', ')) : ''}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></button>`; }).join('')
       : `<p class="sh-empty">${all.length ? 'No units match.' : 'No units yet. Tap + Add a unit.'}</p>`);
 }
 
@@ -257,15 +284,30 @@ function unitHtml(r) {
       <div class="sh-card fl-svcs" style="cursor:default">${due.map(bar).join('') || '<span class="sh-sub">No services tracked.</span>'}</div>
       <button type="button" class="sh-btn ghost fl-wide" data-flogbook>Maintenance log: log a service</button></section>
 
-    <section class="fl-sec" aria-labelledby="h-fnum"><h2 class="sh-h2" id="h-fnum">Unit number</h2>
+    ${assignHtml(r)}
+
+    ${canManage() ? `<section class="fl-sec" aria-labelledby="h-fnum"><h2 class="sh-h2" id="h-fnum">Unit number</h2>
       <form class="fl-inrow" data-funitnum><input name="u" maxlength="12" autocomplete="off" value="${esc(r.unit || '')}" placeholder="${esc(nextUnit(units().map((x) => x.unit).filter(Boolean)))}" aria-label="Unit number"><button type="submit" class="sh-btn ghost">Save</button></form>
-      <p class="sh-foot" role="status">${esc(unitMsg || 'The number painted or stickered on it, like T-04 or TR-12. Shows everywhere in Fleet.')}</p></section>
+      <p class="sh-foot" role="status">${esc(unitMsg || 'The number painted or stickered on it, like T-04 or TR-12. Shows everywhere in Fleet.')}</p></section>` : ''}
 
     ${down ? '' : `<section class="fl-sec">${downOpen ? `<form class="fl-inrow" data-fdown><input name="note" maxlength="120" placeholder="What's wrong? (optional)" aria-label="What's wrong"><button type="submit" class="sh-btn">Mark out of service</button></form>
       <button type="button" class="sh-linkbtn" data-fdowncancel>Cancel</button>` : '<button type="button" class="sh-btn ghost fl-wide" data-fdownopen>Mark out of service</button>'}</section>`}
 
     ${recent.length ? `<section class="fl-sec" aria-labelledby="h-frec"><h2 class="sh-h2" id="h-frec">Recent readings</h2><div class="sh-card fl-list" style="cursor:default">${recent.map((x) => `<div class="fl-li"><span>${fmt(num(x.v))} ${meterWord(r)}</span><span class="sh-sub">${esc(ago(x.at))}${x.name ? ' · ' + esc(x.name) : ''}</span></div>`).join('')}</div></section>` : ''}
   </div>`;
+}
+
+function assignHtml(r) {
+  const ps = (ctx && ctx.people ? ctx.people() : []);
+  const on = assignedOf(r);
+  if (!canManage()) {
+    const names = peopleNames(r);
+    return names.length ? `<section class="fl-sec" aria-labelledby="h-fwho"><h2 class="sh-h2" id="h-fwho">Runs it</h2><p class="sh-foot" style="margin:0">${esc(names.join(', '))}</p></section>` : '';
+  }
+  if (ps.length < 2) return ''; // just the owner: nobody to assign
+  return `<section class="fl-sec" aria-labelledby="h-fwho"><h2 class="sh-h2" id="h-fwho">Who runs it <small>${on.length ? on.length + ' assigned' : 'nobody yet'}</small></h2>
+    <div class="fl-people" role="group" aria-labelledby="h-fwho">${ps.map((p) => `<button type="button" data-fassign="${esc(p.id)}" aria-pressed="${on.includes(p.id)}">${esc(p.name || 'No name')}<span class="sh-sub">${esc(p.role === 'owner' ? 'Owner' : ({ operator: 'Operator', mechanic: 'Mechanic', fleetmgr: 'Fleet manager' })[p.role] || '')}</span></button>`).join('')}</div>
+    <p class="sh-foot" style="margin:0">Operators only see the units they run. Tap a name to add or take them off.</p></section>`;
 }
 
 function issuesHtml(r) {
@@ -296,6 +338,13 @@ function onUnitsClick(e) {
   if (t('[data-fkind]')) { kindPick = t('[data-fkind]').dataset.fkind; renderUnits(); return; }
   if (t('[data-fadd]')) { ctx.openMachine('', true); return; }
   if (t('[data-flogbook]')) { ctx.openMachine(openId); return; }
+  if (t('[data-fassign]') && canManage()) {
+    const pid = t('[data-fassign]').dataset.fassign;
+    const r = units().find((x) => x.id === openId); if (!r) return;
+    const on = assignedOf(r);
+    saveUnit(openId, { assigned: on.includes(pid) ? on.filter((x) => x !== pid) : [...on, pid] }).catch((err) => { flash[openId] = "Couldn't save: " + (err.code || err.message); renderUnits(); });
+    return;
+  }
   if (t('[data-fissueopen]')) { issueOpen = true; renderUnits(); focusIssue(); return; }
   if (t('[data-fissuecancel]')) { issueOpen = false; renderUnits(); return; }
   if (t('[data-ffix]')) {
@@ -375,7 +424,7 @@ async function onSubmit(e) {
 export function renderReadings() {
   const box = $('p-readings');
   const today = dayKey();
-  const list = units().map((r) => ({ r, s: readingState(r, cfg, today), m: meterNow(r, cfg) }))
+  const list = visible().map((r) => ({ r, s: readingState(r, cfg, today), m: meterNow(r, cfg) }))
     .sort((a, b) => ({ never: 0, late: 1, due: 2, in: 3 }[a.s] - { never: 0, late: 1, due: 2, in: 3 }[b.s]) || unitCompare(a.r.unit, b.r.unit));
   const ask = lastAskDay(cfg, today);
   const inN = list.filter((x) => x.s === 'in').length;

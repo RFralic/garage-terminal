@@ -143,6 +143,31 @@ describe("a member using the owner's data", () => {
     await assertFails(deleteDoc(doc(db, 'logbook', 'ryan', 'records', 'p1')));
   });
 
+  test('Fleet: an Operator joins, reads the units and saves readings and issues, but not inventory or settings', async () => {
+    await seed(env, (db) => setDoc(doc(db, 'shopInvites', 'ole@example.com'), invite('m3', 'operator', TECH)));
+    await assertFails(join('ole', 'ole@example.com', 'm3', 'driver', TECH)); // not a role
+    await assertSucceeds(join('ole', 'ole@example.com', 'm3', 'operator', TECH));
+    const db = as('ole', 'ole@example.com');
+    await assertSucceeds(getDocs(collection(db, 'logbook', 'ryan', 'records')));
+    await assertSucceeds(getDoc(doc(db, 'logbook', 'ryan', 'trackerSettings', 'fleet')));
+    await assertSucceeds(setDoc(doc(db, 'logbook', 'ryan', 'records', 'e1'), { hours: '120', readings: [{ at: '2026-11-30T12:00:00Z', v: 120, by: 'ole', name: 'Ole' }], issues: [{ id: 'i1', text: 'Seat torn', sev: 'note', at: '2026-11-30T12:00:00Z' }] }, { merge: true }));
+    await assertFails(setDoc(doc(db, 'logbook', 'ryan', 'records', 'p1'), { name: 'Renamed' }, { merge: true }));
+    await assertFails(setDoc(doc(db, 'logbook', 'ryan', 'trackerSettings', 'fleet'), { days: [0] }));
+    await assertFails(setDoc(doc(db, 'logbook', 'ryan', 'trackerSettings', 'shop'), { name: 'Hacked' }, { merge: true }));
+  });
+
+  test('Fleet: a Mechanic and a Fleet manager are roles the owner can give', async () => {
+    const MECH = { ...TECH, inventory: true };
+    await seed(env, async (db) => {
+      await setDoc(doc(db, 'shopInvites', 'max@example.com'), invite('m4', 'mechanic', MECH));
+      await setDoc(doc(db, 'shopInvites', 'fay@example.com'), invite('m5', 'fleetmgr', ALL));
+    });
+    await assertSucceeds(join('max', 'max@example.com', 'm4', 'mechanic', MECH));
+    await assertSucceeds(join('fay', 'fay@example.com', 'm5', 'fleetmgr', ALL));
+    await assertSucceeds(setDoc(doc(as('max', 'max@example.com'), 'logbook', 'ryan', 'records', 'p1'), { name: 'Oil filter 51515' }, { merge: true }));
+    await assertSucceeds(setDoc(doc(as('ryan', 'ryan@example.com'), 'shopInvites', 'ole@example.com'), invite('m3', 'operator', TECH)));
+  });
+
   test('deleting jobs follows the deleteJobs permission, whatever the role', async () => {
     await joined('jake', 'jake@example.com', 'm1', 'tech', { ...TECH, deleteJobs: true });
     await joined('mia', 'mia@example.com', 'm2', 'manager', { ...ALL, deleteJobs: false });

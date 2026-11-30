@@ -404,3 +404,10 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 .fl-rrf .sh-linkbtn { margin-left: auto; color: var(--accent); }
 .fl-fixed summary { min-height: 40px; }
 .sh-tabs button[data-tab="maint"] { font-size: 10px; letter-spacing: -.01em; }
+.fl-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.fl-people { display: flex; flex-wrap: wrap; gap: 8px; }
+.fl-people button { min-height: 48px; padding: 4px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 600 15px var(--f-body); cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; text-align: left; }
+.fl-people button .sh-sub { font: 500 12px var(--f-body); color: var(--muted); }
+.fl-people button[aria-pressed="true"] { border: 2px solid var(--accent); background: #2a2019; }
+.fl-assign { display: flex; flex-direction: column; gap: 2px; }
+.fl-assign .fl-check { min-height: 44px; }
