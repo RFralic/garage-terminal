@@ -100,3 +100,8 @@ button.stat:hover{border-color:var(--amber)}
 .acc-list .mod-meta{overflow-wrap:anywhere}
 .tag-ok{color:#6cc48c;border-color:#6cc48c}
 .tag-warn{color:var(--amber);border-color:var(--amber)}
+/* Accounts → Delete account confirmation */
+.acc-del{margin-top:10px;padding:12px;border:1px solid #6B3A3A;border-radius:10px;display:flex;flex-direction:column;gap:8px}
+.acc-del .btn.danger{border:1px solid #FF8A80;border-radius:10px;color:#FF8A80;background:transparent;min-height:44px;padding:0 16px;font-weight:600;cursor:pointer}
+.acc-del .btn.danger:disabled{opacity:.6;cursor:default}
+.acc-del .check{display:flex;align-items:center;gap:8px;min-height:36px}

@@ -4,7 +4,8 @@
 //           active users, installs, home garage vs shop, shops with employees, emails on,
 //           landing page views and the last 14 days. Totals only, nobody's data.
 //   Accounts  every account (modAccounts Cloud Function): name, email, signed up, last active,
-//           home garage / shop, installed, membership, interest; search and sort; Give free plan.
+//           home garage / shop, installed, membership, interest; search and sort; Give free plan;
+//           Delete account (modDeleteAccount, functions/account-delete.js).
 //   Access  free plans: a Founding shop (= Pro + Employees) or Tester (= Home Garage Plus) membership,
 //           or Home Garage Plus, Pro Shop or Pro + Employees, forever
 //           or until a date, by email (works before they've signed up). Saved at
@@ -107,8 +108,35 @@ export async function renderAccounts(body, goAccess) {
         el('p', { class: 'mod-meta' }, `Signed up ${ago(r.created)} · last active ${ago(r.lastActive)}`),
         tags.length ? el('p', { class: 'acc-tags' }, ...tags) : null,
         r.email ? el('div', { class: 'post-actions' },
-          el('button', { class: 'link-btn', type: 'button', onclick: () => { prefillAccess(r.email); goAccess(); } }, r.grant ? 'Change free plan' : 'Give free plan')) : null);
+          el('button', { class: 'link-btn', type: 'button', onclick: () => { prefillAccess(r.email); goAccess(); } }, r.grant ? 'Change free plan' : 'Give free plan'),
+          el('button', { class: 'link-btn danger', type: 'button', onclick: (e) => askDelete(e.currentTarget.closest('li'), r) }, 'Delete account')) : null);
     }));
+  };
+  // Delete account: type their email to confirm; modDeleteAccount (functions/account-delete.js)
+  // removes the sign-in and everything stored for it. The next sign-in with that email is a new user.
+  const askDelete = (li, r) => {
+    if (li.querySelector('.acc-del')) return;
+    const input = el('input', { class: 'field', type: 'email', autocomplete: 'off', placeholder: r.email, 'aria-label': 'Type their email to confirm' });
+    const plan = el('input', { type: 'checkbox' });
+    const msg = el('p', { class: 'mod-meta', role: 'status' });
+    const go = el('button', { class: 'btn danger', type: 'button' }, 'Delete for good');
+    const box = el('div', { class: 'acc-del' },
+      el('p', { class: 'mod-meta' }, el('strong', {}, 'Delete this account?'), ' Their sign-in, machines, jobs, customers, parts, shop, settings, emails and photos are all removed. It can’t be undone. Their forum and BBS posts stay. Next time ', r.email, ' signs in, it’s a brand-new user.'),
+      el('label', { class: 'field-label' }, 'Type their email to confirm'), input,
+      r.grant ? el('label', { class: 'check' }, plan, ' Also remove their free plan') : null,
+      el('div', { class: 'post-actions' }, go, el('button', { class: 'link-btn', type: 'button', onclick: () => box.remove() }, 'Cancel')),
+      msg);
+    go.onclick = async () => {
+      if (input.value.trim().toLowerCase() !== r.email.toLowerCase()) { msg.textContent = 'Type their email exactly to confirm.'; input.focus(); return; }
+      go.disabled = true; msg.textContent = 'Deleting…';
+      try {
+        await httpsCallable(functions, 'modDeleteAccount')({ uid: r.uid, confirm: input.value.trim(), removeAccess: plan.checked });
+        accRows = accRows.filter((x) => x.uid !== r.uid);
+        draw();
+      } catch (err) { go.disabled = false; msg.textContent = "Couldn't delete: " + (err.message || err.code); }
+    };
+    li.append(box);
+    input.focus();
   };
   search.addEventListener('input', () => { accQuery = search.value; draw(); });
   sort.addEventListener('change', () => { accSort = sort.value; draw(); });

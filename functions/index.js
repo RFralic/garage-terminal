@@ -7,6 +7,7 @@
 //   bbsChatCleanup: every night, Shop Talk messages older than 7 days are deleted (bbs.js)
 //   modStats: /mod → Stats, usage totals for the sysop (stats.js)
 //   modAccounts: /mod → Accounts, every account's details for the sysop (stats.js)
+//   modDeleteAccount: /mod → Accounts → Delete account, removes an account completely (account-delete.js)
 //
 // These run on Google's servers (not in the browser) with full access, so they
 // can update numbers that members are never allowed to touch directly:
@@ -27,6 +28,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { onCall } from 'firebase-functions/v2/https';
 import { setGlobalOptions, logger } from 'firebase-functions/v2';
 import { moderateHandler } from './moderate.js';
+import { deleteAccountHandler } from './account-delete.js';
 import { bbsHandler, knockHandler, requestEmail, welcomeEmail, cleanupChat } from './bbs.js';
 import { postCreated, postDeleted, threadDeleted, fileDeleted, chatDeleted, dmDeleted } from './bbs-content.js';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -118,6 +120,11 @@ export const modStats = onCall({ maxInstances: 2, memory: '512MiB', timeoutSecon
 // ---------- /mod → Accounts -----------------------------------------------------------
 // Every account's details (never their data) for the sysop. Checks the caller is the sysop.
 export const modAccounts = onCall({ maxInstances: 2, memory: '512MiB', timeoutSeconds: 60 }, accountsHandler);
+
+// ---------- /mod → Accounts → Delete account ---------------------------------------------
+// Removes an account and everything stored for it, so that email signs in as a brand-new user.
+// Sysop only; refuses sysop accounts; the sysop must type the person's email to confirm.
+export const modDeleteAccount = onCall({ maxInstances: 1, memory: '512MiB', timeoutSeconds: 300 }, deleteAccountHandler);
 
 // ---------- sign-in links ---------------------------------------------------------------
 // Emails a Garage Terminal sign-in link from noreply@garageterminal.com (signin.js); the site's
