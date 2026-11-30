@@ -23,6 +23,7 @@ import { auth, db } from '../lib/firebase.js';
 import { finishRedirectSignIn, logOff, signInWithGoogle, watchSession } from '../lib/session.js';
 import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
+import { ACCESS_NAMES, PLANS, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1064,13 +1065,23 @@ const inviteMail = (m) => `mailto:${encodeURIComponent(m.email)}?subject=${encod
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 
 // Account: who's signed in, Sign out and Switch account, so the installed app never needs the website
-// a free plan given in /mod → Access (access/{email}), shown under the account
+// Membership, shown under the account: a membership or free plan given in /mod → Access
+// (access/{email}; Founding shop and Tester are never advertised), an employee's shop, or
+// during the beta the plan their use matches (all free while in beta).
 let myPlan = null;
-const PLAN_NAMES = { homePlus: 'Home Garage Plus', pro: 'Pro Shop', proEmployees: 'Pro + Employees' };
 function planLine() {
-  if (!myPlan || !PLAN_NAMES[myPlan.plan] || (myPlan.until && myPlan.until < dayKey())) return '';
-  const until = myPlan.until ? ` until ${new Date(myPlan.until + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
-  return `<p class="sh-setnow" style="margin:0"><span class="sh-pill ok">Free plan</span> <b>${esc(PLAN_NAMES[myPlan.plan])}</b>, on us${esc(until)}.</p>`;
+  const today = dayKey();
+  const row = (pill, cls, text) => `<p class="sh-setnow sh-plan" style="margin:0"><span class="sh-pill ${cls}">${esc(pill)}</span> ${text}</p>`;
+  if (grantActive(myPlan, today)) {
+    const p = PLANS[myPlan.plan];
+    const until = myPlan.until ? ` until ${esc(new Date(myPlan.until + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))}` : '';
+    return p.special
+      ? row(p.name, 'ok', `<b>${esc(ACCESS_NAMES[p.access])}</b> included, on us${until}. Thanks for ${myPlan.plan === 'founding' ? 'being one of our first shops' : 'testing Garage Terminal'}!`)
+      : row('Free plan', 'ok', `<b>${esc(p.name)}</b>, on us${until}.`);
+  }
+  if (shopOf) return row('Membership', 'steel', `${esc((ROLES[shopOf.role] || ROLES.tech).label)} at <b>${esc(shopOf.shopName || 'the shop')}</b> (their plan). Your own garage is Home Garage.`);
+  const k = !custOn() ? 'home' : team.on ? 'proEmployees' : 'pro';
+  return row('Membership', 'steel', k === 'home' ? '<b>Home Garage</b> · free' : `<b>${esc(ACCESS_NAMES[k])}</b> · free while in beta`);
 }
 
 function accountSection() {

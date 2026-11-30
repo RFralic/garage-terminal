@@ -21,6 +21,8 @@ describe('access (free plans)', () => {
     await assertSucceeds(setDoc(doc(db, 'access', 'shop@example.com'), grant()));
     await assertSucceeds(setDoc(doc(db, 'access', 'shop@example.com'), grant({ plan: 'homePlus', until: '2027-12-31' })));
     await assertSucceeds(getDoc(doc(db, 'access', 'shop@example.com')));
+    await assertSucceeds(setDoc(doc(db, 'access', 'founder@example.com'), grant({ plan: 'founding' })));
+    await assertSucceeds(setDoc(doc(db, 'access', 'tester@example.com'), grant({ plan: 'tester', until: '2027-06-30' })));
     await assertSucceeds(deleteDoc(doc(db, 'access', 'shop@example.com')));
   });
   test('bad values are refused', async () => {

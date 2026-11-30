@@ -3,7 +3,8 @@
 //   Stats   usage totals from the modStats Cloud Function (functions/stats.js): accounts,
 //           active users, installs, home garage vs shop, shops with employees, emails on,
 //           landing page views and the last 14 days. Totals only, nobody's data.
-//   Access  free plans: give someone Home Garage Plus, Pro Shop or Pro + Employees, forever
+//   Access  free plans: a Founding shop (= Pro + Employees) or Tester (= Home Garage Plus) membership,
+//           or Home Garage Plus, Pro Shop or Pro + Employees, forever
 //           or until a date, by email (works before they've signed up). Saved at
 //           access/{email}; the paywall will check it first once paid plans start.
 
@@ -11,6 +12,7 @@ import { httpsCallable } from 'firebase/functions';
 import { collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, functions } from '../lib/firebase.js';
 import { el } from '../lib/ui.js';
+import { ACCESS_NAMES, PLANS } from '../lib/plans.js';
 
 const line = (text, cls = 'mutedt') => el('p', { class: cls }, text);
 const stat = (n, label, sub) => el('div', { class: 'stat' },
@@ -57,7 +59,7 @@ export async function renderStats(body) {
   );
 }
 
-const PLANS = { homePlus: 'Home Garage Plus', pro: 'Pro Shop', proEmployees: 'Pro + Employees' };
+const planLabel = (k) => (PLANS[k] ? (PLANS[k].special ? `${PLANS[k].name} (${ACCESS_NAMES[PLANS[k].access]})` : PLANS[k].name) : k);
 const today = () => new Date().toISOString().slice(0, 10);
 
 export async function renderAccess(body, refresh) {
@@ -66,7 +68,9 @@ export async function renderAccess(body, refresh) {
   const status = el('p', { class: 'field-status', role: 'status' });
 
   const email = el('input', { class: 'field', type: 'email', id: 'acc-email', placeholder: 'their Google email', autocomplete: 'off', maxlength: '254' });
-  const plan = el('select', { class: 'field', id: 'acc-plan' }, ...Object.entries(PLANS).map(([v, l]) => el('option', { value: v }, l)));
+  const plan = el('select', { class: 'field', id: 'acc-plan' },
+    el('optgroup', { label: 'Memberships (never advertised)' }, el('option', { value: 'founding' }, planLabel('founding')), el('option', { value: 'tester' }, planLabel('tester'))),
+    el('optgroup', { label: 'Plans' }, ...['homePlus', 'pro', 'proEmployees'].map((v) => el('option', { value: v }, planLabel(v)))));
   const forever = el('input', { type: 'checkbox', id: 'acc-forever', checked: true });
   const until = el('input', { class: 'field', type: 'date', id: 'acc-until', min: today(), disabled: true });
   forever.addEventListener('change', () => { until.disabled = forever.checked; if (!forever.checked) until.focus(); });
@@ -92,7 +96,7 @@ export async function renderAccess(body, refresh) {
   const ended = (g) => g.until && g.until < today();
 
   body.replaceChildren(
-    line('> Give someone a paid plan for free: a founding shop, a tester, a trade. Works before they’ve signed up (by their Google email). Everything is free during the beta anyway; when paid plans start, anyone here never sees a payment screen for that plan.', 'mutedt'),
+    line('> Give someone a membership or a paid plan for free. Founding shop and Tester are never advertised; they show on the person’s account. Works before they’ve signed up (by their Google email). Everything is free during the beta anyway; when paid plans start, anyone here never sees a payment screen for that plan.', 'mutedt'),
     el('div', { class: 'setting acc-form' },
       el('label', { class: 'field-label', for: 'acc-email' }, 'Email'), email,
       el('label', { class: 'field-label', for: 'acc-plan' }, 'Plan'), plan,
@@ -103,7 +107,7 @@ export async function renderAccess(body, refresh) {
       status),
     el('h2', { class: 'mod-h' }, `Free plans (${grants.length})`),
     grants.length ? el('ol', { class: 'mod-list' }, ...grants.map((g) => el('li', { class: 'mod-item' },
-      el('p', { class: 'mod-meta' }, el('strong', {}, g.email), ' · ', PLANS[g.plan] || g.plan, ' · ',
+      el('p', { class: 'mod-meta' }, el('strong', {}, g.email), ' · ', planLabel(g.plan), ' · ',
         g.until ? (ended(g) ? el('span', { class: 'tag tag-hidden' }, `ENDED ${g.until}`) : `until ${g.until}`) : 'forever'),
       g.note ? el('p', { class: 'mod-note' }, g.note) : null,
       el('div', { class: 'post-actions' },
