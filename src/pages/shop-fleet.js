@@ -1,0 +1,343 @@
+// shop-fleet.js: Fleet mode in the shop app (private beta: only the sysop can turn it on, see shop.js
+// fleetAllowed). A third mode next to My own garage and Repair shop, for a farm's tractors or a company's
+// trucks: unit numbers, hours and miles read on a schedule, maintenance due across the fleet.
+//
+// Step 1 (this file): Fleet Home, the Units tab (list + one unit), the Readings tab, Settings → Fleet.
+// Later steps: team roles (operator / mechanic / fleet manager) and assigning units to people;
+// reading reminders by notice and email; a Fleet plan.
+//
+// Data and rules: src/fleet/fleet.js. Everything is on the account's own Logbook machines
+// (logbook/{uid}/records) plus logbook/{uid}/trackerSettings/fleet, so the Logbook, its Due tab and
+// the maintenance emails see the same hours and miles.
+
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase.js';
+import { dueList } from '../brief/brief.js';
+import { DEFAULT_CFG, addReading, cfgOf, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare } from '../fleet/fleet.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const LONGDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const dayKey = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const hm = (h) => `${(h % 12) || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
+const ago = (iso) => {
+  if (!iso) return 'never';
+  const d = Math.round((new Date(dayKey()).getTime() - new Date(dayKey(Date.parse(iso))).getTime()) / 86400000);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 14 ? `${d} days ago` : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+
+let ctx = null;            // from shop.js: { uid(), user(), records(), show(tab), openMachine(id), changed() }
+let cfg = cfgOf(null);
+let cfgUid = '';
+let cfgUnsub = null;
+let openId = '';           // the unit open on the Units tab ('' = the list)
+let q = '';                // Units search
+let kindPick = 'all';      // Units filter: all | vehicle | engine
+let flash = {};            // unit id -> a message under its reading box
+let downOpen = false;      // "Mark down for repair" note box open
+let unitMsg = '';
+let focusAfter = '';      // Readings tab: the unit whose box gets the cursor after a save
+
+export const fleetCfg = () => cfg;
+export const units = () => (ctx && ctx.records() ? ctx.records().filter(isUnit) : []);
+export const nameOf = (r) => String(r.name || '').trim()
+  || [r.kind === 'vehicle' ? r.year : '', r.make, r.model].map((x) => String(x || '').trim()).filter(Boolean).join(' ')
+  || r.equipment || (r.kind === 'vehicle' ? 'Vehicle' : 'Machine');
+
+/** Every tracked service on a unit, using today's estimated meter when estimates are on. */
+function statusOf(r, today = dayKey()) {
+  const m = meterNow(r, cfg);
+  const e = m.est ? { ...r, hours: String(m.v) } : r;
+  const due = dueList(e, today).filter((d) => !d.snoozed);
+  const rank = { over: 0, soon: 1, ok: 2, none: 3 };
+  due.sort((a, b) => rank[a.state] - rank[b.state] || b.pct - a.pct);
+  const worst = r.down && r.down.on ? 'down' : due.some((d) => d.state === 'over') ? 'over' : due.some((d) => d.state === 'soon') ? 'soon' : 'ok';
+  return { m, due, worst };
+}
+const PILL = { down: ['steel', 'Down'], over: ['over', 'Overdue'], soon: ['warn', 'Due soon'], ok: ['ok', 'OK'] };
+const unitChip = (r, big) => `<span class="fl-unit${big ? ' big' : ''}${r.unit ? '' : ' none'}">${esc(r.unit || '—')}</span>`;
+// Redraw a panel without losing what's being typed: inputs keep their text, and the cursor stays put.
+const inKey = (i) => { const f = i.closest('form'); return [f ? f.dataset.fread || (f.matches('[data-funitnum]') ? 'num' : f.matches('[data-fdown]') ? 'down' : '') : '', i.name, i.id].join('|'); };
+function keepInputs(box, draw) {
+  const typed = new Map([...box.querySelectorAll('input')].filter((i) => i.value && i.dataset.typed).map((i) => [inKey(i), i.value]));
+  const a = document.activeElement;
+  const focus = box.contains(a) && a.tagName === 'INPUT' ? inKey(a) : '';
+  draw();
+  for (const i of box.querySelectorAll('input')) {
+    const k = inKey(i);
+    if (typed.has(k)) { i.value = typed.get(k); i.dataset.typed = '1'; }
+    if (focus && k === focus) i.focus();
+  }
+}
+const showMeter = (r, v) => fmt(r.kind === 'vehicle' ? Math.round(v) : v);
+const meterText = (r, m) => (m.v == null ? `No ${r.kind === 'vehicle' ? 'mileage' : 'hours'} yet` : `${m.est ? '~' : ''}${showMeter(r, m.v)} ${meterWord(r)}${m.est ? ' est.' : ''}`);
+
+export function initFleet(c) {
+  ctx = c;
+  $('p-units').addEventListener('click', onUnitsClick);
+  $('p-units').addEventListener('submit', onSubmit);
+  $('p-units').addEventListener('input', (e) => { e.target.dataset.typed = '1'; if (e.target.id === 'flSearch') { q = e.target.value; drawList(); } });
+  $('p-readings').addEventListener('input', (e) => { e.target.dataset.typed = '1'; });
+  $('p-readings').addEventListener('submit', onSubmit);
+  $('p-home').addEventListener('click', (e) => {
+    const u = e.target.closest('[data-funit]'); if (u) { openUnit(u.dataset.funit); return; }
+    if (e.target.closest('[data-freadings]')) ctx.show('readings');
+    if (e.target.closest('[data-funits]')) { openId = ''; ctx.show('units'); }
+  });
+}
+
+/** Follow the account's fleet settings (call with '' to stop). */
+export function listenFleet(uid) {
+  if (uid === cfgUid) return;
+  if (cfgUnsub) cfgUnsub();
+  cfgUnsub = null; cfgUid = uid; cfg = cfgOf(null);
+  if (!uid) return;
+  cfgUnsub = onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'fleet'), (d) => { cfg = cfgOf(d.exists() ? d.data() : null); ctx.changed(); }, () => {});
+}
+
+function openUnit(id) { openId = id; downOpen = false; unitMsg = ''; ctx.show('units'); }
+
+async function saveUnit(id, patch) {
+  await setDoc(doc(db, 'logbook', ctx.uid(), 'records', id), patch, { merge: true });
+}
+
+// ---------- Home --------------------------------------------------------------------------------
+
+export function fleetHomeHtml() {
+  const today = dayKey();
+  const list = units();
+  if (!list.length) {
+    return `<section class="fl-start"><h2 class="sh-h2">Your fleet</h2>
+      <div class="sh-signin" style="margin:0"><h2>Add your first unit</h2>
+      <p>Each tractor, truck or mower is a machine in the Logbook. Add them in <b>Units → + Add a unit</b>, then give each one its unit number.</p>
+      <button type="button" class="sh-btn" data-funits>Go to Units</button></div></section>`;
+  }
+  const st = list.map((r) => ({ r, ...statusOf(r, today) }));
+  const over = st.filter((x) => x.due.some((d) => d.state === 'over'));
+  const soon = st.filter((x) => !over.includes(x) && x.due.some((d) => d.state === 'soon'));
+  const down = st.filter((x) => x.r.down && x.r.down.on);
+  const stat = (n, label, cls, attr) => `<button type="button" class="sh-stat${n && cls ? ' ' + cls : ''}" ${attr}><b>${n}</b><span>${label}</span></button>`;
+  const stats = `<div class="sh-stats fl-stats">${stat(over.length, 'Overdue', 'over', 'data-funits')}${stat(soon.length, 'Due soon', 'warn', 'data-funits')}${stat(down.length, 'Down', 'steel', 'data-funits')}${stat(list.length, 'Units', '', 'data-funits')}</div>`;
+
+  const dueRows = st.flatMap((x) => x.due.filter((d) => d.state === 'over' || d.state === 'soon').map((d) => ({ ...x, d })))
+    .sort((a, b) => (a.d.state === b.d.state ? b.d.pct - a.d.pct : a.d.state === 'over' ? -1 : 1));
+  const dueHtml = `<section aria-labelledby="h-fdue"><h2 class="sh-h2" id="h-fdue">Maintenance due <small>${dueRows.length}</small></h2>${dueRows.length
+    ? dueRows.slice(0, 8).map(({ r, d, m }) => `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(d.task)}</b><span class="sh-sub">${esc(nameOf(r))} · ${esc(meterText(r, m))}</span></span><span class="sh-pill ${d.state === 'over' ? 'over' : 'warn'}">${esc(d.short || (d.state === 'over' ? 'Overdue' : 'Soon'))}</span></button>`).join('')
+      + (dueRows.length > 8 ? `<button type="button" class="sh-linkbtn fl-more" data-funits>See all ${dueRows.length}</button>` : '')
+    : '<p class="sh-empty">Nothing due. Every unit is on schedule.</p>'}</section>`;
+
+  const rs = list.map((r) => ({ r, s: readingState(r, cfg, today) }));
+  const inN = rs.filter((x) => x.s === 'in').length;
+  const behind = rs.filter((x) => x.s === 'late' || x.s === 'never').sort((a, b) => unitCompare(a.r.unit, b.r.unit));
+  const ask = lastAskDay(cfg, today);
+  const next = nextAskDay(cfg, today);
+  const readHtml = `<section aria-labelledby="h-fread"><h2 class="sh-h2" id="h-fread">Readings <small>${cfg.days.length ? `${cfg.days.map((d) => DAYS[d]).join(' & ')}` : 'no reading days set'}</small></h2>
+    <div class="sh-card fl-readcard" style="cursor:default"><span style="flex:1;min-width:0"><b>${inN} of ${list.length} in${ask ? ` since ${ask === today ? 'this morning' : LONGDAYS[new Date(ask + 'T12:00:00').getDay()]}` : ''}</b><span class="sh-sub">${next ? `Next: ${LONGDAYS[new Date(next + 'T12:00:00').getDay()]} ${hm(cfg.hour)}` : 'Pick reading days in Settings → Fleet'}</span></span>
+      <span class="fl-meter" aria-hidden="true"><span style="width:${Math.round((inN / list.length) * 100)}%"></span></span></div>
+    ${behind.slice(0, 4).map(({ r, s }) => `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${s === 'never' ? 'No reading yet' : 'Last reading ' + esc(ago(lastReading(r).at))}</span></span><span class="sh-pill warn">${s === 'never' ? 'Missing' : 'Late'}</span></button>`).join('')}
+    <button type="button" class="sh-btn ghost fl-wide" data-freadings>Log readings</button></section>`;
+
+  const downHtml = down.length ? `<section aria-labelledby="h-fdown"><h2 class="sh-h2" id="h-fdown">Down for repair <small>${down.length}</small></h2>${down.map(({ r }) =>
+    `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(r.down.note || 'Out of service')}</b><span class="sh-sub">${esc(nameOf(r))} · since ${esc(ago(r.down.at))}</span></span></button>`).join('')}</section>` : '';
+
+  return stats + dueHtml + readHtml + downHtml + '<p class="sh-foot">Fleet mode is a private beta: only you can see it. Units are your Logbook machines, so services you log there count here.</p>';
+}
+
+// ---------- Units -------------------------------------------------------------------------------
+
+export function renderUnits() {
+  const box = $('p-units');
+  const r = openId && units().find((x) => x.id === openId);
+  if (openId && !r) openId = '';
+  const scroll = box.scrollTop;
+  const sameView = box.dataset.view === (r ? r.id : 'list');
+  box.dataset.view = r ? r.id : 'list';
+  if (r) { if (sameView) keepInputs(box, () => { box.innerHTML = unitHtml(r); }); else box.innerHTML = unitHtml(r); }
+  else if (sameView && $('flList')) drawList();
+  else {
+    box.innerHTML = `<div class="fl-bar"><label class="fl-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+        <input type="search" id="flSearch" placeholder="Unit #, make, model" aria-label="Search units" value="${esc(q)}"></label>
+        <button type="button" class="sh-btn" data-fadd>+ Add a unit</button></div>
+      <div class="fl-seg" role="group" aria-label="Show">${[['all', 'All'], ['vehicle', 'Vehicles'], ['engine', 'Engines & equipment']].map(([k, l]) => `<button type="button" data-fkind="${k}" aria-pressed="${kindPick === k}">${l}</button>`).join('')}</div>
+      <div id="flList"></div>`;
+    drawList();
+  }
+  box.scrollTop = sameView ? scroll : 0;
+}
+
+function drawList() {
+  const el = $('flList'); if (!el) return;
+  const today = dayKey();
+  const rank = { down: 0, over: 1, soon: 2, ok: 3 };
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const all = units();
+  const rows = all.filter((r) => kindPick === 'all' || (kindPick === 'vehicle' ? r.kind === 'vehicle' : r.kind !== 'vehicle'))
+    .filter((r) => { const hay = [r.unit, nameOf(r), r.make, r.model, r.equipment, r.year].join(' ').toLowerCase(); return words.every((w) => hay.includes(w)); })
+    .map((r) => ({ r, ...statusOf(r, today) }))
+    .sort((a, b) => rank[a.worst] - rank[b.worst] || unitCompare(a.r.unit, b.r.unit));
+  const noNum = all.filter((r) => !r.unit).length;
+  el.innerHTML = (noNum ? `<p class="sh-foot fl-note">${noNum} unit${noNum === 1 ? ' has' : 's have'} no unit number yet. Open one to give it a number.</p>` : '')
+    + (rows.length ? rows.map(({ r, m, worst, due }) => { const p = PILL[worst]; const d = due.find((x) => x.state === worst);
+      return `<button type="button" class="sh-card fl-row" data-funit="${esc(r.id)}">${unitChip(r, true)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${esc(meterText(r, m))}${d && worst !== 'ok' ? ' · ' + esc(d.task) : ''}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></button>`; }).join('')
+      : `<p class="sh-empty">${all.length ? 'No units match.' : 'No units yet. Tap + Add a unit.'}</p>`);
+}
+
+function unitHtml(r) {
+  const today = dayKey();
+  const { m, due } = statusOf(r, today);
+  const last = lastReading(r);
+  const pd = perDay(r);
+  const per = pd ? (r.kind === 'vehicle' ? `about ${fmt(Math.round(pd * 7))} mi a week` : `about ${fmt(Math.round(pd * 7 * 10) / 10)} hrs a week`) : '';
+  const mm = r.kind === 'vehicle' ? [r.year, r.make, r.model].filter(Boolean).join(' ') : [r.make, r.model].filter(Boolean).join(' ');
+  const kindLine = [String(r.name || '').trim() && mm !== nameOf(r) ? mm : '', r.equipment !== nameOf(r) ? r.equipment : ''].filter(Boolean).join(' · ');
+  const bar = (d) => { const c = d.state === 'over' ? 'var(--danger)' : d.state === 'soon' ? 'var(--warn)' : 'var(--ok)';
+    return `<div class="fl-svc"><div class="fl-svch"><b>${esc(d.task)}</b><span style="color:${d.state === 'none' ? 'var(--muted)' : c}">${d.state === 'none' ? 'Not logged yet' : esc(d.short || '')}</span></div>
+      ${d.state === 'none' ? '' : `<span class="fl-meter wide" aria-hidden="true"><span style="width:${Math.round(Math.max(0.04, d.pct) * 100)}%;background:${c}"></span></span>`}
+      <span class="sh-sub">${esc(d.state === 'none' ? 'Log it once in the Logbook to start tracking.' : d.text)}</span></div>`; };
+  const recent = [...(Array.isArray(r.readings) ? r.readings.filter(Boolean) : [])].reverse().slice(0, 5);
+  const down = r.down && r.down.on;
+  return `<div class="fl-unitpage">
+    <button type="button" class="sh-linkbtn fl-back" data-fback>‹ All units</button>
+    <div class="fl-head">${unitChip(r, true)}<div style="min-width:0"><h2>${esc(nameOf(r))}</h2>${kindLine ? `<span class="sh-sub">${esc(kindLine)}</span>` : ''}</div></div>
+    ${down ? `<div class="sh-card fl-downcard" style="cursor:default"><span style="flex:1"><b>Down for repair</b><span class="sh-sub">${esc(r.down.note || 'Out of service')} · since ${esc(ago(r.down.at))}</span></span><button type="button" class="sh-btn ghost" data-fup>Back in service</button></div>` : ''}
+
+    <form class="sh-card fl-readform" data-fread="${esc(r.id)}" style="cursor:default">
+      <span class="fl-k">${r.kind === 'vehicle' ? 'Miles' : 'Hours'}</span>
+      <b class="fl-big">${m.v == null ? '—' : `${m.est ? '~' : ''}${showMeter(r, m.v)}`}${m.est ? ' <small>est.</small>' : ''}</b>
+      <span class="sh-sub">${last ? `Last reading ${fmt(last.v)} ${meterWord(r)}, ${esc(ago(last.at))}${last.name ? ' by ' + esc(last.name) : ''}` : 'No readings yet'}${per ? ' · ' + per : ''}</span>
+      <label class="fl-inrow"><span class="sr">New reading</span><input name="v" inputmode="decimal" autocomplete="off" placeholder="${m.v == null ? (r.kind === 'vehicle' ? 'Odometer' : 'Hour meter') : esc(fmt(Math.ceil(m.v)))}" aria-label="New ${r.kind === 'vehicle' ? 'odometer' : 'hour meter'} reading"><button type="submit" class="sh-btn">Save reading</button></label>
+      <p class="sh-foot fl-msg" role="status">${esc(flash[r.id] || '')}</p>
+    </form>
+
+    <section class="fl-sec" aria-labelledby="h-fsched"><h2 class="sh-h2" id="h-fsched">Service schedule</h2>
+      <div class="sh-card fl-svcs" style="cursor:default">${due.map(bar).join('') || '<span class="sh-sub">No services tracked.</span>'}</div>
+      <button type="button" class="sh-btn ghost fl-wide" data-flogbook>Open in the Logbook: log a service, specs, parts</button></section>
+
+    <section class="fl-sec" aria-labelledby="h-fnum"><h2 class="sh-h2" id="h-fnum">Unit number</h2>
+      <form class="fl-inrow" data-funitnum><input name="u" maxlength="12" autocomplete="off" value="${esc(r.unit || '')}" placeholder="${esc(nextUnit(units().map((x) => x.unit).filter(Boolean)))}" aria-label="Unit number"><button type="submit" class="sh-btn ghost">Save</button></form>
+      <p class="sh-foot" role="status">${esc(unitMsg || 'The number painted or stickered on it, like T-04 or TR-12. Shows everywhere in Fleet.')}</p></section>
+
+    ${down ? '' : `<section class="fl-sec">${downOpen ? `<form class="fl-inrow" data-fdown><input name="note" maxlength="120" placeholder="What's wrong? (optional)" aria-label="What's wrong"><button type="submit" class="sh-btn">Mark down</button></form>
+      <button type="button" class="sh-linkbtn" data-fdowncancel>Cancel</button>` : '<button type="button" class="sh-btn ghost fl-wide" data-fdownopen>Mark down for repair</button>'}</section>`}
+
+    ${recent.length ? `<section class="fl-sec" aria-labelledby="h-frec"><h2 class="sh-h2" id="h-frec">Recent readings</h2><div class="sh-card fl-list" style="cursor:default">${recent.map((x) => `<div class="fl-li"><span>${fmt(num(x.v))} ${meterWord(r)}</span><span class="sh-sub">${esc(ago(x.at))}${x.name ? ' · ' + esc(x.name) : ''}</span></div>`).join('')}</div></section>` : ''}
+  </div>`;
+}
+
+function onUnitsClick(e) {
+  const t = (s) => e.target.closest(s);
+  if (t('[data-funit]')) { openUnit(t('[data-funit]').dataset.funit); return; }
+  if (t('[data-fback]')) { openId = ''; renderUnits(); return; }
+  if (t('[data-fkind]')) { kindPick = t('[data-fkind]').dataset.fkind; renderUnits(); return; }
+  if (t('[data-fadd]')) { ctx.openMachine('', true); return; }
+  if (t('[data-flogbook]')) { ctx.openMachine(openId); return; }
+  if (t('[data-fdownopen]')) { downOpen = true; renderUnits(); const i = $('p-units').querySelector('[data-fdown] input'); if (i) i.focus(); return; }
+  if (t('[data-fdowncancel]')) { downOpen = false; renderUnits(); return; }
+  if (t('[data-fup]')) { saveUnit(openId, { down: { on: false, note: '', at: new Date().toISOString() } }).catch((err) => { flash[openId] = "Couldn't save: " + (err.code || err.message); renderUnits(); }); }
+}
+
+async function onSubmit(e) {
+  const f = e.target;
+  if (f.matches('[data-fread]')) {
+    e.preventDefault();
+    const id = f.dataset.fread;
+    const r = units().find((x) => x.id === id); if (!r) return;
+    const v = num(f.elements.v.value);
+    const msgEl = f.querySelector('.fl-msg');
+    const problem = String(f.elements.v.value).trim() === '' ? 'Type the number on the meter.' : readingProblem(r, v);
+    if (problem && !(f.dataset.sure === String(v) && problem.startsWith('Lower'))) {
+      if (problem.startsWith('Lower')) { f.dataset.sure = String(v); msgEl.textContent = problem + ' Tap Save again to save it anyway.'; } else msgEl.textContent = problem;
+      f.elements.v.focus(); return;
+    }
+    const u = ctx.user();
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+    try {
+      await saveUnit(id, addReading(r, v, { by: u ? u.uid : '', name: u && u.displayName ? u.displayName.split(' ')[0] : '' }));
+      flash[id] = `Saved ${fmt(v)} ${meterWord(r)}.`;
+      f.elements.v.value = ''; delete f.elements.v.dataset.typed;
+      if ($('p-readings').contains(f)) {
+        let nx = f.nextElementSibling; while (nx && !nx.matches('[data-fread]')) nx = nx.nextElementSibling;
+        focusAfter = nx ? nx.dataset.fread : '';
+        f.elements.v.value = ''; btn.disabled = false;
+        renderReadings();
+        const done = $('p-readings').querySelector(`[data-fread="${CSS.escape(id)}"] .fl-msg`); if (done) done.textContent = flash[id];
+      }
+    } catch (err) { btn.disabled = false; msgEl.textContent = "Couldn't save: " + (err.code || err.message); }
+    return;
+  }
+  if (f.matches('[data-funitnum]')) {
+    e.preventDefault();
+    const u = cleanUnit(f.elements.u.value);
+    const clash = u && units().find((x) => x.id !== openId && cleanUnit(x.unit) === u);
+    if (clash) { unitMsg = `${u} is already ${nameOf(clash)}. Pick another number.`; renderUnits(); return; }
+    delete f.elements.u.dataset.typed;
+    try { await saveUnit(openId, { unit: u }); unitMsg = u ? `Saved: ${u}.` : 'Unit number removed.'; } catch (err) { unitMsg = "Couldn't save: " + (err.code || err.message); }
+    renderUnits();
+    return;
+  }
+  if (f.matches('[data-fdown]')) {
+    e.preventDefault();
+    const note = String(f.elements.note.value || '').trim().slice(0, 120);
+    try { await saveUnit(openId, { down: { on: true, note, at: new Date().toISOString() } }); downOpen = false; } catch (err) { flash[openId] = "Couldn't save: " + (err.code || err.message); }
+    renderUnits();
+  }
+}
+
+// ---------- Readings ----------------------------------------------------------------------------
+
+export function renderReadings() {
+  const box = $('p-readings');
+  const today = dayKey();
+  const list = units().map((r) => ({ r, s: readingState(r, cfg, today), m: meterNow(r, cfg) }))
+    .sort((a, b) => ({ never: 0, late: 1, due: 2, in: 3 }[a.s] - { never: 0, late: 1, due: 2, in: 3 }[b.s]) || unitCompare(a.r.unit, b.r.unit));
+  const ask = lastAskDay(cfg, today);
+  const inN = list.filter((x) => x.s === 'in').length;
+  const pill = { in: ['ok', 'In'], due: ['warn', 'Due'], late: ['over', 'Late'], never: ['warn', 'Missing'] };
+  const scroll = box.scrollTop;
+  keepInputs(box, () => { box.innerHTML = `<p class="sh-foot fl-note">${cfg.days.length ? `Reading days: <b>${cfg.days.map((d) => LONGDAYS[d]).join(', ')}</b> at ${hm(cfg.hour)}. ${inN} of ${list.length} in since ${ask === today ? 'this morning' : esc(LONGDAYS[new Date(ask + 'T12:00:00').getDay()])}.` : 'No reading days set. Pick them in Settings → Fleet.'} Type each meter and tap Save.</p>
+    ${list.length ? list.map(({ r, s, m }) => { const last = lastReading(r); const p = pill[s];
+      return `<form class="sh-card fl-readrow" data-fread="${esc(r.id)}" style="cursor:default">
+        <div class="fl-rrh">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${last ? `${fmt(last.v)} ${meterWord(r)} · ${esc(ago(last.at))}` : 'No reading yet'}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></div>
+        <label class="fl-inrow"><span class="sr">${r.kind === 'vehicle' ? 'Odometer' : 'Hour meter'} for ${esc(r.unit || nameOf(r))}</span><input name="v" inputmode="decimal" autocomplete="off" placeholder="${m.v == null ? (r.kind === 'vehicle' ? 'Odometer' : 'Hour meter') : (m.est ? '~' : '') + esc(fmt(Math.ceil(m.v)))}"><span class="fl-unitword">${meterWord(r)}</span><button type="submit" class="sh-btn ghost">Save</button></label>
+        <p class="sh-foot fl-msg" role="status">${esc(flash[r.id] || '')}</p></form>`; }).join('') : '<p class="sh-empty">No units yet. Add them on the Units tab.</p>'}`; });
+  box.scrollTop = scroll;
+  if (focusAfter) { const i = box.querySelector(`[data-fread="${CSS.escape(focusAfter)}"] input`); focusAfter = ''; if (i) i.focus(); }
+}
+
+// ---------- Settings → Fleet --------------------------------------------------------------------
+
+export function fleetSettingsHtml() {
+  return `<section class="sh-set" aria-labelledby="h-fset"><h2 class="sh-h2" id="h-fset">Fleet: hours and miles</h2>
+    <p class="sh-setnow" style="margin:0">Readings keep every unit's meter current, so maintenance comes due on time.</p>
+    <span class="sh-sub">Reading days</span>
+    <div class="fl-days" role="group" aria-label="Reading days">${DAYS.map((d, i) => `<button type="button" data-fday="${i}" aria-pressed="${cfg.days.includes(i)}" aria-label="${LONGDAYS[i]}">${d[0]}</button>`).join('')}</div>
+    <div class="fl-two"><label><span class="sh-sub">Remind at</span><select data-fhour>${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === cfg.hour ? ' selected' : ''}>${hm(h)}</option>`).join('')}</select></label>
+      <label><span class="sh-sub">Late after</span><select data-flate>${[0, 1, 2, 3, 5, 7].map((n) => `<option value="${n}"${n === cfg.lateDays ? ' selected' : ''}>${n === 0 ? 'Right away' : `${n} more day${n === 1 ? '' : 's'}`}</option>`).join('')}</select></label></div>
+    <div class="sh-setrow"><span><b>Estimate between readings</b><span class="sh-sub">From each unit's average use, shown with ~ and "est." until the next real reading.</span></span>
+      <button type="button" class="sh-switch${cfg.estimate ? ' on' : ''}" role="switch" aria-checked="${cfg.estimate}" aria-label="Estimate between readings" data-fest><span></span></button></div>
+    <p class="sh-foot" id="flSetMsg" role="status" style="margin:0">Reminders to the people who run each unit come in a later step; for now, Home shows which readings are late.</p></section>`;
+}
+
+export function onFleetSettingsClick(e) {
+  const day = e.target.closest('[data-fday]');
+  const est = e.target.closest('[data-fest]');
+  if (!day && !est) return false;
+  if (day) { const d = +day.dataset.fday; const days = cfg.days.includes(d) ? cfg.days.filter((x) => x !== d) : [...cfg.days, d]; saveCfg({ days: days.sort() }); }
+  if (est) saveCfg({ estimate: !cfg.estimate });
+  return true;
+}
+export function onFleetSettingsChange(e) {
+  if (e.target.matches('[data-fhour]')) { saveCfg({ hour: +e.target.value }); return true; }
+  if (e.target.matches('[data-flate]')) { saveCfg({ lateDays: +e.target.value }); return true; }
+  return false;
+}
+function saveCfg(patch) {
+  cfg = cfgOf({ ...cfg, ...patch });
+  ctx.changed();
+  setDoc(doc(db, 'logbook', ctx.uid(), 'trackerSettings', 'fleet'), { ...DEFAULT_CFG, ...cfg }, { merge: true })
+    .catch((err) => { const m = $('flSetMsg'); if (m) m.textContent = "Couldn't save: " + (err.code || err.message); });
+}
+
+export const fleetOpenUnit = () => openId;
+export function resetFleetView() { openId = ''; q = ''; kindPick = 'all'; flash = {}; }
