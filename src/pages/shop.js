@@ -437,6 +437,8 @@ initFleet({
   me: () => (shopOf ? { id: shopOf.memberId, role: shopOf.role } : { id: 'owner', role: 'owner' }),
   projects: () => projects,
   setSide: (x) => setSide(x),
+  // opening a unit from the Shop side: show the Fleet side's tabs (without going back to Home)
+  toFleetSide: () => { if (bothSides() && !fleetOn()) { sidePicked = 'fleet'; try { localStorage.setItem(sideKey(), 'fleet'); } catch { /* fine */ } eyebrow(); fleetTabs(); schedTabShown(); } },
   // fleet repairs as shop jobs: needs Shop mode, and a role that works in the shop's own jobs
   canStartJobs: () => shopEnabled() && (!shopOf || ['manager', 'mechanic', 'fleetmgr'].includes(shopOf.role)) && !(shopOf && shopOpts.hideMine),
   openJob: (id) => { if (fleetOn()) setSide('shop'); show('jobs'); frameFor('jobs').src = FRAMES.jobs + '&job=' + encodeURIComponent(id); },
@@ -1512,12 +1514,13 @@ function modesSection() {
   const shop = custOn(), fleet = fleetFlag && fleetAllowed();
   const sw = (on, label, attr) => `<button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${label}" ${attr}><span></span></button>`;
   const now = shop && fleet ? 'Both on: a <b>Shop | Fleet</b> switch shows at the top of Home.'
-    : shop ? 'Shop: set up for working on other people\'s machines.' : fleet ? 'Fleet: your own machines as a fleet. Only you can see Fleet mode.' : 'Neither: just your own machines, projects, parts and tools.';
+    : shop ? 'Shop: set up for working on other people\'s machines.' : fleet ? 'Fleet: your own machines as a fleet. Only you can see Fleet mode.' : 'Both off: your home garage. Just your own machines, projects, parts and tools.';
   return `<section class="sh-set" aria-labelledby="h-modes"><h2 class="sh-h2" id="h-modes">What you use it for</h2>
     <div class="sh-setrow"><span style="flex:1;min-width:0"><b>Shop mode</b><span class="sh-sub">Customer jobs, invoices, the schedule, customer machines.</span></span>${sw(shop, 'Shop mode', 'data-shopmode')}</div>
     ${shop && !covers('pro') ? `<p class="sh-upnote"><span class="sh-pill warn">Pro Shop</span> Shop mode is part of Pro Shop. It's free while Garage Terminal is in beta. <button type="button" class="sh-linkbtn" data-upopen>See plans</button></p>` : ''}
     ${fleetAllowed() ? `<div class="sh-setrow"><span style="flex:1;min-width:0"><b>Fleet mode <small class="sh-beta">private beta</small></b><span class="sh-sub">Your own machines as units: unit numbers, readings, issues, operators.</span></span>${sw(fleet, 'Fleet mode', 'data-fleetmode')}</div>` : ''}
     <p class="sh-setnow">${now}</p>
+    ${shop || fleet ? '<p class="sh-foot" style="margin:0">Both off is for a home garage: just your own machines, projects, parts and tools.</p>' : ''}
     <details class="sh-more">
       <summary>What shop mode turns on</summary>
       <div class="sh-setlist">
@@ -1549,7 +1552,7 @@ function opensOnSection() {
 const teamShown = () => !!(shopOf || awayFrom || fleetEnabled() || custOn());
 function renderSettings() {
   const on = shopEnabled();
-  $('p-settings').innerHTML = accountSection() + modesSection() + opensOnSection() + (fleetFlag && fleetAllowed() ? fleetSettingsHtml() : '') + helpSection() + `
+  $('p-settings').innerHTML = accountSection() + helpSection() + modesSection() + opensOnSection() + (fleetFlag && fleetAllowed() ? fleetSettingsHtml() : '') + `
     ${teamShown() ? teamSection() : ''}
     ${on ? clocksSection() : ''}
     ${on && (!shopOf || shopOf.perms.settings) ? `<section class="sh-set" aria-labelledby="h-limit">
