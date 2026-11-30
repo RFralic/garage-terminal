@@ -2,7 +2,7 @@
 //
 // Two halves:
 //   1. The way in (log-in screen, design: reference/bbs-design/Login.dc.html)
-//        not signed in        -> "Who's at the door?" + Sign in with Google
+//        not signed in        -> "Who's at the door?" + Sign in (Google or an email link)
 //        no handle yet        -> the site's own handle step (/join?next=/bbs)
 //        passcode switched on -> "Enter the passcode" (checked by the bbsKnock function)
 //        asked                -> "Hang tight" until the sysop lets them in
@@ -22,7 +22,7 @@
 //
 // Nothing here is security: firestore.rules decide what a person can read or write.
 
-import { watchSession, signInWithGoogle, finishRedirectSignIn, logOff } from '../lib/session.js';
+import { watchSession, signIn, finishRedirectSignIn, logOff } from '../lib/session.js';
 import {
   bbsAction, knock, getConfig, watchConfig, getMember, watchMember, getRequest, watchRequest, getDenied, askToJoin,
   touch, watchCrew, byRank,
@@ -93,8 +93,6 @@ const stopAll = () => { while (stops.length) { try { stops.pop()(); } catch { /*
 
 // ---------- the way in ------------------------------------------------------------------
 
-const GOOGLE_ICON = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 12.2c0-.6-.1-1.2-.2-1.7H12v3.3h4.5a4 4 0 0 1-1.7 2.6v2.1h2.8c1.6-1.5 2.4-3.7 2.4-6.3z"/><path d="M12 20.5c2.3 0 4.2-.8 5.6-2l-2.8-2.1c-.8.5-1.7.8-2.8.8-2.2 0-4-1.5-4.7-3.4H4.4v2.2A8.5 8.5 0 0 0 12 20.5z"/></svg>';
-
 function chrome(inside) {
   $('b-eyebrow').textContent = inside ? 'MEMBERS ONLY · BAY 01' : 'PRIVATE · MEMBERS ONLY';
   $('b-tabs').hidden = !inside;
@@ -121,20 +119,11 @@ function showSignIn(passcodeOn, error = '') {
   const err = el('p', { class: 'err', role: 'alert' }, error);
   err.hidden = !error;
   const g = el('button', { class: 'gbtn', type: 'button' });
-  g.innerHTML = GOOGLE_ICON;
-  g.append('Sign in with Google');
-  g.addEventListener('click', async () => {
-    err.hidden = true;
-    try { await signInWithGoogle(); } catch (e) {
-      const c = e?.code || '';
-      if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return;
-      err.textContent = c === 'auth/popup-blocked' ? 'Your browser blocked the sign-in window. Allow pop-ups and try again.' : 'Sign-in didn’t work. Try again.';
-      err.hidden = false;
-    }
-  });
+  g.append('Sign in');
+  g.addEventListener('click', () => { err.hidden = true; signIn(); });
   loginScreen('signin', passcodeOn,
     el('h2', {}, 'Who’s at the door?'),
-    el('p', { class: 'muted' }, 'Sign in with Google so the sysop knows who’s asking. Nobody else sees your email.'),
+    el('p', { class: 'muted' }, 'Sign in (with Google or any email address) so the sysop knows who’s asking. Nobody else sees your email.'),
     g, err, backLink());
 }
 

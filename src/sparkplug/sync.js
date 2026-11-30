@@ -5,9 +5,9 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, db } from '../lib/firebase.js';
-import { finishRedirectSignIn, signInWithGoogle } from '../lib/session.js';
+import { finishRedirectSignIn, signIn as openSignIn } from '../lib/session.js';
 
-export const signIn = () => signInWithGoogle();
+export const signIn = () => openSignIn();
 
 let ref = null;
 let stopSnap = () => {};

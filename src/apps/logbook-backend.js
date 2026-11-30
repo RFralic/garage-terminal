@@ -3,7 +3,7 @@
 //
 // Both pages were first built for their own Firebase project. They wait for
 // window.fbReady, which this module fills with the same small API they had
-// there, now backed by this site's Google sign-in and Firestore:
+// there, now backed by this site's sign-in (Google or an email link) and Firestore:
 //
 //   onAuth(cb), signIn(), signInRedirect(), signOut()
 //   records(uid)   Logbook: engines, vehicles and parts
@@ -26,7 +26,7 @@
 import { onAuthStateChanged, signOut, signInWithRedirect, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
 import { collection, deleteDoc, doc, getDoc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
 import { auth, db, isPreviewSite } from '../lib/firebase.js';
-import { finishRedirectSignIn, signInWithGoogle, watchSession } from '../lib/session.js';
+import { finishRedirectSignIn, signIn as openSignIn, watchSession } from '../lib/session.js';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const safeId = (id) => {
@@ -153,7 +153,7 @@ function signInRedirect() {
 
 window.fbResolve({
   onAuth: (cb) => onAuthStateChanged(auth, cb),
-  signIn: () => signInWithGoogle(), // pop-up on computers, full-page redirect on phones and the installed app
+  signIn: () => openSignIn(), // the sign-in window: Google, or an email link to any address
   signInRedirect,
   signOut: () => signOut(auth),
   records,

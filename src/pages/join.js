@@ -1,7 +1,7 @@
-// join.js: the /join page. Sign in with Google, then pick a handle once.
+// join.js: the /join page. Sign in (Google or an email link, see lib/signin.js), then pick a handle once.
 //
 // Shows one panel at a time, depending on the session:
-//   guest          -> "Sign in with Google" button
+//   guest          -> "Sign in" button (opens the sign-in window)
 //   needs-handle   -> handle picker with a live availability check
 //   member         -> "you're in" + link back to where they came from
 //
@@ -11,7 +11,7 @@
 import { mountHeader } from '../lib/header.js';
 import {
   watchSession,
-  signInWithGoogle,
+  signIn,
   finishRedirectSignIn,
   handleProblem,
   isHandleFree,
@@ -64,11 +64,7 @@ finishRedirectSignIn().catch((err) => showError(friendlyAuthError(err)));
 
 $('j-google').addEventListener('click', async () => {
   showError('');
-  try {
-    await signInWithGoogle();
-  } catch (err) {
-    showError(friendlyAuthError(err));
-  }
+  signIn();
 });
 
 // ---------- handle picker ----------------------------------------------------

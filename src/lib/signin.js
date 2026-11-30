@@ -1,0 +1,172 @@
+// signin.js: the one sign-in window for the whole site.
+//
+// openSignIn() shows "Sign in to Garage Terminal" with two ways in, so nobody needs a Google
+// account:
+//   Continue with Google        session.js signInWithGoogle() (pop-up, or a redirect on phones)
+//   Sign in with your email     Firebase email-link sign-in: we email a one-tap link (no password).
+//                               The address is kept in localStorage gt-signin-email so the link
+//                               can finish on this device without asking again.
+// finishEmailLink() (run by session.js on every page load) completes a link: it signs in, asks
+// for the address if the link was opened on another device, and tidies the address bar.
+//
+// Needs, in the Firebase console: Authentication → Sign-in method → Email/Password → on, with
+// "Email link (passwordless sign-in)" on. The link comes back to the page it was sent from,
+// which must be on an authorized domain (garageterminal.com is).
+//
+// The window brings its own styles (it opens on every kind of page on the site).
+
+import { isSignInWithEmailLink, sendSignInLinkToEmail, signInWithEmailLink } from 'firebase/auth';
+import { auth } from './firebase.js';
+
+const KEY = 'gt-signin-email';
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+let googleSignIn = null; // set by session.js (avoids a circular import)
+export function useGoogle(fn) { googleSignIn = fn; }
+
+const CSS = `
+.gts-back{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.62);display:flex;align-items:flex-end;justify-content:center;padding:16px;font-family:'IBM Plex Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif}
+@media(min-width:640px){.gts-back{align-items:center}}
+.gts-box{width:100%;max-width:420px;box-sizing:border-box;background:#161b18;color:#eef1ec;border:1px solid #2c3530;border-radius:16px;padding:22px 20px 20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+.gts-box h2{margin:0;font:700 22px/1.2 'Archivo Narrow','IBM Plex Sans',Arial,sans-serif}
+.gts-box p{margin:0;font-size:15px;line-height:1.5;color:#a9b3ac}
+.gts-box b{color:#eef1ec}
+.gts-btn{display:flex;align-items:center;justify-content:center;gap:10px;min-height:50px;width:100%;box-sizing:border-box;border-radius:12px;border:1px solid #3a453f;background:#1f2622;color:#eef1ec;font-weight:600;font-size:16px;font-family:inherit;cursor:pointer;padding:0 16px}
+.gts-btn.primary{background:#e07a3c;border-color:#e07a3c;color:#1a0f06}
+.gts-btn:disabled{opacity:.6;cursor:default}
+.gts-btn:focus-visible,.gts-in:focus-visible,.gts-link:focus-visible{outline:2px solid #e07a3c;outline-offset:2px}
+.gts-or{display:flex;align-items:center;gap:10px;color:#7f8a83;font-size:13px}
+.gts-or::before,.gts-or::after{content:"";flex:1;height:1px;background:#2c3530}
+.gts-in{min-height:50px;width:100%;box-sizing:border-box;border-radius:12px;border:1px solid #3a453f;background:#0f1311;color:#eef1ec;font-size:16px;font-family:inherit;padding:0 14px}
+.gts-label{font-size:13px;color:#a9b3ac;margin-bottom:-6px}
+.gts-msg{font-size:14px;color:#f0a35e;min-height:0}
+.gts-msg:empty{display:none}
+.gts-row{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center}
+.gts-link{border:0;background:none;padding:6px 0;color:#e07a3c;font:inherit;font-size:14px;text-decoration:underline;cursor:pointer;min-height:36px}
+.gts-small{font-size:13px!important;color:#7f8a83!important}
+`;
+let back = null;
+let lastFocus = null;
+function ensure() {
+  if (back) return back;
+  const st = document.createElement('style'); st.textContent = CSS; document.head.append(st);
+  back = document.createElement('div');
+  back.className = 'gts-back'; back.hidden = true;
+  back.innerHTML = '<div class="gts-box" role="dialog" aria-modal="true" aria-labelledby="gtsH"></div>';
+  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && back && !back.hidden) close(); });
+  document.body.append(back);
+  return back;
+}
+function close() { if (!back) return; back.hidden = true; if (lastFocus && lastFocus.focus) try { lastFocus.focus(); } catch { /* gone */ } }
+const box = () => ensure().querySelector('.gts-box');
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const saved = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
+function open(html) {
+  if (back && back.hidden) lastFocus = document.activeElement;
+  if (!back) lastFocus = document.activeElement;
+  box().innerHTML = html;
+  back.hidden = false;
+  const f = box().querySelector('[autofocus]') || box().querySelector('button, input');
+  if (f) f.focus();
+}
+
+/** The sign-in window. note = an optional line under the heading (e.g. why to sign in). */
+export function openSignIn({ note = '', message = '' } = {}) {
+  open(`<h2 id="gtsH">Sign in to Garage Terminal</h2>
+    ${note ? `<p>${esc(note)}</p>` : ''}
+    <button type="button" class="gts-btn" data-g>Continue with Google</button>
+    <div class="gts-or">or</div>
+    <label class="gts-label" for="gtsEmail">Your email (any address, like your shop email)</label>
+    <input class="gts-in" id="gtsEmail" type="email" inputmode="email" autocomplete="email" placeholder="you@yourshop.com" value="${esc(saved())}" maxlength="254">
+    <button type="button" class="gts-btn primary" data-send>Email me a sign-in link</button>
+    <p class="gts-msg" role="status">${esc(message)}</p>
+    <p class="gts-small">No Google account needed. We email you a link; tap it and you're in. No password to remember.</p>
+    <div class="gts-row"><span></span><button type="button" class="gts-link" data-x>Cancel</button></div>`);
+  const b = box();
+  const msg = b.querySelector('.gts-msg');
+  b.querySelector('[data-x]').onclick = close;
+  b.querySelector('[data-g]').onclick = async () => {
+    msg.textContent = '';
+    try { await googleSignIn(); close(); } catch (err) { msg.textContent = friendly(err); }
+  };
+  const input = b.querySelector('#gtsEmail');
+  const send = async () => {
+    const email = input.value.trim();
+    if (!EMAIL.test(email)) { msg.textContent = 'Type your whole email address, like you@yourshop.com.'; input.focus(); return; }
+    const btn = b.querySelector('[data-send]'); btn.disabled = true; msg.textContent = '';
+    try {
+      await sendSignInLinkToEmail(auth, email, { url: location.href.split('#')[0], handleCodeInApp: true });
+      try { localStorage.setItem(KEY, email); } catch { /* fine */ }
+      sent(email);
+    } catch (err) { btn.disabled = false; msg.textContent = friendly(err); }
+  };
+  b.querySelector('[data-send]').onclick = send;
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+}
+
+function sent(email) {
+  open(`<h2 id="gtsH">Check your email</h2>
+    <p>We sent a sign-in link to <b>${esc(email)}</b>. Open it on this phone or computer and you're in.</p>
+    <p class="gts-small">It can take a minute. Not there? Check spam or promotions. The email comes from Garage Terminal.</p>
+    <div class="gts-row"><button type="button" class="gts-link" data-other>Use a different email</button><button type="button" class="gts-btn" data-ok autofocus style="width:auto">OK</button></div>`);
+  box().querySelector('[data-ok]').onclick = close;
+  box().querySelector('[data-other]').onclick = () => openSignIn();
+}
+
+function friendly(err) {
+  const c = (err && err.code) || '';
+  if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return '';
+  if (c === 'auth/popup-blocked') return 'Your browser blocked the Google window. Allow pop-ups for this site, or sign in with your email instead.';
+  if (c === 'auth/account-exists-with-different-credential') return 'This email already signs in with an email link. Use "Email me a sign-in link" instead.';
+  if (c === 'auth/invalid-email') return 'That email address doesn\'t look right.';
+  if (c === 'auth/operation-not-allowed') return 'Email sign-in isn\'t switched on yet. Please use Google for now.';
+  if (c === 'auth/quota-exceeded' || c === 'auth/too-many-requests') return 'Too many sign-in emails right now. Try again in a little while.';
+  if (c === 'auth/network-request-failed') return 'No connection. Check your signal and try again.';
+  if (c === 'auth/invalid-action-code' || c === 'auth/expired-action-code') return 'That sign-in link has expired or was already used. Send yourself a new one.';
+  return (err && err.message) || 'Something went wrong. Try again.';
+}
+export const friendlySignInError = friendly;
+
+/** Finish an email sign-in link if this page was opened from one. Safe to call on every page. */
+let finishing = false;
+export async function finishEmailLink() {
+  const href = location.href;
+  if (finishing || !isSignInWithEmailLink(auth, href)) return;
+  finishing = true;
+  const tidy = () => {
+    const u = new URL(href);
+    for (const k of ['apiKey', 'oobCode', 'mode', 'lang', 'continueUrl', 'tenantId']) u.searchParams.delete(k);
+    history.replaceState(history.state, '', u.pathname + (u.search || '') + u.hash);
+  };
+  const go = async (email) => {
+    try {
+      await signInWithEmailLink(auth, email, href);
+      try { localStorage.removeItem(KEY); } catch { /* fine */ }
+      tidy();
+      close();
+    } catch (err) {
+      tidy();
+      openSignIn({ message: friendly(err) });
+    }
+  };
+  const email = saved();
+  if (email) { await go(email); return; }
+  // opened on a different device (or browser): ask which address the link was sent to
+  const ask = () => new Promise((resolve) => {
+    const show = () => {
+      if (!document.body) { setTimeout(show, 50); return; }
+      open(`<h2 id="gtsH">Finish signing in</h2>
+        <p>Type the email address the sign-in link was sent to.</p>
+        <input class="gts-in" id="gtsEmail2" type="email" inputmode="email" autocomplete="email" placeholder="you@yourshop.com" maxlength="254" autofocus>
+        <button type="button" class="gts-btn primary" data-go>Sign in</button>
+        <p class="gts-msg" role="status"></p>`);
+      const b = box();
+      const input = b.querySelector('#gtsEmail2');
+      const done = () => { const v = input.value.trim(); if (!EMAIL.test(v)) { b.querySelector('.gts-msg').textContent = 'Type your whole email address.'; return; } resolve(v); };
+      b.querySelector('[data-go]').onclick = done;
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } });
+    };
+    show();
+  });
+  await go(await ask());
+}
