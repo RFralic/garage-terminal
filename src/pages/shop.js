@@ -1205,7 +1205,7 @@ function teamSection() {
       <b>${m ? 'Edit ' + esc(m.name || 'employee') : 'Add an employee'}</b>
       <label>Name<input name="name" required maxlength="60" value="${esc(m ? m.name : '')}" autocomplete="off"></label>
       <label>Their email<input name="email" type="email" required maxlength="120" value="${esc(m ? m.email : '')}" autocomplete="off" inputmode="email"></label>
-      <fieldset class="sh-roles"><legend>Role</legend>${Object.entries(ROLES).filter(([k]) => roleKeys().includes(k)).map(([k, r]) => `<label class="sh-role"><input type="radio" name="role" value="${k}" ${k === role ? 'checked' : ''}><span><b>${esc(roleLabel(k))}</b><span class="sh-sub">${r.does}.${r.fleet ? '' : ` Also: ${esc(can(k))}.`}</span></span></label>`).join('')}</fieldset>
+      <fieldset class="sh-roles"><legend>Role</legend>${Object.entries(ROLES).filter(([k]) => roleKeys().includes(k)).map(([k, r]) => `<label class="sh-role"><input type="radio" name="role" value="${k}" ${k === role ? 'checked' : ''}><span><b>${esc(roleLabel(k))}${sideTag(k)}</b><span class="sh-sub">${r.does}.${r.fleet ? '' : ` Also: ${esc(can(k))}.`}</span></span></label>`).join('')}</fieldset>
       ${fl ? unitsBox : '<p class="sh-foot" style="margin:0">What each role can see and do is set below, under What each role can do.</p>'}
       <div class="sh-formbtns"><button type="submit" class="sh-btn">${m ? 'Save' : 'Add'}</button><button type="button" class="sh-btn ghost" data-teamcancel>Cancel</button></div>
       ${m ? `<button type="button" class="sh-linkbtn" data-teamremove="${esc(m.id)}">Remove ${esc(m.name || 'this person')}</button>` : ''}
@@ -1232,16 +1232,18 @@ function teamSection() {
 }
 // Settings → Team → Roles: what each role does, and Edit roles (rename, permissions, back to the usual).
 // Everyone with a role follows it; saveTeam copies the permissions to each person's invite and membership.
+// "(Shop)", "(Fleet)" or "(Shop + Fleet)" after a role's name, when both modes are on
+const sideTag = (k) => { if (!(fleetEnabled() && shopEnabled())) return ''; const x = ROLE_SIDES[k] || ['shop']; return ` <span class="sh-sidetag">(${x.length > 1 ? 'Shop + Fleet' : x[0] === 'fleet' ? 'Fleet' : 'Shop'})</span>`; };
 function rolesBlock() {
   const keys = roleKeys();
   if (!rolesEdit) {
     return `<div class="sh-opts"><div class="sh-setrow"><b>Roles</b><button type="button" class="sh-btn ghost sh-smallbtn" data-rolesedit>Edit roles</button></div>
-      ${keys.map((k) => `<p class="sh-foot" style="margin:0"><b style="color:var(--ink)">${esc(roleLabel(k))}</b>: ${esc(ROLES[k].does)}.</p>`).join('')}</div>`;
+      ${keys.map((k) => `<p class="sh-foot" style="margin:0"><b style="color:var(--ink)">${esc(roleLabel(k))}</b>${sideTag(k)}: ${esc(ROLES[k].does)}.</p>`).join('')}</div>`;
   }
   return `<div class="sh-opts"><div class="sh-setrow"><b>Edit roles</b><button type="button" class="sh-btn sh-smallbtn" data-rolesedit>Done</button></div>
     <p class="sh-foot" style="margin:0 0 4px">Rename a role or choose what it can do. Everyone with that role follows it; changes reach them right away. Every role can work jobs${fleetEnabled() ? ', log readings and issues' : ''}, clock in, add machines and log services, and take parts off the shelf.</p>
     ${keys.map((k) => { const n = team.members.filter((m) => m.role === k).length; const open = roleOpen === k; const ps = permsFor(k);
-      return `<div class="sh-rolebox"><button type="button" class="sh-rolehead" data-roleopen="${k}" aria-expanded="${open}"><b>${esc(roleLabel(k))}</b><span class="sh-sub">${n} ${n === 1 ? 'person' : 'people'} · ${ps.filter(([p]) => permsOf(k)[p]).length} of ${ps.length} on</span><span aria-hidden="true">${open ? '▴' : '▾'}</span></button>
+      return `<div class="sh-rolebox"><button type="button" class="sh-rolehead" data-roleopen="${k}" aria-expanded="${open}"><b>${esc(roleLabel(k))}${sideTag(k)}</b><span class="sh-sub">${n} ${n === 1 ? 'person' : 'people'} · ${ps.filter(([p]) => permsOf(k)[p]).length} of ${ps.length} on</span><span aria-hidden="true">${open ? '▴' : '▾'}</span></button>
         ${open ? `<div class="sh-perms"><label class="sh-rolename">Name<input data-rolename="${k}" maxlength="30" autocomplete="off" value="${esc(roleLabel(k))}" placeholder="${esc(ROLES[k].label)}"></label>
           ${ps.map(([p, l]) => `<label><input type="checkbox" data-roleperm="${k}.${p}" ${permsOf(k)[p] ? 'checked' : ''}> ${l}</label>`).join('')}
           <button type="button" class="sh-linkbtn" style="color:var(--steel)" data-roledefault="${k}">Back to the usual for ${esc(ROLES[k].label)}</button></div>` : ''}</div>`; }).join('')}
