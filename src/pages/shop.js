@@ -267,8 +267,12 @@ const saveTeam = async () => {
 };
 /* Owner: keep shops/{me} and everyone's invites in step with the team list */
 let lastInvites = null;
+let syncWaiting = false; // syncShop was asked for before the owner's settings (name, Fleet mode) were in
 async function syncShop() {
   if (!user || shopOf) return;
+  // the shop's name and Fleet mode come from trackerSettings/shop: wait for it, or the team's apps
+  // would briefly get the wrong name or mode
+  if (!shopDocSeen) { syncWaiting = true; return; }
   const me = user.uid;
   // the team members can see: names and roles (for Assigned to / Done by), and the options
   const people = [{ id: 'owner', name: String(user.displayName || 'Owner').slice(0, 60), role: 'owner' }, ...team.members.map((m) => ({ id: m.id, name: String(m.name || '').slice(0, 60), role: m.role }))].slice(0, 50);
@@ -365,7 +369,7 @@ function listen(uid) {
       if (lastInvites === null && (team.on || team.members.length)) syncShop(); // first load: make sure the invites match the list
       if (tab === 'settings' && !teamEdit) renderSettings();
     }, () => {})] : []),
-    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; shopDocSeen = true; } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
+    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; shopDocSeen = true; if (syncWaiting) { syncWaiting = false; syncShop(); } } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
   ];
   listenFleet(fleetOn() || (user && uid === user.uid && sysop) ? uid : '');
   if (user && uid === user.uid) {
@@ -813,7 +817,7 @@ function renderHome() {
   if (!records || !projects) { box.innerHTML = '<p class="sh-muted sh-pad">Loading your shop…</p>'; return; }
   if (!shopOf && !shopDocSeen) {
     // wait for the account's saved mode (a moment); never longer than 3 s
-    if (!modeWait) modeWait = setTimeout(() => { shopDocSeen = true; renderHome(); }, 3000);
+    if (!modeWait) modeWait = setTimeout(() => { shopDocSeen = true; if (syncWaiting) { syncWaiting = false; syncShop(); } renderHome(); }, 3000);
     box.innerHTML = '<p class="sh-muted sh-pad">Loading your shop…</p>'; return;
   }
   const ask = modeAsked || needMode();
@@ -825,7 +829,7 @@ function renderHome() {
   schedTabShown();
   if (ask) { $('shEyebrow').textContent = 'Garage Terminal'; box.innerHTML = modeHtml(); return; }
   fleetTabs();
-  if (fleetOn()) { const sc = box.scrollTop; box.innerHTML = fleetHomeHtml(); box.scrollTop = sc; return; }
+  if (fleetOn()) { const sc = box.scrollTop; box.innerHTML = fleetHomeHtml(); box.scrollTop = sc; maybeTour(); return; }
 
   const today = dayKey();
   const cust = custOn();
@@ -937,11 +941,39 @@ function renderHome() {
 // ---------- guided tour + guide (first time, and Settings → Help) -----------------------------
 // Owner and employee tours differ; each is marked done per account and role on this device.
 const GUIDE = '/shop/guide';
-const tourKey = () => 'gt-tour-v1-' + (user ? user.uid : '') + (shopOf ? '-member' : '-owner');
+const tourKey = () => 'gt-tour-v1-' + (user ? user.uid : '') + (shopOf ? '-member' : '-owner') + (fleetOn() ? '-fleet' : '');
 const tourDone = () => { try { return localStorage.getItem(tourKey()) === 'done'; } catch { return true; } };
 const markTour = () => { try { localStorage.setItem(tourKey(), 'done'); } catch { /* private window */ } };
 const tabBtn = (t) => () => { const b = document.querySelector(`.sh-tabs [data-tab="${t}"]`); return b && !b.hidden ? b : null; };
+// Fleet mode's tour (shop-fleet.js): the owner, a fleet manager or mechanic, or an operator
+function fleetTourSteps() {
+  const role = shopOf ? shopOf.role : 'owner';
+  const op = role === 'operator', boss = role === 'owner' || role === 'fleetmgr';
+  const name = shopOf ? shopOf.shopName || 'the fleet' : myShopName();
+  const steps = [];
+  steps.push({ tab: 'home', title: shopOf ? `Welcome to ${esc(name)}` : 'Welcome to Fleet mode',
+    text: shopOf ? `<p>A quick look around. You're signed in as <b>${esc((ROLES[role] || ROLES.operator).label)}</b>${op ? ', so you see the units you run' : ''}.</p>`
+      : '<p>Your tractors, trucks and equipment as a fleet: unit numbers, hours and miles on a schedule, issues, and maintenance across every unit. A one-minute look around.</p>' });
+  steps.push({ tab: 'home', target: tabBtn('home'), title: 'Home: the fleet today', text: op
+    ? '<p><b>Your units</b> at the top, then anything due on them, readings still waiting and units out of service. Tap a card to open the unit.</p>'
+    : '<p>Overdue, due soon and out of service at a glance, then <b>Maintenance</b> (open issues and services due), <b>Readings</b> (who\'s in and who\'s late) and units out of service.</p>' });
+  steps.push({ tab: 'units', target: tabBtn('units'), title: op ? 'Units: yours' : 'Units', text: op
+    ? '<p>The units you run. Open one to log a reading, <b>log an issue</b> or <b>mark it out of service</b>.</p>'
+    : `<p>Every unit with its unit number, hours or miles, and what needs it. Open one for its reading, issues, service schedule${boss ? ', <b>who runs it</b> and its unit number' : ''}, and <b>Maintenance log</b> to log a service.</p>${boss ? '<p><b>+ Add a unit</b> adds a machine in the Logbook.</p>' : ''}` });
+  steps.push({ tab: 'maint', target: tabBtn('maint'), title: 'Maintenance', text: '<p><b>Open issues</b> first (Don\'t run it at the top), then <b>services due</b> and units out of service.</p><p>Tap a service to open that unit\'s maintenance log; tap an issue to open the unit and mark it fixed.</p>' });
+  steps.push({ tab: 'readings', target: tabBtn('readings'), title: 'Readings', text: `<p>Every${op ? ' one of your' : ''} unit${op ? 's' : ''} in one list: type the hour meter or odometer and tap <b>Save</b>; the cursor moves to the next one. <b>Report an issue</b> is on each unit.</p><p>${boss ? 'On reading days, the people who run each unit get an email.' : 'On reading days you get an email listing the units waiting for a reading.'}</p>` });
+  if (!op) {
+    steps.push({ tab: 'parts', target: tabBtn('parts'), title: 'Parts', text: '<p>Your inventory: scan barcodes, mark parts ordered and received, and keep a supplier list.</p>' });
+    steps.push({ tab: 'tools', target: tabBtn('tools'), title: 'Tools', text: '<p>Spark Plug Finder, Torque Chart, Fuel Mix and Tap Drill Chart. They work with no signal too.</p>' });
+  }
+  steps.push({ target: '#shGear', title: 'Settings', text: shopOf
+    ? '<p>Your account, <b>Switch to my own garage</b> for your own machines, and Sign out.</p>'
+    : '<p><b>Fleet: hours and miles</b>: reading days, the time, and estimates between readings. <b>Fleet: emails</b>: reminders and late alerts. <b>Team</b>: add people, give them a role and the units they run.</p>' });
+  steps.push({ title: 'That\'s the tour', text: '<p>Take it again any time from <b>Settings → Help</b>. The step-by-step guide has pictures of each Fleet screen.</p>', link: { href: GUIDE + '#fleet', label: 'Open the guide ↗' } });
+  return steps;
+}
 function tourSteps() {
+  if (fleetOn()) return fleetTourSteps();
   const cust = custOn(), emp = !!shopOf, P = (shopOf && shopOf.perms) || {};
   const clockCard = () => document.querySelector('#p-home section[aria-label="Shop clock"]');
   const steps = [];
@@ -977,14 +1009,14 @@ function runTour() {
 }
 let tourChecked = false;
 function maybeTour() {
-  if (tourChecked || !user || access !== 'ok' || fleetOn() || !records || !projects || loadErr || pendingInvite || modeAsked || (!shopOf && !shopDocSeen)) return;
+  if (tourChecked || !user || access !== 'ok' || !records || !projects || loadErr || pendingInvite || modeAsked || (!shopOf && !shopDocSeen)) return;
   tourChecked = true;
-  if (!tourDone()) setTimeout(() => { if (tab === 'home') runTour(); }, 400);
+  if (!tourDone()) setTimeout(() => { if (tab === 'home') runTour(); else tourChecked = false; }, 400); // not on Home yet: try again when it is
 }
 function helpSection() {
   return `<section class="sh-set" aria-labelledby="h-help"><h2 class="sh-h2" id="h-help">Help</h2>
-    <div class="sh-help"><button type="button" class="sh-btn ghost" data-tour-start>Take the tour</button><a class="sh-btn ghost" href="${GUIDE}" target="_blank" rel="noopener">Step-by-step guide</a></div>
-    <p class="sh-foot" style="margin:0">The tour points out each tab and button. The guide has pictures of each screen${shopOf ? '' : ', for you and your employees'}.</p>
+    <div class="sh-help"><button type="button" class="sh-btn ghost" data-tour-start>Take the tour</button><a class="sh-btn ghost" href="${GUIDE}${fleetOn() ? '#fleet' : ''}" target="_blank" rel="noopener">Step-by-step guide</a></div>
+    <p class="sh-foot" style="margin:0">The tour points out each tab and button. The guide has pictures of each screen${shopOf ? '' : fleetOn() ? ', for you and your team' : ', for you and your employees'}.</p>
     ${signInHelp()}</section>`;
 }
 // Settings → Help → How signing in works (Google, email link, optional password; src/lib/signin.js)
@@ -1632,6 +1664,7 @@ $('p-settings').addEventListener('click', (e) => {
   if (onFleetSettingsClick(e)) return;
   if (!e.target.closest('[data-fleetmode]') || !fleetAllowed()) return;
   const m = fleetOn() ? 'home' : 'fleet';
+  tourChecked = false; // Fleet has its own first-time tour
   setCustOn(false);
   saveMode(m);
   for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; }
