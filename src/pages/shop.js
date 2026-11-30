@@ -17,7 +17,7 @@
 const sysopOnly = false;
 
 import { onAuthStateChanged } from 'firebase/auth';
-import { collection, deleteDoc, doc, getDoc, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, increment, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 // (the shop clock below also uses these)
 import { auth, db } from '../lib/firebase.js';
 import { finishRedirectSignIn, logOff, signInWithGoogle, watchSession } from '../lib/session.js';
@@ -765,6 +765,7 @@ function renderHome() {
   }
   const ask = modeAsked || needMode();
   modeAsked = ask;
+  if (!ask) noteSeen();
   document.querySelector('.sh-tabs').hidden = ask; // just the question until it's answered
   $('shGear').hidden = ask;
   eyebrow();
@@ -1063,11 +1064,21 @@ const inviteMail = (m) => `mailto:${encodeURIComponent(m.email)}?subject=${encod
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 
 // Account: who's signed in, Sign out and Switch account, so the installed app never needs the website
+// a free plan given in /mod → Access (access/{email}), shown under the account
+let myPlan = null;
+const PLAN_NAMES = { homePlus: 'Home Garage Plus', pro: 'Pro Shop', proEmployees: 'Pro + Employees' };
+function planLine() {
+  if (!myPlan || !PLAN_NAMES[myPlan.plan] || (myPlan.until && myPlan.until < dayKey())) return '';
+  const until = myPlan.until ? ` until ${new Date(myPlan.until + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : '';
+  return `<p class="sh-setnow" style="margin:0"><span class="sh-pill ok">Free plan</span> <b>${esc(PLAN_NAMES[myPlan.plan])}</b>, on us${esc(until)}.</p>`;
+}
+
 function accountSection() {
   if (!user) return '';
   const name = user.displayName || 'Signed in';
   return `<section class="sh-set" aria-labelledby="h-acct"><h2 class="sh-h2" id="h-acct">Account</h2>
     <div class="sh-card sh-person" style="cursor:default"><span class="sh-av own">${esc(initials(name))}</span><span style="flex:1;min-width:0"><b>${esc(name)}</b><span class="sh-sub">${esc(user.email || '')}${shopOf ? ' · in ' + esc(shopOf.shopName || 'a shop') : ''}</span></span></div>
+    ${planLine()}
     <div class="sh-formbtns"><button type="button" class="sh-btn ghost" data-switchacct>Switch account</button><button type="button" class="sh-btn ghost" data-signout>Sign out</button></div>
     <p class="sh-foot" id="shAcctMsg" role="status" style="margin:0">Signing out here signs this device out of all of Garage Terminal (Logbook, Job_Board and the other apps too).</p></section>`;
 }
@@ -1085,10 +1096,11 @@ let mailMsg = '';
 let mailCode = '';       // from a confirm link, saved once the doc is in
 let mailOther = null;    // the "Another address" choice before it's saved
 function listenMail() {
-  mailUnsubs.forEach((x) => x()); mailUnsubs = []; mailCfg = null; mailStatus = {};
+  mailUnsubs.forEach((x) => x()); mailUnsubs = []; mailCfg = null; mailStatus = {}; myPlan = null;
   if (!user) return;
   const uid = user.uid;
   mailUnsubs = [
+    ...(user.email && user.emailVerified ? [onSnapshot(doc(db, 'access', String(user.email).toLowerCase()), (d) => { myPlan = d.exists() ? d.data() : null; if (tab === 'settings') renderSettings(); }, () => { myPlan = null; })] : []),
     onSnapshot(doc(db, 'maintEmails', uid), (d) => { maintCfg = d.exists() ? d.data() : null; if (tab === 'settings') renderSettings(); }, () => {}),
     onSnapshot(doc(db, 'maintEmailStatus', uid), (d) => { maintStatus = d.exists() ? d.data() || {} : {}; if (tab === 'settings') renderSettings(); }, () => {}),
     onSnapshot(doc(db, 'shopEmails', uid), (d) => { mailCfg = d.exists() ? d.data() : null; sendMailCode(); if (tab === 'settings') renderSettings(); }, () => {}),
@@ -1442,10 +1454,29 @@ netBar();
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b && modeAsked) setMode(b.dataset.mode); });
 
 // ---------- landing page for visitors who aren't signed in (shop/index.html #landing) ----------
+// ---------- usage counts for /mod → Stats (totals only; nothing about what anyone has in the app) ----------
+// pageViews/{YYYY-MM-DD}.landing: landing page views, one per browser per day.
+// seen/{uid}: once a day per device: { day, at, mode ('home' | 'shop' | 'member'), installed }.
+const installedNow = () => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch { return false; } };
+const once = (key, day) => { try { if (localStorage.getItem(key) === day) return false; localStorage.setItem(key, day); return true; } catch { return false; } };
+function countLanding() {
+  const day = dayKey();
+  if (!once('gt-lv', day)) return;
+  setDoc(doc(db, 'pageViews', day), { landing: increment(1) }, { merge: true }).catch(() => {});
+}
+function noteSeen(installed = installedNow()) {
+  if (!user || access !== 'ok') return;
+  const day = dayKey();
+  if (!once('gt-seen-' + user.uid + (installed ? '-i' : ''), day)) return; // at most once a day (and once more the day it's installed)
+  setDoc(doc(db, 'seen', user.uid), { day, at: serverTimestamp(), mode: shopOf ? 'member' : custOn() ? 'shop' : 'home', ...(installed ? { installed: true } : {}) }, { merge: true }).catch(() => {});
+}
+window.addEventListener('appinstalled', () => noteSeen(true));
+
 function showLanding(on) {
   const el = $('landing');
   if (!el || el.hidden === !on) return;
   el.hidden = !on;
+  if (on) countLanding();
   document.documentElement.classList.toggle('landing', on);
   if (on) document.title = 'Garage Terminal Shop · Shop app for small engine and repair shops';
   else document.title = 'Garage Terminal Shop';

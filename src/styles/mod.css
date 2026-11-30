@@ -71,3 +71,24 @@ button.stat:hover{border-color:var(--amber)}
 .bbs-sub{display:flex;flex-direction:column;gap:12px}
 .board-fields{display:grid;grid-template-columns:90px minmax(0,1fr);gap:8px}
 .board-fields input:last-child{grid-column:1/-1}
+
+/* Stats + Access (mod-stats.js) */
+.mod-h{margin:22px 0 10px;font:600 13px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.mod-h:first-child{margin-top:0}
+.stat-sub{font-size:12px;color:var(--muted)}
+.sdays{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.sday{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center}
+.sday.head{color:var(--muted);font-size:12px}
+.sday-bars{display:flex;flex-direction:column;gap:2px;min-width:0}
+.sday-nums{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.sbar{display:block;height:4px;border-radius:2px;min-width:2px}
+.sbar.v,.skey.v{background:var(--amber)}
+.sbar.s,.skey.s{background:#6cc48c}
+.sbar.a,.skey.a{background:#7dd3fc}
+.skey{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px}
+.acc-form{display:flex;flex-direction:column;gap:6px;max-width:520px}
+.acc-form .btn{align-self:flex-start;margin-top:8px}
+.acc-until{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.acc-until .field{flex:1 1 160px;min-width:0}
+.mstats{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+@media (max-width:520px){.mstats .stat{padding:12px}.mstats .stat-num{font-size:26px}}

@@ -5,6 +5,7 @@
 //   bbs, bbsKnock, bbsRequestEmail, bbsWelcomeEmail: the BBS (see bbs.js)
 //   bbsPostCreated, bbsPostDeleted, bbsThreadDeleted, bbsFileDeleted, bbsChatDeleted, bbsDmDeleted: BBS clean-up (bbs-content.js)
 //   bbsChatCleanup: every night, Shop Talk messages older than 7 days are deleted (bbs.js)
+//   modStats: /mod → Stats, usage totals for the sysop (stats.js)
 //
 // These run on Google's servers (not in the browser) with full access, so they
 // can update numbers that members are never allowed to touch directly:
@@ -28,6 +29,7 @@ import { moderateHandler } from './moderate.js';
 import { bbsHandler, knockHandler, requestEmail, welcomeEmail, cleanupChat } from './bbs.js';
 import { postCreated, postDeleted, threadDeleted, fileDeleted, chatDeleted, dmDeleted } from './bbs-content.js';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { statsHandler } from './stats.js';
 
 initializeApp();
 const db = getFirestore();
@@ -105,3 +107,8 @@ export const bbsDmDeleted = onDocumentDeleted('bbsDms/{convId}/messages/{msgId}'
 // Every day at 3:30 a.m. Eastern. (Needs the Cloud Scheduler API, which the deploy turns on.)
 // If a night's run fails, Cloud Scheduler tries once more.
 export const bbsChatCleanup = onSchedule({ schedule: 'every day 03:30', timeZone: 'America/New_York', retryCount: 1 }, () => cleanupChat());
+
+// ---------- /mod → Stats ------------------------------------------------------------
+// Usage totals for the sysop (accounts, active, installed, home vs shop, landing views).
+// Checks the caller is the sysop itself.
+export const modStats = onCall({ maxInstances: 2, memory: '512MiB', timeoutSeconds: 60 }, statsHandler);
