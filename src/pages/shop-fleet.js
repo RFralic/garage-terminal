@@ -13,7 +13,7 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase.js';
 import { dueList } from '../brief/brief.js';
-import { DEFAULT_CFG, SEV, addIssue, addReading, fixIssue, fixedIssues, openIssues, cfgOf, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare } from '../fleet/fleet.js';
+import { DEFAULT_CFG, SEV, addIssue, addReading, fixIssue, fixedIssues, openIssues, cfgOf, hasMeter, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare } from '../fleet/fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -104,7 +104,7 @@ function keepInputs(box, draw) {
   }
 }
 const showMeter = (r, v) => fmt(r.kind === 'vehicle' ? Math.round(v) : v);
-const meterText = (r, m) => (m.v == null ? `No ${r.kind === 'vehicle' ? 'mileage' : 'hours'} yet` : `${m.est ? '~' : ''}${showMeter(r, m.v)} ${meterWord(r)}${m.est ? ' est.' : ''}`);
+const meterText = (r, m) => (!hasMeter(r) ? (r.kind === 'vehicle' ? 'No odometer' : 'No hour meter') : m.v == null ? `No ${r.kind === 'vehicle' ? 'mileage' : 'hours'} yet` : `${m.est ? '~' : ''}${showMeter(r, m.v)} ${meterWord(r)}${m.est ? ' est.' : ''}`);
 
 export function initFleet(c) {
   ctx = c;
@@ -295,14 +295,14 @@ export function fleetHomeHtml() {
       + (issues.length > 2 || dueRows.length > 3 ? `<button type="button" class="sh-btn ghost fl-wide" data-fmaint>See all on Maintenance</button>` : '')
     : '<p class="sh-empty">Nothing due and no open issues.</p>'}</section>`;
 
-  const rs = list.map((r) => ({ r, s: readingState(r, cfg, today) }));
+  const rs = list.filter(hasMeter).map((r) => ({ r, s: readingState(r, cfg, today) }));
   const inN = rs.filter((x) => x.s === 'in').length;
   const behind = rs.filter((x) => x.s === 'late' || x.s === 'never').sort((a, b) => unitCompare(a.r.unit, b.r.unit));
   const ask = lastAskDay(cfg, today);
   const next = nextAskDay(cfg, today);
   const readHtml = `<section aria-labelledby="h-fread"><h2 class="sh-h2" id="h-fread">Readings <small>${cfg.days.length ? `${cfg.days.map((d) => DAYS[d]).join(' & ')}` : 'no reading days set'}</small></h2>
-    <div class="sh-card fl-readcard" style="cursor:default"><span style="flex:1;min-width:0"><b>${inN} of ${list.length} in${ask ? ` since ${ask === today ? 'this morning' : LONGDAYS[new Date(ask + 'T12:00:00').getDay()]}` : ''}</b><span class="sh-sub">${next ? `Next: ${LONGDAYS[new Date(next + 'T12:00:00').getDay()]} ${hm(cfg.hour)}` : 'Pick reading days in Settings → Fleet'}</span></span>
-      <span class="fl-meter" aria-hidden="true"><span style="width:${Math.round((inN / list.length) * 100)}%"></span></span></div>
+    <div class="sh-card fl-readcard" style="cursor:default"><span style="flex:1;min-width:0"><b>${inN} of ${rs.length} in${ask ? ` since ${ask === today ? 'this morning' : LONGDAYS[new Date(ask + 'T12:00:00').getDay()]}` : ''}</b><span class="sh-sub">${next ? `Next: ${LONGDAYS[new Date(next + 'T12:00:00').getDay()]} ${hm(cfg.hour)}` : 'Pick reading days in Settings → Fleet'}</span></span>
+      <span class="fl-meter" aria-hidden="true"><span style="width:${rs.length ? Math.round((inN / rs.length) * 100) : 0}%"></span></span></div>
     ${behind.slice(0, 4).map(({ r, s }) => `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${s === 'never' ? 'No reading yet' : 'Last reading ' + esc(ago(lastReading(r).at))}</span></span><span class="sh-pill warn">${s === 'never' ? 'Missing' : 'Late'}</span></button>`).join('')}
     <button type="button" class="sh-btn ghost fl-wide" data-freadings>Log readings</button></section>`;
 
@@ -371,13 +371,13 @@ function unitHtml(r) {
     <div class="fl-head">${unitChip(r, true)}<div style="min-width:0"><h2>${esc(nameOf(r))}</h2>${kindLine ? `<span class="sh-sub">${esc(kindLine)}</span>` : ''}</div></div>
     ${down ? `<div class="sh-card fl-downcard" style="cursor:default"><span style="flex:1"><b>Out of service</b><span class="sh-sub">${esc(r.down.note || 'No reason given')} · since ${esc(ago(r.down.at))}</span></span><button type="button" class="sh-btn ghost" data-fup>Back in service</button></div>` : ''}
 
-    <form class="sh-card fl-readform" data-fread="${esc(r.id)}" style="cursor:default">
+    ${!hasMeter(r) ? `<div class="sh-card fl-readform" style="cursor:default"><span class="fl-k">${r.kind === 'vehicle' ? 'Miles' : 'Hours'}</span><b class="fl-big" style="font-size:1.3rem">${r.kind === 'vehicle' ? 'No odometer' : 'No hour meter'}</b><span class="sh-sub">Services go by months, and nobody is asked for readings. Change it in the Logbook (Edit).</span></div>` : `<form class="sh-card fl-readform" data-fread="${esc(r.id)}" style="cursor:default">
       <span class="fl-k">${r.kind === 'vehicle' ? 'Miles' : 'Hours'}</span>
       <b class="fl-big">${m.v == null ? '—' : `${m.est ? '~' : ''}${showMeter(r, m.v)}`}${m.est ? ' <small>est.</small>' : ''}</b>
       <span class="sh-sub">${last ? `Last reading ${fmt(last.v)} ${meterWord(r)}, ${esc(ago(last.at))}${last.name ? ' by ' + esc(last.name) : ''}` : 'No readings yet'}${per ? ' · ' + per : ''}</span>
       <label class="fl-inrow"><span class="sr">New reading</span><input name="v" inputmode="decimal" autocomplete="off" placeholder="${m.v == null ? (r.kind === 'vehicle' ? 'Odometer' : 'Hour meter') : esc(fmt(Math.ceil(m.v)))}" aria-label="New ${r.kind === 'vehicle' ? 'odometer' : 'hour meter'} reading"><button type="submit" class="sh-btn">Save reading</button></label>
       <p class="sh-foot fl-msg" role="status">${esc(flash[r.id] || '')}</p>
-    </form>
+    </form>`}
 
     ${issuesHtml(r)}
 
@@ -555,13 +555,14 @@ async function onSubmit(e) {
 export function renderReadings() {
   const box = $('p-readings');
   const today = dayKey();
-  const list = visible().map((r) => ({ r, s: readingState(r, cfg, today), m: meterNow(r, cfg) }))
+  const noMeter = visible().filter((r) => !hasMeter(r)).length;
+  const list = visible().filter(hasMeter).map((r) => ({ r, s: readingState(r, cfg, today), m: meterNow(r, cfg) }))
     .sort((a, b) => ({ never: 0, late: 1, due: 2, in: 3 }[a.s] - { never: 0, late: 1, due: 2, in: 3 }[b.s]) || unitCompare(a.r.unit, b.r.unit));
   const ask = lastAskDay(cfg, today);
   const inN = list.filter((x) => x.s === 'in').length;
   const pill = { in: ['ok', 'In'], due: ['warn', 'Due'], late: ['over', 'Late'], never: ['warn', 'Missing'] };
   const scroll = box.scrollTop;
-  keepInputs(box, () => { box.innerHTML = `<p class="sh-foot fl-note">${cfg.days.length ? `Reading days: <b>${cfg.days.map((d) => LONGDAYS[d]).join(', ')}</b> at ${hm(cfg.hour)}. ${inN} of ${list.length} in since ${ask === today ? 'this morning' : esc(LONGDAYS[new Date(ask + 'T12:00:00').getDay()])}.` : 'No reading days set. Pick them in Settings → Fleet.'} Type each meter and tap Save.</p>
+  keepInputs(box, () => { box.innerHTML = `<p class="sh-foot fl-note">${cfg.days.length ? `Reading days: <b>${cfg.days.map((d) => LONGDAYS[d]).join(', ')}</b> at ${hm(cfg.hour)}. ${inN} of ${list.length} in since ${ask === today ? 'this morning' : esc(LONGDAYS[new Date(ask + 'T12:00:00').getDay()])}.` : 'No reading days set. Pick them in Settings → Fleet.'} Type each meter and tap Save.${noMeter ? ` ${noMeter} unit${noMeter === 1 ? ' has' : 's have'} no hour meter or odometer, so ${noMeter === 1 ? "it isn't" : "they aren't"} listed.` : ''}</p>
     ${list.length ? list.map(({ r, s, m }) => { const last = lastReading(r); const p = pill[s];
       return `<form class="sh-card fl-readrow" data-fread="${esc(r.id)}" style="cursor:default">
         <div class="fl-rrh">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${last ? `${fmt(last.v)} ${meterWord(r)} · ${esc(ago(last.at))}` : 'No reading yet'}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></div>

@@ -186,6 +186,8 @@ body.sheet-open{overflow:hidden}
 .snext{background:var(--surface-2);border-radius:6px;padding:10px 12px;font-size:.9rem}.snext:empty{display:none}
 .scheck{display:flex;align-items:center;gap:10px;min-height:44px;font-size:.9rem;text-transform:none;letter-spacing:0;color:var(--ink);font-weight:500}
 .scheck input{width:20px;height:20px;accent-color:var(--accent)}
+.nometer small{text-transform:none;letter-spacing:0;font-weight:400;font-size:.8rem}
+.nometer .scheck{min-height:40px}
 .smsg{margin:0;color:var(--accent);font-size:.9rem}.smsg:empty{display:none}
 .sbtns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sbtns button{min-height:48px}
 .nextoil.soon dd{color:var(--warn)}.nextoil.over dd{color:var(--accent)}
@@ -474,7 +476,7 @@ const tqLink=()=>location.pathname.startsWith("/apps/")?`<p class="muted" style=
 const withBrand=(b,n)=>[b,n].map(x=>String(x||"").trim()).filter(Boolean).join(" ");
 const milesN=v=>{const n=parseFloat(String(v??"").replace(/[^0-9.]/g,""));return isNaN(n)?null:n};
 const fmtMi=n=>Math.round(n).toLocaleString("en-US")+" mi";
-function nextOil(e){if(!e||e.kind!=="vehicle")return null;
+function nextOil(e){if(!e||e.kind!=="vehicle"||e.noMeter)return null;
   const oil=sortedLog(e).find(l=>(l.tasks||[]).includes("Oil & filter")&&milesN(l.hours)!=null);if(!oil)return null;
   const every=milesN(e.oilInterval)||5000,at=milesN(oil.hours)+every,cur=milesN(e.hours);
   const left=cur==null?null:at-cur;return {at,every,left,from:milesN(oil.hours),date:oil.date,state:left==null?"ok":left<0?"over":left<=oilWarn(e)?"soon":"ok"}}
@@ -489,7 +491,7 @@ const KINDS={
  vehicle:{one:"vehicle",One:"Vehicle",plural:"Vehicles",types:VTYPES,typeLabel:"Vehicle type",spec:VSPEC,tasks:VTASKS,
    meterLabel:"Mileage",meterCol:"Miles",unit:" mi",
    partPh:"Part (e.g. Serpentine belt, headlight bulb)",namePh:"Work truck",logPh:"Mobil 1 5W-20, FL-500S filter. Rotated tires.",
-   cardRows:e=>[["Vehicle",[e.year,e.make,e.model].filter(Boolean).join(" ")],["Mileage",milesN(e.hours)!=null?fmtMi(milesN(e.hours)):e.hours],["Next oil",nextOil(e)?nextOilText(nextOil(e)):""],["Oil",[e.oilType,e.oilCapacity].filter(Boolean).join(" · ")],["Oil filter",withBrand(e.oilFilterBrand,e.oilFilter)]],
+   cardRows:e=>[["Vehicle",[e.year,e.make,e.model].filter(Boolean).join(" ")],["Mileage",e.noMeter?"No odometer":milesN(e.hours)!=null?fmtMi(milesN(e.hours)):e.hours],["Next oil",nextOil(e)?nextOilText(nextOil(e)):""],["Oil",[e.oilType,e.oilCapacity].filter(Boolean).join(" · ")],["Oil filter",withBrand(e.oilFilterBrand,e.oilFilter)]],
    emptyMsg:"Add your car or truck. You'll record its oil, filters, tires and part numbers, then log each service with the mileage."}
 };
 const kindOf=e=>e&&e.kind==="vehicle"?"vehicle":e&&e.kind==="part"?"part":"engine";
@@ -560,6 +562,7 @@ const monthsSince=s=>{if(!s)return null;const d=new Date(s+"T00:00");return (Dat
      every: miles (vehicles) or engine hours (small engines) · months: calendar months · either may be blank
      warnMeter / warnDays: "due soon" this close · brief: false leaves it out of the Morning Brief
      snooze: "YYYY-MM-DD", hidden from Overdue / Due soon until that day
+   e.noMeter: true = no hour meter / odometer, so only the months count (miles / hours are ignored)
    No saved schedule -> DUE_DEFAULTS. A vehicle's "Oil & filter" mileage is its oilInterval spec (default 5,000).
    Due = the last log entry with that task + the interval, whichever of meter or months comes first.
    Never logged -> state "none" (not tracked yet). */
@@ -587,7 +590,7 @@ function schedOf(e){const kd=dueKind(e),w=DUE_WARN[kd][0];
   return list.filter(s=>s&&String(s.task||"").trim())}
 /** One service's status on `today` ("YYYY-MM-DD"). */
 function dueOf(e,s,today){const kd=dueKind(e),w=DUE_WARN[kd][0];
-  const every=kd==="vehicle"&&s.task==="Oil & filter"?(milesN(e.oilInterval)||5000):milesN(s.every);
+  const every=e.noMeter?null:kd==="vehicle"&&s.task==="Oil & filter"?(milesN(e.oilInterval)||5000):milesN(s.every);
   const months=milesN(s.months);
   const warnM=milesN(s.warnMeter)??w[0],warnD=milesN(s.warnDays)??w[1];
   const log=sortedLog(e).filter(l=>(l.tasks||[]).includes(s.task)&&/^\d{4}-\d{2}-\d{2}/.test(String(l.date||"")));
@@ -601,7 +604,7 @@ function dueOf(e,s,today){const kd=dueKind(e),w=DUE_WARN[kd][0];
   if(months){const from=String(r.last.date).slice(0,10),due=dueAddMonths(from,months),left=dueDays(today,due),total=Math.max(1,dueDays(from,due));
     r.t={due,left,used:total-left,total,state:left<0?"over":left<=warnD?"soon":"ok",pct:(total-left)/total}}
   const rank={over:0,soon:1,ok:2},sides=[r.m,r.t].filter(Boolean);
-  if(!sides.length)return r;
+  if(!sides.length){if(e.noMeter&&!months){r.text="No meter, so this goes by months: set how many";r.short="set months"}return r}
   const d=[...sides].sort((a,b)=>rank[a.state]-rank[b.state]||b.pct-a.pct)[0]; // the worse side decides
   r.state=d.state;r.by=d===r.m?"meter":"time";r.pct=Math.max(0,Math.min(1,d.pct));
   r.upcoming=r.state==="ok"&&(!!(r.t&&r.t.left<=92)||!!(r.m&&r.m.pct>=2/3)); // "Coming up": within 3 months, or 2/3 of the miles / hours used
@@ -828,7 +831,7 @@ function renderDetail(){
 
 function renderSpecView(e){
   const k=K(e);const isV=kindOf(e)==="vehicle";
-  const spec=k.spec.filter(([f])=>e[f]);
+  const spec=k.spec.filter(([f])=>e[f]&&!(f==="hours"&&e.noMeter));
   const parts=(e.parts||[]).filter(p=>p.name||p.number);
   const tq=tqSorted(e);const docs=docsOf(e);
   const sect=(t,body)=>`<div class="vsec"><h3>${t}</h3>${body}</div>`;
@@ -840,7 +843,7 @@ function renderSpecView(e){
   const x=xref(e);
   $("#panel").innerHTML=`<section class="panel">
     <div class="actions" style="justify-content:space-between"><span class="muted" style="font-size:.85rem">${e.updatedAt?"Updated "+fmtDate(String(e.updatedAt).slice(0,10)):""}</span><button class="primary" id="editBtn">Edit ${k.one}</button></div>
-    ${sect("Specifications",spec.length||e.equipment?`<dl class="specview"><div><dt>${k.typeLabel}</dt><dd>${esc(e.equipment||"—")}</dd></div>${nextOil(e)?`<div class="nextoil ${nextOil(e).state}"><dt>Next oil change</dt><dd class="mono">${esc(nextOilText(nextOil(e)))}</dd></div>`:""}${spec.map(([f,l,m,pt])=>{if(!pt)return`<div><dt>${l}</dt><dd class="${m?"mono":""}">${esc(e[f])}${f==="fuelMix"?mixLink(e[f]):""}</dd></div>`;const num=String(e[f]).trim(),br=String(e[f+"Brand"]||"").trim(),lab=l.replace(/ part #$/,""),alts=specAlts(e,f),st=stockFor(num,alts),loc=locOf(st);
+    ${sect("Specifications",spec.length||e.equipment||e.noMeter?`<dl class="specview"><div><dt>${k.typeLabel}</dt><dd>${esc(e.equipment||"—")}</dd></div>${e.noMeter?`<div><dt>${isV?"Odometer":"Hour meter"}</dt><dd>None · services go by months</dd></div>`:""}${nextOil(e)?`<div class="nextoil ${nextOil(e).state}"><dt>Next oil change</dt><dd class="mono">${esc(nextOilText(nextOil(e)))}</dd></div>`:""}${spec.map(([f,l,m,pt])=>{if(!pt)return`<div><dt>${l}</dt><dd class="${m?"mono":""}">${esc(e[f])}${f==="fuelMix"?mixLink(e[f]):""}</dd></div>`;const num=String(e[f]).trim(),br=String(e[f+"Brand"]||"").trim(),lab=l.replace(/ part #$/,""),alts=specAlts(e,f),st=stockFor(num,alts),loc=locOf(st);
       const sub=shelfLine(st,num);
       return `<div><dt>${l}</dt><dd class="${m?"mono":""}"><span class="pnline"><span>${esc(withBrand(e[f+"Brand"],e[f]))}${plugLink(num,lab)}</span>${badge(st,lab,num,br)}</span>${alts.length?`<span style="display:block;font-size:.82rem">Also listed as: ${esc(alts.join(", "))}</span>`:""}${sub?`<span class="muted" style="display:block;font-size:.78rem;font-family:inherit">${esc(sub)}</span>`:""}</dd></div>`}).join("")}</dl>`:`<p class="muted">No specs yet. Tap Edit to add them.</p>`)}
     ${parts.length?sect("Other part numbers",`<div class="prows">${parts.map(p=>{const num=String(p.number||"").trim(),al=splitAlts(p.alts),st=num?stockFor(num,al):[],loc=num?shelfLine(st,num):"";
@@ -866,7 +869,7 @@ function renderSpecs(e){
       <label>Nickname (optional)<input id="f-name" value="${esc(d.name)}" placeholder="Leave blank to use make &amp; model"></label>
       ${custOn()&&(custList.length||isCust(d))?`<label>Whose is it?<select id="f-owner"><option value="">Mine</option>${[...custList].sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""))).map(c=>`<option value="${esc(c.id)}" ${d.owner&&d.owner.id===c.id?"selected":""}>Customer: ${esc(c.name||"No name")}</option>`).join("")}${isCust(d)&&!custList.some(c=>d.owner&&c.id===d.owner.id)?`<option value="${esc((d.owner&&d.owner.id)||"__keep")}" selected>Customer: ${esc(ownerName(d))}</option>`:""}</select><small class="muted">A customer's machine shows only in Shop mode and never in Maintenance due.</small></label>`:""}
       <label>${k.typeLabel}${sel("f-equipment",k.types,d.equipment)}</label>
-      ${k.spec.map(([k,l,m,pt])=>k==="cycle"?`<label>${l}${sel("f-cycle",["4-stroke","2-stroke"],d.cycle)}</label>`:
+      ${k.spec.map(([k,l,m,pt])=>k==="hours"?`<label class="nometer"><span class="scheck"><input type="checkbox" id="f-noMeter" ${d.noMeter?"checked":""}>${esc(noMeterName(e))}</span><small class="muted">Stop tracking ${esc(meterWord(e))}. Services come due by months only.</small></label><label id="f-hoursWrap" ${d.noMeter?'style="display:none"':""}>${l}<input id="f-hours" class="pn" value="${esc(d.hours)}" placeholder="${esc((kindOf(e)==="vehicle"?VPH:PH).hours||"")}"></label>`:k==="cycle"?`<label>${l}${sel("f-cycle",["4-stroke","2-stroke"],d.cycle)}</label>`:
         pt?`<label class="pnlabel">${l}<span class="pnpair"><input id="f-${k}Brand" aria-label="${esc(l.replace(/ part #$/,""))} brand" value="${esc(d[k+"Brand"])}" placeholder="Brand"><input id="f-${k}" class="pn" aria-label="${esc(l)}" value="${esc(d[k])}" placeholder="${esc((kindOf(e)==="vehicle"?VPH:PH)[k]||"Part #")}"></span></label><label class="altlabel">${esc(l.replace(/ part #$/,""))}: also listed as<input id="f-${k}Alts" value="${esc(d[k+"Alts"]||"")}" placeholder="${esc((kindOf(e)==="vehicle"?VPH:PH)[k+"Alts"]||"Other brands' numbers, comma between")}" maxlength="300"></label>`:
         `<label>${l}<input id="f-${k}" class="${m?"pn":""}" value="${esc(d[k])}" placeholder="${esc((kindOf(e)==="vehicle"?VPH:PH)[k]||"")}"></label>`).join("")}
     </div>
@@ -902,12 +905,13 @@ function renderSpecs(e){
       <span style="flex:1"></span>
       ${pendingDelete?`<span class="confirm">Delete this ${k.one} and its whole service log? <button class="danger" id="delYes">Delete</button><button id="delNo">Keep</button></span>`:`<button class="danger" id="delBtn">Delete ${k.one}</button>`}
     </div></section>`;
-  const pull=()=>{d.name=$("#f-name").value;d.equipment=$("#f-equipment").value;d.notes=$("#f-notes").value;
+  const pull=()=>{d.name=$("#f-name").value;const nm=$("#f-noMeter");if(nm){if(nm.checked)d.noMeter=true;else delete d.noMeter}d.equipment=$("#f-equipment").value;d.notes=$("#f-notes").value;
     const ow=$("#f-owner");if(ow){const v=ow.value;if(!v)d.owner=null;else if(v!=="__keep"){const c=custList.find(x=>x.id===v);d.owner={id:v,name:c?String(c.name||""):((d.owner&&d.owner.name)||"")}}}
     k.spec.forEach(([f,,,pt])=>{const el=$("#f-"+f);if(el)d[f]=el.value;if(pt){const b=$("#f-"+f+"Brand");if(b)d[f+"Brand"]=b.value;const al=$("#f-"+f+"Alts");if(al)d[f+"Alts"]=al.value.trim()}});
     d.parts=(d.parts||[]).map((p,i)=>({name:$("#pn-"+i).value,brand:$("#pbr-"+i).value,number:$("#pnum-"+i).value,alts:($("#palt-"+i)?$("#palt-"+i).value:"").trim()}));
     d.docs=(d.docs||[]).map((x,i)=>({label:$("#dl-"+i).value,url:$("#du-"+i).value.trim()}));
     if($("#tqList"))d.torque=(d.torque||[]).map((t,i)=>({...tqKeep(t),item:$("#tqi-"+i).value,size:$("#tqs-"+i).value.trim(),value:$("#tqv-"+i).value.trim(),unit:$("#tqu-"+i).value,notes:$("#tqn-"+i).value}));};
+  if($("#f-noMeter"))$("#f-noMeter").onchange=ev=>{$("#f-hoursWrap").style.display=ev.target.checked?"none":""};
   if($("#addTq")){$("#addTq").onclick=()=>{pull();d.torque=d.torque||[];d.torque.push({item:"",size:"",value:"",unit:"ft-lb",notes:""});renderSpecs(e);$("#tqi-"+(d.torque.length-1)).focus()};
     $("#tqList").querySelectorAll("[data-rmt]").forEach(b=>b.onclick=()=>{pull();d.torque.splice(+b.dataset.rmt,1);renderSpecs(e)})}
   $("#addPart").onclick=()=>{pull();d.parts.push({name:"",brand:"",number:"",alts:""});renderSpecs(e);$("#pn-"+(d.parts.length-1)).focus()};
@@ -1045,7 +1049,7 @@ function renderLog(e){
       <h3>Log a service</h3>
       <div class="fields">
         <label>Date<input type="date" id="l-date" value="${today()}" required></label>
-        <label>${k.meterLabel}<input id="l-hours" class="pn" inputmode="decimal" value="${esc(e.hours||"")}" placeholder="Optional"></label>
+        ${e.noMeter?"":`<label>${k.meterLabel}<input id="l-hours" class="pn" inputmode="decimal" value="${esc(e.hours||"")}" placeholder="Optional"></label>`}
         <label>Cost<input id="l-cost" class="pn" inputmode="decimal" placeholder="$ optional"></label>
       </div>
       <div><label>Work done</label><div class="chips" style="margin-top:6px">${tl.map((t,i)=>`<label class="chip"><input type="checkbox" id="t-${i}" value="${esc(t)}">${esc(t)}</label>`).join("")}</div></div>
@@ -1070,7 +1074,7 @@ function renderLog(e){
     if(!tasks.length&&!notes&&!used.length&&!extra.length){$("#logMsg").textContent="Tick at least one job, add a part used, or add a note.";$("#logMsg").style.color="var(--accent)";return}
     const short=used.find(({r,p})=>r.n>qtyN(p));
     if(short){$("#logMsg").textContent=`Only ${qtyN(short.p)} ${short.p.name||"of that part"} on hand.`;$("#logMsg").style.color="var(--accent)";return}
-    const entry={id:uid(),date:$("#l-date").value||today(),hours:$("#l-hours").value.trim(),cost:$("#l-cost").value.replace(/^\$/,"").trim(),tasks,notes};
+    const entry={id:uid(),date:$("#l-date").value||today(),hours:$("#l-hours")?$("#l-hours").value.trim():"",cost:$("#l-cost").value.replace(/^\$/,"").trim(),tasks,notes};
     // Parts used: what they were and their warranty at the time (the entry's date is the install date).
     if(used.length)entry.parts=used.map(({r,p})=>({partId:p.id,name:p.name||"",brand:p.brand||"",number:p.number||"",qty:r.n,warranty:(p.warranty||"").trim(),
       ...((p.receipts||[]).length?{receipts:p.receipts.map(x=>({id:x.id,name:x.name||"",type:x.type,at:x.at||""}))}:{})})); // the part's receipts go with the service
@@ -1097,7 +1101,7 @@ function renderLog(e){
   $("#addSched").onclick=()=>openSheet(e,null);
   $("#panel").querySelectorAll("[data-sched]").forEach(b=>b.onclick=()=>openSheet(e,b.dataset.sched));
   if(logPrefill&&logPrefill.id===e.id){const i=tl.indexOf(logPrefill.task);logPrefill=null; // "Log it as done" from the Due tab
-    if(i>=0)$("#t-"+i).checked=true;const f=$("#logForm");f.scrollIntoView({block:"start"});$("#l-hours").focus({preventScroll:true})}
+    if(i>=0)$("#t-"+i).checked=true;const f=$("#logForm");f.scrollIntoView({block:"start"});($("#l-hours")||$("#l-cost")).focus({preventScroll:true})}
   $("#panel").querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{pendingLog=b.dataset.del;renderLog(e)});
   $("#panel").querySelectorAll("[data-no]").forEach(b=>b.onclick=()=>{pendingLog=null;renderLog(e)});
   $("#panel").querySelectorAll("[data-yes]").forEach(b=>b.onclick=async()=>{const id=b.dataset.yes;pendingLog=null;
@@ -1113,13 +1117,14 @@ const dueAll=()=>machines().filter(e=>!isCust(e)).flatMap(e=>dueList(e,today()).
 /** Overdue and due-soon services that aren't snoozed: the Due tab's badge. */
 const dueNow=()=>dueAll().filter(d=>(d.state==="over"||d.state==="soon")&&!d.snoozed);
 const meterWord=e=>kindOf(e)==="vehicle"?"mileage":"engine hours";
+const noMeterName=e=>kindOf(e)==="vehicle"?"No odometer":"No hour meter";
 /** The progress bar's spoken label, e.g. "7,100 of 7,500 mi". */
 function dueBarLabel(d){const side=d.by==="meter"?d.m:d.t;if(!side)return"";
   if(d.by==="meter")return side.used==null?"":`${(Math.round(Math.max(0,side.used)*10)/10).toLocaleString("en-US")} of ${dueMeter(d.kd,d.every)}`;
   return `${Math.max(0,side.used)} of ${side.total} days`}
 const dueBar=d=>d.state==="none"?"":`<div class="dbar ${d.snoozed?"later":d.state}" role="img" aria-label="${esc(dueBarLabel(d)||Math.round(d.pct*100)+"%")}"><i style="width:${Math.round(d.pct*100)}%"></i></div>`;
-const everyText=(e,s)=>{const kd=dueKind(e);const ev=kd==="vehicle"&&s.task==="Oil & filter"?(milesN(e.oilInterval)||5000):milesN(s.every);const mo=milesN(s.months);
-  const bits=[ev?dueMeter(kd,ev):"",mo?`${mo} month${mo===1?"":"s"}`:""].filter(Boolean);return bits.length?"Every "+bits.join(" or "):"No interval set"};
+const everyText=(e,s)=>{const kd=dueKind(e);const ev=e.noMeter?null:kd==="vehicle"&&s.task==="Oil & filter"?(milesN(e.oilInterval)||5000):milesN(s.every);const mo=milesN(s.months);
+  const bits=[ev?dueMeter(kd,ev):"",mo?`${mo} month${mo===1?"":"s"}`:""].filter(Boolean);return bits.length?"Every "+bits.join(" or "):e.noMeter?"No months set":"No interval set"};
 const fmtShortDay=k=>{const [y,m,d]=dueYmd(k);return `${DUE_MON[m-1]} ${d}`};
 
 function renderDue(kt,wire){
@@ -1127,7 +1132,7 @@ function renderDue(kt,wire){
   const shown=all.filter(d=>dueFilter==="all"||d.kd===dueFilter);
   const over=shown.filter(d=>d.state==="over"&&!d.snoozed),soon=shown.filter(d=>d.state==="soon"&&!d.snoozed);
   const later=shown.filter(d=>d.state!=="none"&&(d.snoozed||d.upcoming)),onSched=shown.filter(d=>d.state==="ok"||(d.snoozed&&d.state!=="none"));
-  const untracked=shown.filter(d=>d.state==="none").length;
+  const untracked=shown.filter(d=>d.state==="none"&&!d.last).length;
   const byPct=(a,b)=>b.pct-a.pct||dname(a.e).localeCompare(dname(b.e));
   const card=d=>`<article class="duecard ${d.snoozed?"later":d.state}">
       <div class="dtop"><span class="dico">${eqIcon(d.e.equipment)||eqIcon("Other")}</span>
@@ -1162,6 +1167,7 @@ function renderDue(kt,wire){
 
 /** A machine's meter (mileage / engine hours) with a quick Update button. */
 function meterBox(e){const k=K(e),cur=milesN(e.hours);
+  if(e.noMeter)return `<div class="meterbox"><div><small>${k.meterLabel}</small><b>${esc(noMeterName(e))}</b><span class="muted">Services go by months. Turn it back on with Edit ${esc(k.one)}.</span></div></div>`;
   if(meterEdit)return `<form class="meterbox" id="meterForm"><label>${k.meterLabel}<input id="m-val" class="pn" inputmode="decimal" value="${esc(e.hours||"")}" placeholder="${kindOf(e)==="vehicle"?"86,240":"112"}"></label>
     <div class="actions"><button class="primary" type="submit">Save</button><button type="button" id="m-cancel">Cancel</button></div></form>`;
   return `<div class="meterbox"><div><small>${k.meterLabel}</small><b>${cur!=null?esc(dueMeter(kindOf(e),cur)):"Not set"}</b>${e.hoursAt?`<span class="muted">Updated ${esc(fmtShortDay(e.hoursAt))}${String(e.hoursAt).slice(0,4)!==today().slice(0,4)?", "+esc(String(e.hoursAt).slice(0,4)):""}</span>`:""}</div>
@@ -1176,10 +1182,10 @@ function wireMeter(e){
 /** The machine's service schedule, soonest first. */
 function scheduleBox(e){const rank={over:0,soon:1,ok:2,none:3};
   const rows=dueList(e,today()).sort((a,b)=>rank[a.state]-rank[b.state]||b.pct-a.pct);
-  const lastTxt=d=>d.last?`Last: ${fmtShortDay(d.last.date)}${String(d.last.date).slice(0,4)!==today().slice(0,4)?", "+String(d.last.date).slice(0,4):""}${d.lastMeter!=null?" · "+dueMeter(d.kd,d.lastMeter):""}`:"Not logged yet. Log it once to start tracking.";
+  const lastTxt=d=>d.last?`Last: ${fmtShortDay(d.last.date)}${String(d.last.date).slice(0,4)!==today().slice(0,4)?", "+String(d.last.date).slice(0,4):""}${d.lastMeter!=null&&!e.noMeter?" · "+dueMeter(d.kd,d.lastMeter):""}`:"Not logged yet. Log it once to start tracking.";
   return `<div class="vsec"><div class="schedhead"><h3>Service schedule</h3><span class="muted">soonest first</span></div>
     ${rows.length?`<div class="sched">${rows.map(d=>`<div class="srow ${d.snoozed?"later":d.state}">
-      <div class="srow1"><b>${esc(d.task)}</b><span class="dpill ${d.snoozed?"later":d.state}">${d.snoozed?"Snoozed":DUE_LABEL[d.state]}</span></div>
+      <div class="srow1"><b>${esc(d.task)}</b><span class="dpill ${d.snoozed?"later":d.state}">${d.snoozed?"Snoozed":d.state==="none"&&d.last?"Set months":DUE_LABEL[d.state]}</span></div>
       ${dueBar(d)}
       <div class="srow2"><span class="muted">${esc(lastTxt(d))}</span><span class="mono">${esc(d.short)}</span></div>
       <div class="srow3"><span class="muted">${esc(everyText(e,d.s))}${d.s.part?` · ${esc(d.s.part)}`:""}</span><button type="button" class="ghost" data-sched="${esc(d.s.id)}">Change</button></div>
@@ -1197,7 +1203,8 @@ function renderSheet(){const old=$("#sheetWrap");if(old)old.remove();if(!sheet)r
   const ev=s?(isOil?(e.oilInterval||"5000"):(s.every||"")):"",mo=s?(s.months||""):"";
   const warns=DUE_WARN[kd],unitW=kd==="vehicle"?"mi":"h";
   const wm=s?(milesN(s.warnMeter)??warns[0][0]):warns[0][0],wd=s?(milesN(s.warnDays)??warns[0][1]):warns[0][1];
-  const wtxt=([m,d],i)=>`${m.toLocaleString("en-US")} ${unitW} or ${d===7?"1 week":d===14?"2 weeks":d===30?"1 month":d+" days"}${i===0?" (suggested)":""}`;
+  const nm=!!e.noMeter;
+  const wtxt=([m,d],i)=>`${nm?"":m.toLocaleString("en-US")+" "+unitW+" or "}${d===7?"1 week":d===14?"2 weeks":d===30?"1 month":d+" days"}${i===0?" (suggested)":""}`;
   const wopts=warns.map((w,i)=>`<option value="${w[0]}|${w[1]}"${w[0]===wm&&w[1]===wd?" selected":""}>${wtxt(w,i)}</option>`).join("")
     +(warns.some(w=>w[0]===wm&&w[1]===wd)?"":`<option value="${wm}|${wd}" selected>${wtxt([wm,wd],1)}</option>`);
   const custom=[...new Set(schedOf(e).map(x=>x.task).filter(t=>!k.tasks.includes(t)))];
@@ -1207,9 +1214,9 @@ function renderSheet(){const old=$("#sheetWrap");if(old)old.remove();if(!sheet)r
       <button type="button" class="ghost sheetx" id="sheetClose" aria-label="Close"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button></div>
     <label>Service<input id="s-task" list="s-tasks" value="${esc(s?s.task:"")}" placeholder="e.g. ${esc(k.tasks[1]||k.tasks[0])}" ${isOil?"readonly":""} required><datalist id="s-tasks">${[...k.tasks.filter(t=>t!=="Other"),...custom].map(t=>`<option value="${esc(t)}"></option>`).join("")}</datalist></label>
     <fieldset class="sfield"><legend>Due every</legend>
-      <div class="fields2"><label>${kd==="vehicle"?"Miles":"Engine hours"}<input id="s-every" class="pn" inputmode="decimal" value="${esc(ev?Number(milesN(ev)).toLocaleString("en-US"):"")}" placeholder="${kd==="vehicle"?"5,000":"50"}"></label>
+      <div class="fields2"><label ${nm?'style="display:none"':""}>${kd==="vehicle"?"Miles":"Engine hours"}<input id="s-every" class="pn" inputmode="decimal" value="${esc(ev?Number(milesN(ev)).toLocaleString("en-US"):"")}" placeholder="${kd==="vehicle"?"5,000":"50"}"></label>
       <label>Months<input id="s-months" class="pn" inputmode="numeric" value="${esc(mo)}" placeholder="12"></label></div>
-      <p class="muted shint">Whichever comes first. Leave one blank to use only the other.${isOil?" This is also the ${k.one}'s Oil change every spec.":""}</p></fieldset>
+      <p class="muted shint">${nm?`${esc(noMeterName(e))} on this ${esc(k.one)}, so it comes due by months only.`:"Whichever comes first. Leave one blank to use only the other."}${isOil&&!nm?" This is also the ${k.one}'s Oil change every spec.":""}</p></fieldset>
     <label>Warn me when it's this close<select id="s-warn">${wopts}</select></label>
     <label>Part used (optional)<input id="s-part" data-scan value="${esc(s?s.part||"":"")}" placeholder="e.g. ${kd==="vehicle"?"Motorcraft FA-1883":"NGK BPR5ES"}"></label>
     <p class="sinv" id="s-inv" aria-live="polite"></p>
@@ -1232,7 +1239,7 @@ function renderSheet(){const old=$("#sheetWrap");if(old)old.remove();if(!sheet)r
     const at=d&&d.m?dueMeter(kd,d.m.at):"",when=d&&d.t?dueMonth(d.t.due):"";
     $("#s-next").innerHTML=!n.task?"":!d.last?`<span class="muted">${esc(n.task)} hasn't been logged on this ${esc(k.one)} yet. Log it once and the next due date is worked out from there.</span>`
       :(at||when)?`Next due: <b>${esc([at,when].filter(Boolean).join(" or "))}</b>${at&&when?", whichever comes first":""}.<br><span class="muted">Last done ${esc(dueDay(d.last.date))}${d.lastMeter!=null?" at "+esc(dueMeter(kd,d.lastMeter)):""} (from your service log).</span>`
-      :`<span class="muted">Enter ${kd==="vehicle"?"miles":"hours"}, months or both.</span>`};
+      :`<span class="muted">${nm?"Enter how many months.":`Enter ${kd==="vehicle"?"miles":"hours"}, months or both.`}</span>`};
   w.querySelectorAll("input,select").forEach(i=>i.addEventListener("input",preview));preview();
   w.addEventListener("click",ev=>{if(ev.target===w)closeSheet()});
   w.addEventListener("keydown",ev=>{if(ev.key==="Escape"){ev.preventDefault();closeSheet()}});
@@ -1242,11 +1249,12 @@ function renderSheet(){const old=$("#sheetWrap");if(old)old.remove();if(!sheet)r
   if($("#s-stop"))$("#s-stop").onclick=()=>save(schedOf(e).filter(x=>x.id!==s.id).map(x=>({...x})));
   $("#sheetForm").onsubmit=ev=>{ev.preventDefault();const n=read(),msg=$("#s-msg");
     if(!n.task){msg.textContent="Name the service.";$("#s-task").focus();return}
+    if(nm&&!milesN(n.months)){msg.textContent="Enter how many months.";$("#s-months").focus();return}
     if(!milesN(n.every)&&!milesN(n.months)){msg.textContent=`Enter ${kd==="vehicle"?"miles":"engine hours"}, months or both.`;$("#s-every").focus();return}
     if(schedOf(e).some(x=>x.task.toLowerCase()===n.task.toLowerCase()&&x.id!==n.id)){msg.textContent=`${n.task} is already tracked on this ${k.one}.`;return}
     const list=schedOf(e).map(x=>({...x}));const i=list.findIndex(x=>x.id===n.id);if(i<0)list.push(n);else list[i]=n;
     save(list,isOil&&milesN(n.every)?{oilInterval:String(milesN(n.every))}:null)};
-  const first=$(s?"#s-every":"#s-task");if(first)first.focus();
+  const first=$(s?(nm?"#s-months":"#s-every"):"#s-task");if(first)first.focus();
 }
 
 /* ---------- file saving ---------- */
@@ -1948,7 +1956,7 @@ function parseBackup(text){
 function sheetBody(e){
   const log=sortedLog(e);
   const k=K(e);
-  const rows=k.spec.filter(([f,,,pt])=>e[f]&&!pt).map(([f,l])=>`<tr><th>${l}</th><td class="m">${esc(e[f])}</td></tr>`).join("")+(nextOil(e)?`<tr><th>Next oil change</th><td class="m">${esc(fmtMi(nextOil(e).at))}</td></tr>`:"");
+  const rows=k.spec.filter(([f,,,pt])=>e[f]&&!pt&&!(f==="hours"&&e.noMeter)).map(([f,l])=>`<tr><th>${l}</th><td class="m">${esc(e[f])}</td></tr>`).join("")+(nextOil(e)?`<tr><th>Next oil change</th><td class="m">${esc(fmtMi(nextOil(e).at))}</td></tr>`:"");
   const parts=[...k.spec.filter(s=>s[3]&&e[s[0]]).map(([f,l])=>[l.replace(/ part #$/,""),e[f]+(specAlts(e,f).length?" (also "+specAlts(e,f).join(", ")+")":""),e[f+"Brand"]||""]),...(e.parts||[]).map(p=>[p.name,(p.number||"")+(splitAlts(p.alts).length?" (also "+splitAlts(p.alts).join(", ")+")":""),p.brand||""])].filter(p=>p[1]||p[0]);
   const blanks=Array.from({length:Math.max(4,10-log.length)},()=>`<tr class="blank"><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>`).join("");
   return `<div class="hd"><div><div class="eyebrow">Service record</div><h1>${esc(dname(e))}</h1>

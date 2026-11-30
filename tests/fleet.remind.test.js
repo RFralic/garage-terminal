@@ -22,6 +22,12 @@ describe('reading-day reminders', () => {
     const out = Object.fromEntries(remindersFor({ records, cfg, today: '2026-11-30', people: ['owner', 'm1', 'm2'] }).map((x) => [x.id, x.units.map((r) => r.unit)]));
     assert.deepEqual(out, { m1: ['T-04'], m2: ['TR-09'], owner: ['M-03', 'X'] });
   });
+  test('a unit with no hour meter is never asked or late', () => {
+    const nm = records.map((r) => ({ ...r, noMeter: true }));
+    assert.deepEqual(remindersFor({ records: nm, cfg, today: '2026-11-30', people: ['owner', 'm1', 'm2'] }), []);
+    const x = lateFor({ records: nm, cfg, today: '2026-11-30' });
+    assert.equal(x.late.length + x.missing.length, 0);
+  });
   test('the email', () => {
     const m = renderReminder({ fleetName: 'Hartwell Farms', units: [records[0], records[3]], firstName: 'Jake' });
     assert.equal(m.subject, 'Readings due today: T-04, M-03');

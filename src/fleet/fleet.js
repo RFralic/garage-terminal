@@ -76,6 +76,9 @@ export function perDay(r, nowMs = Date.now()) {
   return (b.v - a.v) / days;
 }
 
+/** False for a machine set to No hour meter / No odometer in the Logbook (e.noMeter): it's never asked for readings. */
+export const hasMeter = (r) => !(r && r.noMeter);
+
 /** The meter now: {v, est, since}. Estimated from average use when on and a day or more has passed. */
 export function meterNow(r, cfg, nowMs = Date.now()) {
   const cur = num(r && r.hours);
@@ -93,6 +96,7 @@ export function meterNow(r, cfg, nowMs = Date.now()) {
  * more than the gap between reading days plus lateDays), 'never'.
  */
 export function readingState(r, cfg, today) {
+  if (!hasMeter(r)) return 'nometer';
   const last = lastReading(r);
   if (!last) return 'never';
   const lastDay = ymd(Date.parse(last.at));
