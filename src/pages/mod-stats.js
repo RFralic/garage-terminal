@@ -61,7 +61,6 @@ export async function renderStats(body) {
 
 const planLabel = (k) => (PLANS[k] ? (PLANS[k].special ? `${PLANS[k].name} (${ACCESS_NAMES[PLANS[k].access]})` : PLANS[k].name) : k);
 const today = () => new Date().toISOString().slice(0, 10);
-const NO_END = ['tester']; // memberships that never expire (Tester, for now)
 
 export async function renderAccess(body, refresh) {
   const snap = await getDocs(collection(db, 'access'));
@@ -75,28 +74,19 @@ export async function renderAccess(body, refresh) {
   const forever = el('input', { type: 'checkbox', id: 'acc-forever', checked: true });
   const until = el('input', { class: 'field', type: 'date', id: 'acc-until', min: today(), disabled: true });
   forever.addEventListener('change', () => { until.disabled = forever.checked; if (!forever.checked) until.focus(); });
-  // Tester never expires (for now): no length to pick
-  const lengthLabel = el('span', { class: 'field-label' }, 'For how long');
-  const lengthRow = el('div', { class: 'acc-until' }, el('label', { class: 'switch', for: 'acc-forever' }, forever, el('span', {}, 'Forever')), until);
-  const noEndNote = el('p', { class: 'mutedt small', hidden: true }, 'Tester has no end date.');
-  const lengthShown = () => { const fixed = NO_END.includes(plan.value); lengthLabel.hidden = fixed; lengthRow.hidden = fixed; noEndNote.hidden = !fixed; };
-  plan.addEventListener('change', lengthShown);
-  lengthShown();
   const note = el('input', { class: 'field', id: 'acc-note', maxlength: '200', placeholder: 'why: founding shop, tester, trade…' });
   const save = async () => {
     const e = email.value.trim().toLowerCase();
     if (!/^[^@/\s]+@[^@/\s]+\.[^@/\s]+$/.test(e)) { status.textContent = 'Type their whole email address.'; return; }
-    const noEnd = NO_END.includes(plan.value) || forever.checked;
-    if (!noEnd && !until.value) { status.textContent = 'Pick an end date, or tick Forever.'; return; }
+    if (!forever.checked && !until.value) { status.textContent = 'Pick an end date, or tick Forever.'; return; }
     status.textContent = 'saving…';
     try {
-      await setDoc(doc(db, 'access', e), { plan: plan.value, until: noEnd ? '' : until.value, note: note.value.trim(), by: auth.currentUser.uid, at: serverTimestamp() });
+      await setDoc(doc(db, 'access', e), { plan: plan.value, until: forever.checked ? '' : until.value, note: note.value.trim(), by: auth.currentUser.uid, at: serverTimestamp() });
       await refresh();
     } catch (err) { status.textContent = "Couldn't save: " + (err.code || err.message); }
   };
   const edit = (g) => {
     email.value = g.email; plan.value = g.plan; forever.checked = !g.until; until.disabled = !g.until; until.value = g.until || ''; note.value = g.note || '';
-    lengthShown();
     email.focus();
   };
   const remove = async (g, b) => {
@@ -110,7 +100,8 @@ export async function renderAccess(body, refresh) {
     el('div', { class: 'setting acc-form' },
       el('label', { class: 'field-label', for: 'acc-email' }, 'Email'), email,
       el('label', { class: 'field-label', for: 'acc-plan' }, 'Plan'), plan,
-      lengthLabel, lengthRow, noEndNote,
+      el('span', { class: 'field-label' }, 'For how long'),
+      el('div', { class: 'acc-until' }, el('label', { class: 'switch', for: 'acc-forever' }, forever, el('span', {}, 'Forever')), until),
       el('label', { class: 'field-label', for: 'acc-note' }, 'Note (only you see it)'), note,
       el('button', { class: 'btn primary', type: 'button', onclick: save }, 'Give free plan'),
       status),
