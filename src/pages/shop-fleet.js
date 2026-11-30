@@ -43,6 +43,7 @@ let downOpen = false;      // "Mark out of service" note box open
 let unitMsg = '';
 let issueOpen = false;     // "+ Log an issue" form open on the unit page
 let fixSure = '';         // the issue whose Fixed button was tapped once
+let addOpen = '';         // the issue whose "Add to a job" list is open
 let focusAfter = '';      // Readings tab: the unit whose box gets the cursor after a save
 
 export const fleetCfg = () => cfg;
@@ -138,7 +139,7 @@ export function listenFleet(uid) {
   if (me().role === 'owner') statusUnsub = onSnapshot(doc(db, 'fleetEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; ctx.changed(); }, () => {});
 }
 
-function openUnit(id) { openId = id; downOpen = false; issueOpen = false; fixSure = ''; unitMsg = ''; ctx.show('units'); }
+function openUnit(id) { if (ctx.toFleetSide) ctx.toFleetSide(); openId = id; downOpen = false; issueOpen = false; fixSure = ''; unitMsg = ''; ctx.show('units'); }
 const focusIssue = () => { const i = $('p-units').querySelector('[data-fissueform] input[name="text"]'); if (i) i.focus(); };
 
 // Everything due across the fleet (worst first), and every open issue (Don't run it first)
@@ -156,6 +157,8 @@ const issueCard = ({ r, i }) => { const j = jobOf(i); return `<button type="butt
 // ---------- Shop + Fleet: fleet repairs become shop jobs ------------------------------------------
 // With Shop mode on too, a fleet issue can be turned into a job: an own-equipment Job_Board project
 // linked to the unit (logbookId) with fleetIssue {unit, issue}; the issue gets job = that project's id.
+// Or it can be added to a job already open on that unit ("Add to a job"): a new task on that job, and
+// the issue gets job = its id (the job lists it in fleetIssues).
 // When the job is marked Done (in Job_Board), reconcileJobs marks the issue fixed, and puts the unit back
 // in service when it has no other Don't run it issue. Fleet jobs have no customer and are never invoiced.
 const projectsOf = () => (ctx && ctx.projects ? ctx.projects() || [] : []);
@@ -181,11 +184,26 @@ export async function startJob(unitId, issueId) {
   await saveUnit(r.id, { issues: (r.issues || []).map((x) => (x.id === i.id ? { ...x, job: id } : x)) });
   ctx.openJob(id);
 }
+/** Jobs still open on a unit (not customers' jobs), newest first. */
+export const openJobsOn = (r) => projectsOf().filter((p) => p.logbookId === r.id && p.kind !== 'customer' && p.status !== 'Done')
+  .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+/** Add an open issue to a job already open on its unit: a new task there; opens the job. */
+export async function addToJob(unitId, issueId, projectId) {
+  const r = units().find((x) => x.id === unitId); if (!r) return;
+  const i = openIssues(r).find((x) => x.id === issueId); if (!i) return;
+  const p = projectsOf().find((x) => x.id === projectId); if (!p) return;
+  const task = { id: newId(), title: i.text, done: false, notes: `Fleet issue (${SEV[i.sev] || SEV.soon}) logged ${String(i.at).slice(0, 10)}${i.name ? ' by ' + i.name : ''}`, parts: [], links: [] };
+  const fleetIssues = [...(Array.isArray(p.fleetIssues) ? p.fleetIssues : []), { unit: r.id, issue: i.id }];
+  await setDoc(doc(db, 'logbook', ctx.uid(), 'projects', projectId), { tasks: [...(Array.isArray(p.tasks) ? p.tasks : []), task], fleetIssues, updatedAt: Date.now() }, { merge: true });
+  await saveUnit(r.id, { issues: (r.issues || []).map((x) => (x.id === i.id ? { ...x, job: projectId } : x)) });
+  addOpen = '';
+  ctx.openJob(projectId);
+}
 /** Issues whose shop job is Done: mark them fixed (once). Safe to call on every change. */
 let reconciling = false;
 export async function reconcileJobs() {
   if (reconciling || !ctx || !ctx.records() || !ctx.projects()) return;
-  const done = new Map(projectsOf().filter((p) => p.status === 'Done' && p.fleetIssue && p.fleetIssue.unit).map((p) => [p.id, p]));
+  const done = new Map(projectsOf().filter((p) => p.status === 'Done').map((p) => [p.id, p]));
   if (!done.size) return;
   reconciling = true;
   try {
@@ -216,7 +234,7 @@ export function shopSideFleetHtml() {
   const head = n ? `<button type="button" class="sh-card fl-card fl-alert" data-side="fleet"><span style="flex:1;min-width:0"><b>Fleet: ${n} need${n === 1 ? 's' : ''} a look</b><span class="sh-sub">${esc(issuesAcross().filter(({ i }) => i.sev === 'stop').map(({ r }) => (r.unit || nameOf(r)) + " Don't run it").slice(0, 2).join(' · ') || 'Overdue services on the Fleet side')}</span></span><span class="sh-pill over">Fleet ›</span></button>` : '';
   if (!canStart() || !waiting.length) return head ? `<section aria-label="Fleet">${head}</section>` : '';
   return `<section aria-labelledby="h-frep">${head}<h2 class="sh-h2" id="h-frep" style="margin-top:${head ? '12px' : '0'}">Fleet repairs waiting <small>${waiting.length}</small></h2>
-    ${waiting.map(({ r, i }) => `<div class="sh-card fl-card" style="cursor:default">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(SEV[i.sev] || SEV.soon)} · ${esc(ago(i.at))}${i.name ? ' by ' + esc(i.name) : ''}</span></span><button type="button" class="sh-btn ghost fl-fix" data-fstart="${esc(r.id)}|${esc(i.id)}">Start a job</button></div>`).join('')}</section>`;
+    ${waiting.map(({ r, i }) => `<div class="sh-card fl-card" style="cursor:default">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(SEV[i.sev] || SEV.soon)} · ${esc(ago(i.at))}${i.name ? ' by ' + esc(i.name) : ''}</span></span><span class="fl-issueacts"><button type="button" class="sh-btn ghost fl-fix" data-fstart="${esc(r.id)}|${esc(i.id)}">Start a job</button>${openJobsOn(r).length ? `<button type="button" class="sh-btn ghost fl-fix" data-faddfrom="${esc(r.id)}|${esc(i.id)}">Add to a job</button>` : ''}</span></div>`).join('')}</section>`;
 }
 /** Fleet side Home: units being worked on in the shop. */
 function inShopHtml() {
@@ -406,8 +424,13 @@ function issuesHtml(r) {
       <p class="sh-foot fl-msg" role="status"></p></form>`
     : '<button type="button" class="sh-btn ghost fl-wide" data-fissueopen>+ Log an issue</button>';
   return `<section class="fl-sec" aria-labelledby="h-fiss"><h2 class="sh-h2" id="h-fiss">Issues <small>${open.length} open</small></h2>
-    ${open.map((i) => `<div class="sh-card fl-issue" style="cursor:default"><span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(ago(i.at))}${i.name ? ' by ' + esc(i.name) : ''}</span></span>
-      <span class="fl-issueacts">${sevPill(i.sev)}${jobOf(i) ? `<button type="button" class="sh-btn ghost fl-fix" data-fjob="${esc(i.job)}">In the shop ›</button>` : canStart() ? `<button type="button" class="sh-btn ghost fl-fix" data-fstart="${esc(r.id)}|${esc(i.id)}">Start a job</button>` : ''}<button type="button" class="sh-btn ghost fl-fix" data-ffix="${esc(i.id)}">${fixSure === i.id ? 'Tap to confirm' : 'Fixed'}</button></span></div>`).join('')}
+    ${open.map((i) => { const j = jobOf(i); const jobs = !j && canStart() ? openJobsOn(r) : [];
+      return `<div class="sh-card fl-issue" style="cursor:default">
+      <div class="fl-issuehead"><span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(ago(i.at))}${i.name ? ' by ' + esc(i.name) : ''}${j ? ' · in the shop: ' + esc(j.title || 'a job') : ''}</span></span>${sevPill(i.sev)}</div>
+      <div class="fl-issueacts">${j ? `<button type="button" class="sh-btn ghost fl-fix" data-fjob="${esc(i.job)}">Open the job ›</button>`
+        : canStart() ? `<button type="button" class="sh-btn ghost fl-fix" data-fstart="${esc(r.id)}|${esc(i.id)}">Start a job</button>${jobs.length ? `<button type="button" class="sh-btn ghost fl-fix" data-faddopen="${esc(i.id)}" aria-expanded="${addOpen === i.id}">Add to a job</button>` : ''}` : ''}<button type="button" class="sh-btn ghost fl-fix" data-ffix="${esc(i.id)}">${fixSure === i.id ? 'Tap to confirm' : 'Fixed'}</button></div>
+      ${addOpen === i.id && jobs.length ? `<div class="fl-jobpick" role="group" aria-label="Add to which job?"><span class="sh-sub">Add it to which job on ${esc(r.unit || nameOf(r))}?</span>${jobs.map((p) => `<button type="button" class="sh-card fl-card" data-faddjob="${esc(r.id)}|${esc(i.id)}|${esc(p.id)}"><span style="flex:1;min-width:0"><b>${esc(p.title || 'Untitled job')}</b><span class="sh-sub">${esc(p.status || 'Not started')} · ${(p.tasks || []).filter((t) => !t.done).length} task${(p.tasks || []).filter((t) => !t.done).length === 1 ? '' : 's'} left</span></span><span class="sh-pill steel">Add</span></button>`).join('')}</div>` : ''}
+    </div>`; }).join('')}
     ${form}
     ${fixed.length ? `<details class="sh-more fl-fixed"><summary>Fixed recently (${fixed.length})</summary>${fixed.map((i) => `<div class="fl-li"><span>${esc(i.text)}</span><span class="sh-sub">fixed ${esc(ago(i.fixed.at))}${i.fixed.name ? ' by ' + esc(i.fixed.name) : ''}</span></div>`).join('')}</details>` : ''}
   </section>`;
@@ -421,6 +444,16 @@ function onJobClick(e) {
     startJob(u, i).catch((err) => { s.disabled = false; s.textContent = "Couldn't start: " + (err.code || err.message); });
     return true;
   }
+  const a = e.target.closest('[data-faddjob]');
+  if (a) {
+    const [u, i, pid] = a.dataset.faddjob.split('|'); a.disabled = true;
+    addToJob(u, i, pid).catch((err) => { a.disabled = false; flash[u] = "Couldn't add it: " + (err.code || err.message); renderUnits(); });
+    return true;
+  }
+  const af = e.target.closest('[data-faddfrom]');
+  if (af) { const [u, i] = af.dataset.faddfrom.split('|'); openUnit(u); addOpen = i; renderUnits(); return true; }
+  const ao = e.target.closest('[data-faddopen]');
+  if (ao) { addOpen = addOpen === ao.dataset.faddopen ? '' : ao.dataset.faddopen; renderUnits(); return true; }
   const j = e.target.closest('[data-fjob]');
   if (j) { ctx.openJob(j.dataset.fjob); return true; }
   return false;
@@ -593,4 +626,4 @@ function saveCfg(patch) {
 }
 
 export const fleetOpenUnit = () => openId;
-export function resetFleetView() { openId = ''; q = ''; kindPick = 'all'; flash = {}; issueOpen = false; fixSure = ''; }
+export function resetFleetView() { openId = ''; q = ''; kindPick = 'all'; flash = {}; issueOpen = false; fixSure = ''; addOpen = ''; }
