@@ -113,10 +113,13 @@ export function initFleet(c) {
   $('p-readings').addEventListener('submit', onSubmit);
   $('p-readings').addEventListener('click', (e) => { const b = e.target.closest('[data-fissue]'); if (b) { openUnit(b.dataset.fissue); issueOpen = true; renderUnits(); focusIssue(); } });
   $('p-maint').addEventListener('click', (e) => {
+    if (onJobClick(e)) return;
     const l = e.target.closest('[data-flog]'); if (l) { ctx.openMachine(l.dataset.flog); return; }
     const u = e.target.closest('[data-funit]'); if (u) openUnit(u.dataset.funit);
   });
   $('p-home').addEventListener('click', (e) => {
+    if (onJobClick(e)) return;
+    const sd = e.target.closest('[data-side]'); if (sd && ctx.setSide) { ctx.setSide(sd.dataset.side); return; }
     const u = e.target.closest('[data-funit]'); if (u) { openUnit(u.dataset.funit); return; }
     if (e.target.closest('[data-freadings]')) ctx.show('readings');
     if (e.target.closest('[data-fmaint]')) ctx.show('maint');
@@ -132,7 +135,7 @@ export function listenFleet(uid) {
   cfgUnsub = null; statusUnsub = null; cfgUid = uid; cfg = cfgOf(null); mailStatus = {};
   if (!uid) return;
   cfgUnsub = onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'fleet'), (d) => { cfg = cfgOf(d.exists() ? d.data() : null); ctx.changed(); }, () => {});
-  if (ctx.uid() === uid) statusUnsub = onSnapshot(doc(db, 'fleetEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; ctx.changed(); }, () => {});
+  if (me().role === 'owner') statusUnsub = onSnapshot(doc(db, 'fleetEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; ctx.changed(); }, () => {});
 }
 
 function openUnit(id) { openId = id; downOpen = false; issueOpen = false; fixSure = ''; unitMsg = ''; ctx.show('units'); }
@@ -148,7 +151,80 @@ const SEV_RANK = { stop: 0, soon: 1, note: 2 };
 const issuesAcross = () => visible().flatMap((r) => openIssues(r).map((i) => ({ r, i })))
   .sort((a, b) => (SEV_RANK[a.i.sev] ?? 2) - (SEV_RANK[b.i.sev] ?? 2) || String(b.i.at).localeCompare(String(a.i.at)));
 const sevPill = (sev) => `<span class="sh-pill ${sev === 'stop' ? 'over' : sev === 'soon' ? 'warn' : 'steel'}">${esc(SEV[sev] || SEV.soon)}</span>`;
-const issueCard = ({ r, i }) => `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(nameOf(r))} · ${esc(ago(i.at))}${i.name ? ' by ' + esc(i.name) : ''}</span></span>${sevPill(i.sev)}</button>`;
+const issueCard = ({ r, i }) => { const j = jobOf(i); return `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(nameOf(r))} · ${j ? 'in the shop: ' + esc(j.title || 'a job') : esc(ago(i.at)) + (i.name ? ' by ' + esc(i.name) : '')}</span></span>${j ? '<span class="sh-pill steel">In the shop</span>' : sevPill(i.sev)}</button>`; };
+
+// ---------- Shop + Fleet: fleet repairs become shop jobs ------------------------------------------
+// With Shop mode on too, a fleet issue can be turned into a job: an own-equipment Job_Board project
+// linked to the unit (logbookId) with fleetIssue {unit, issue}; the issue gets job = that project's id.
+// When the job is marked Done (in Job_Board), reconcileJobs marks the issue fixed, and puts the unit back
+// in service when it has no other Don't run it issue. Fleet jobs have no customer and are never invoiced.
+const projectsOf = () => (ctx && ctx.projects ? ctx.projects() || [] : []);
+const jobOf = (i) => (i && i.job ? projectsOf().find((p) => p.id === i.job && p.status !== 'Done') || null : null);
+const canStart = () => !!(ctx && ctx.canStartJobs && ctx.canStartJobs());
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 36);
+/** Turn an open issue into a shop job (with the unit's services due as more tasks); opens it. */
+export async function startJob(unitId, issueId) {
+  const r = units().find((x) => x.id === unitId); if (!r) return;
+  const i = openIssues(r).find((x) => x.id === issueId); if (!i) return;
+  const due = statusOf(r).due.filter((d) => d.state === 'over' || d.state === 'soon');
+  const task = (title, notes) => ({ id: newId(), title, done: false, notes: notes || '', parts: [], links: [] });
+  const id = newId();
+  const now = Date.now();
+  const p = {
+    title: `${r.unit ? r.unit + ' · ' : ''}${i.text}`.slice(0, 120), kind: 'mine', status: 'In progress',
+    logbookId: r.id, logbook: nameOf(r), machine: nameOf(r), notes: '',
+    customer: { name: '', phone: '', dropOff: '', promised: '', complaint: '' },
+    tasks: [task(i.text, `Fleet issue (${SEV[i.sev] || SEV.soon}) logged ${String(i.at).slice(0, 10)}${i.name ? ' by ' + i.name : ''}`), ...due.map((d) => task(d.task, `Due on ${r.unit || nameOf(r)}: ${d.text}`))],
+    fleetIssue: { unit: r.id, issue: i.id }, assignee: me().id, createdAt: now, updatedAt: now,
+  };
+  await setDoc(doc(db, 'logbook', ctx.uid(), 'projects', id), p);
+  await saveUnit(r.id, { issues: (r.issues || []).map((x) => (x.id === i.id ? { ...x, job: id } : x)) });
+  ctx.openJob(id);
+}
+/** Issues whose shop job is Done: mark them fixed (once). Safe to call on every change. */
+let reconciling = false;
+export async function reconcileJobs() {
+  if (reconciling || !ctx || !ctx.records() || !ctx.projects()) return;
+  const done = new Map(projectsOf().filter((p) => p.status === 'Done' && p.fleetIssue && p.fleetIssue.unit).map((p) => [p.id, p]));
+  if (!done.size) return;
+  reconciling = true;
+  try {
+    for (const r of units()) {
+      const hit = openIssues(r).filter((i) => i.job && done.has(i.job));
+      if (!hit.length) continue;
+      let patch = { issues: r.issues };
+      for (const i of hit) patch = fixIssue({ ...r, issues: patch.issues }, i.id, { name: 'Shop job', note: done.get(i.job).title || '' });
+      const stopLeft = openIssues({ ...r, issues: patch.issues }).some((x) => x.sev === 'stop');
+      if (r.down && r.down.on && !stopLeft) patch.down = { on: false, note: '', at: new Date().toISOString() };
+      await saveUnit(r.id, patch).catch(() => {});
+    }
+  } finally { reconciling = false; }
+}
+/** How many things on the Fleet side need a look (the switch's badge): Don't run it issues + overdue units. */
+export function fleetAttention() {
+  const today = dayKey();
+  const list = visible();
+  const stop = list.filter((r) => openIssues(r).some((i) => i.sev === 'stop' && !jobOf(i))).length;
+  const over = list.filter((r) => statusOf(r, today).due.some((d) => d.state === 'over')).length;
+  return stop + over;
+}
+/** Shop side Home: fleet repairs waiting for a job, for people who can start one. */
+export function shopSideFleetHtml() {
+  if (!units().length) return '';
+  const waiting = issuesAcross().filter(({ i }) => !jobOf(i)).slice(0, 4);
+  const n = fleetAttention();
+  const head = n ? `<button type="button" class="sh-card fl-card fl-alert" data-side="fleet"><span style="flex:1;min-width:0"><b>Fleet: ${n} need${n === 1 ? 's' : ''} a look</b><span class="sh-sub">${esc(issuesAcross().filter(({ i }) => i.sev === 'stop').map(({ r }) => (r.unit || nameOf(r)) + " Don't run it").slice(0, 2).join(' · ') || 'Overdue services on the Fleet side')}</span></span><span class="sh-pill over">Fleet ›</span></button>` : '';
+  if (!canStart() || !waiting.length) return head ? `<section aria-label="Fleet">${head}</section>` : '';
+  return `<section aria-labelledby="h-frep">${head}<h2 class="sh-h2" id="h-frep" style="margin-top:${head ? '12px' : '0'}">Fleet repairs waiting <small>${waiting.length}</small></h2>
+    ${waiting.map(({ r, i }) => `<div class="sh-card fl-card" style="cursor:default">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(SEV[i.sev] || SEV.soon)} · ${esc(ago(i.at))}${i.name ? ' by ' + esc(i.name) : ''}</span></span><button type="button" class="sh-btn ghost fl-fix" data-fstart="${esc(r.id)}|${esc(i.id)}">Start a job</button></div>`).join('')}</section>`;
+}
+/** Fleet side Home: units being worked on in the shop. */
+function inShopHtml() {
+  const rows = visible().flatMap((r) => openIssues(r).map((i) => ({ r, i, j: jobOf(i) })).filter((x) => x.j));
+  if (!rows.length) return '';
+  return `<section aria-labelledby="h-finshop"><h2 class="sh-h2" id="h-finshop">In the shop <small>${rows.length}</small></h2>${rows.map(({ r, j }) =>
+    `<button type="button" class="sh-card fl-card" data-fjob="${esc(j.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(j.title || 'Shop job')}</b><span class="sh-sub">${esc(j.status || 'In progress')}</span></span><span class="sh-pill steel">Job ›</span></button>`).join('')}</section>`;
+}
 // toLog: open the unit's maintenance log in the Logbook (the Maintenance tab), else its Fleet page
 const dueCard = ({ r, d, m }, toLog) => `<button type="button" class="sh-card fl-card" ${toLog ? 'data-flog' : 'data-funit'}="${esc(r.id)}"${toLog ? ` aria-label="${esc(`${d.task}, ${r.unit || nameOf(r)}: open the maintenance log`)}"` : ''}>${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(d.task)}</b><span class="sh-sub">${esc(nameOf(r))} · ${esc(meterText(r, m))}</span></span><span class="sh-pill ${d.state === 'over' ? 'over' : 'warn'}">${esc(d.short || (d.state === 'over' ? 'Overdue' : 'Soon'))}</span></button>`;
 const downCard = (r) => `<button type="button" class="sh-card fl-card" data-funit="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(r.down.note || 'No reason given')}</b><span class="sh-sub">${esc(nameOf(r))} · since ${esc(ago(r.down.at))}</span></span></button>`;
@@ -214,7 +290,7 @@ export function fleetHomeHtml() {
   const downHtml = down.length ? `<section aria-labelledby="h-fdown"><h2 class="sh-h2" id="h-fdown">Out of service <small>${down.length}</small></h2>${down.map(({ r }) => downCard(r)).join('')}</section>` : '';
 
   const mine = isOperator() ? `<p class="sh-foot" style="margin:0">Your units: ${list.map((r) => esc(r.unit || nameOf(r))).join(', ')}</p>` : '';
-  return mine + stats + dueHtml + readHtml + downHtml + (me().role === 'owner' ? '<p class="sh-foot">Fleet mode is a private beta: only you and your team can see it. Units are your Logbook machines, so services you log there count here.</p>' : '');
+  return mine + stats + dueHtml + inShopHtml() + readHtml + downHtml + (me().role === 'owner' ? '<p class="sh-foot">Fleet mode is a private beta: only you and your team can see it. Units are your Logbook machines, so services you log there count here.</p>' : '');
 }
 
 // ---------- Units -------------------------------------------------------------------------------
@@ -331,13 +407,26 @@ function issuesHtml(r) {
     : '<button type="button" class="sh-btn ghost fl-wide" data-fissueopen>+ Log an issue</button>';
   return `<section class="fl-sec" aria-labelledby="h-fiss"><h2 class="sh-h2" id="h-fiss">Issues <small>${open.length} open</small></h2>
     ${open.map((i) => `<div class="sh-card fl-issue" style="cursor:default"><span style="flex:1;min-width:0"><b>${esc(i.text)}</b><span class="sh-sub">${esc(ago(i.at))}${i.name ? ' by ' + esc(i.name) : ''}</span></span>
-      <span class="fl-issueacts">${sevPill(i.sev)}<button type="button" class="sh-btn ghost fl-fix" data-ffix="${esc(i.id)}">${fixSure === i.id ? 'Tap to confirm' : 'Fixed'}</button></span></div>`).join('')}
+      <span class="fl-issueacts">${sevPill(i.sev)}${jobOf(i) ? `<button type="button" class="sh-btn ghost fl-fix" data-fjob="${esc(i.job)}">In the shop ›</button>` : canStart() ? `<button type="button" class="sh-btn ghost fl-fix" data-fstart="${esc(r.id)}|${esc(i.id)}">Start a job</button>` : ''}<button type="button" class="sh-btn ghost fl-fix" data-ffix="${esc(i.id)}">${fixSure === i.id ? 'Tap to confirm' : 'Fixed'}</button></span></div>`).join('')}
     ${form}
     ${fixed.length ? `<details class="sh-more fl-fixed"><summary>Fixed recently (${fixed.length})</summary>${fixed.map((i) => `<div class="fl-li"><span>${esc(i.text)}</span><span class="sh-sub">fixed ${esc(ago(i.fixed.at))}${i.fixed.name ? ' by ' + esc(i.fixed.name) : ''}</span></div>`).join('')}</details>` : ''}
   </section>`;
 }
 
+// Start a job / open a job (Units, Maintenance, Home)
+function onJobClick(e) {
+  const s = e.target.closest('[data-fstart]');
+  if (s) {
+    const [u, i] = s.dataset.fstart.split('|'); s.disabled = true; s.textContent = 'Starting…';
+    startJob(u, i).catch((err) => { s.disabled = false; s.textContent = "Couldn't start: " + (err.code || err.message); });
+    return true;
+  }
+  const j = e.target.closest('[data-fjob]');
+  if (j) { ctx.openJob(j.dataset.fjob); return true; }
+  return false;
+}
 function onUnitsClick(e) {
+  if (onJobClick(e)) return;
   const t = (s) => e.target.closest(s);
   if (t('[data-funit]')) { openUnit(t('[data-funit]').dataset.funit); return; }
   if (t('[data-fback]')) { openId = ''; renderUnits(); return; }
