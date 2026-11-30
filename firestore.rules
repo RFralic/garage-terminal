@@ -917,6 +917,12 @@ service cloud.firestore {
       allow read: if isSelf(uid);
     }
 
+    // fleetEmailStatus/{uid}: when Fleet's reading reminders and late alert last went out
+    // (scripts/send-fleet-emails.mjs). Written only by the sender; the fleet's owner reads it.
+    match /fleetEmailStatus/{uid} {
+      allow read: if isSelf(uid);
+    }
+
     // briefStatus/{uid}: when the last brief went out, or why it didn't.
     // Written only by the sender.
     match /briefStatus/{uid} {

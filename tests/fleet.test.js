@@ -8,8 +8,9 @@ const ms = (key, h = 12) => Date.parse(at(key, h));
 
 describe('settings', () => {
   test('defaults and bad values', () => {
-    assert.deepEqual(cfgOf(null), { days: [1, 4], hour: 7, estimate: true, lateDays: 2 });
-    assert.deepEqual(cfgOf({ days: [4, 1, 9, 4], hour: 30, estimate: false, lateDays: -1 }), { days: [1, 4], hour: 7, estimate: false, lateDays: 2 });
+    assert.deepEqual(cfgOf(null), { days: [1, 4], hour: 7, estimate: true, lateDays: 2, remind: true, lateEmail: true, tz: 'America/New_York' });
+    assert.deepEqual(cfgOf({ days: [4, 1, 9, 4], hour: 30, estimate: false, lateDays: -1, remind: false, tz: 'Evil<script>' }), { days: [1, 4], hour: 7, estimate: false, lateDays: 2, remind: false, lateEmail: true, tz: 'America/New_York' });
+    assert.equal(cfgOf({ tz: 'America/Chicago' }).tz, 'America/Chicago');
   });
   test('reading days (Mon + Thu)', () => {
     const c = cfgOf({ days: [1, 4] });
