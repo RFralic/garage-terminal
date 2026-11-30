@@ -132,7 +132,7 @@ export function listenFleet(uid) {
   cfgUnsub = null; statusUnsub = null; cfgUid = uid; cfg = cfgOf(null); mailStatus = {};
   if (!uid) return;
   cfgUnsub = onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'fleet'), (d) => { cfg = cfgOf(d.exists() ? d.data() : null); ctx.changed(); }, () => {});
-  if (ctx.uid() === uid) statusUnsub = onSnapshot(doc(db, 'fleetEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; ctx.changed(); }, () => {});
+  if (me().role === 'owner') statusUnsub = onSnapshot(doc(db, 'fleetEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; ctx.changed(); }, () => {});
 }
 
 function openUnit(id) { openId = id; downOpen = false; issueOpen = false; fixSure = ''; unitMsg = ''; ctx.show('units'); }
