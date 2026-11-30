@@ -937,7 +937,29 @@ function maybeTour() {
 function helpSection() {
   return `<section class="sh-set" aria-labelledby="h-help"><h2 class="sh-h2" id="h-help">Help</h2>
     <div class="sh-help"><button type="button" class="sh-btn ghost" data-tour-start>Take the tour</button><a class="sh-btn ghost" href="${GUIDE}" target="_blank" rel="noopener">Step-by-step guide</a></div>
-    <p class="sh-foot" style="margin:0">The tour points out each tab and button. The guide has pictures of each screen${shopOf ? '' : ', for you and your employees'}.</p></section>`;
+    <p class="sh-foot" style="margin:0">The tour points out each tab and button. The guide has pictures of each screen${shopOf ? '' : ', for you and your employees'}.</p>
+    ${signInHelp()}</section>`;
+}
+// Settings → Help → How signing in works (Google, email link, optional password; src/lib/signin.js)
+function signInHelp() {
+  return `<details class="sh-more" id="shSignHelp">
+      <summary>How signing in works</summary>
+      <div class="sh-setlist">
+      <p><b>Three ways in.</b> Each one opens the same account, as long as it's the same email address.</p>
+      <ul>
+        <li><b>Continue with Google</b>: for a Gmail or Google account.</li>
+        <li><b>Email me a sign-in link</b>: works with any email address, like your shop email. Open the link on the same phone or computer where you asked for it. Each link works once.</li>
+        <li><b>Sign in with a password</b>: once you've set one, so you don't have to wait for an email.</li>
+      </ul>
+      <p><b>Setting a password.</b> Signed in with an email link? Tap <b>Set a password</b> under Account above. It's the same account with the same data, and the email link still works. Use the same button to change it later. If it's been a while since you signed in, it asks for your current password first. No password yet? Sign out, sign back in with an email link, and set it right away.</p>
+      <p><b>Forgot your password?</b> On the sign-in window, tap <b>Email me a link instead</b>, sign in with the link, then set a new password here.</p>
+      <p><b>Staying signed in.</b> Each phone or computer stays signed in until you tap Sign out. Signing out signs that device out of all of Garage Terminal.</p>
+      <p><b>A new phone or computer.</b> Sign in with the same email and everything is there: your machines, jobs, parts and settings live with your account, not on the phone.</p>
+      ${shopOf ? '<p><b>Employees.</b> Sign in with the email address your shop invited, so you land in the shop.</p>' : '<p><b>Employees.</b> They sign in with the email address you invited, any of these three ways. A password is up to each person.</p>'}
+      <p><b>The email didn't come?</b> It's from Garage Terminal (noreply@garageterminal.com) and can take a minute. Check spam or promotions. A few links an hour can be sent to one address.</p>
+      <p><b>Still stuck?</b> Write to <a href="mailto:support@garageterminal.com">support@garageterminal.com</a>.</p>
+      </div>
+    </details>`;
 }
 document.addEventListener('click', (e) => { if (e.target.closest('[data-tour-start]')) runTour(); });
 
@@ -1202,7 +1224,7 @@ function accountSection() {
     ${planLine()}
     <div class="sh-formbtns">${shopOf ? '' : `<button type="button" class="sh-btn${myAccess() === 'home' ? '' : ' ghost'}" data-upopen>${myAccess() === 'home' ? 'Upgrade' : 'See plans'}</button>`}</div>
     ${canSetPassword(user) ? `<div class="sh-formbtns"><button type="button" class="sh-btn ghost" data-setpw>Set a password</button></div>
-    <p class="sh-foot" style="margin:0">Sign in with your email and a password instead of waiting for a link. Already set one? This changes it.</p>` : ''}
+    <p class="sh-foot" style="margin:0">Sign in with your email and a password instead of waiting for a link. Already set one? This changes it. <a href="#shSignHelp" data-signhelp>How signing in works</a></p>` : ''}
     <div class="sh-formbtns"><button type="button" class="sh-btn ghost" data-switchacct>Switch account</button><button type="button" class="sh-btn ghost" data-signout>Sign out</button></div>
     <p class="sh-foot" id="shAcctMsg" role="status" style="margin:0">Signing out here signs this device out of all of Garage Terminal (Logbook, Job_Board and the other apps too).</p></section>`;
 }
@@ -1485,6 +1507,7 @@ $('p-settings').addEventListener('click', (e) => {
     return;
   }
   if (t('[data-setpw]')) { openSetPassword(); return; }
+  if (t('[data-signhelp]')) { e.preventDefault(); const d = $('shSignHelp'); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); d.querySelector('summary').focus({ preventScroll: true }); } return; }
   if (t('[data-switchacct]')) {
     // sign out, then the sign-in window (Google's account picker, or an email link) for the next one
     logOff().then(() => { show('home'); return signIn(); }).catch((err) => {
