@@ -841,6 +841,9 @@ service cloud.firestore {
       allow delete: if isSelf(uid);
     }
 
+    // signinLimits/{id}: how many sign-in links an address / network address asked for this hour
+    // (functions/signin.js). Server only: no rule here, so the app can't read or write it.
+
     // ---------- usage counts for /mod → Stats (totals only) ----------
     // pageViews/{day}: landing page views. Anyone may add exactly one; only the sysop reads.
     match /pageViews/{day} {

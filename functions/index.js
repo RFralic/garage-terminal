@@ -31,6 +31,7 @@ import { bbsHandler, knockHandler, requestEmail, welcomeEmail, cleanupChat } fro
 import { postCreated, postDeleted, threadDeleted, fileDeleted, chatDeleted, dmDeleted } from './bbs-content.js';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { accountsHandler, statsHandler } from './stats.js';
+import { signInLinkHandler } from './signin.js';
 
 initializeApp();
 const db = getFirestore();
@@ -117,3 +118,9 @@ export const modStats = onCall({ maxInstances: 2, memory: '512MiB', timeoutSecon
 // ---------- /mod → Accounts -----------------------------------------------------------
 // Every account's details (never their data) for the sysop. Checks the caller is the sysop.
 export const modAccounts = onCall({ maxInstances: 2, memory: '512MiB', timeoutSeconds: 60 }, accountsHandler);
+
+// ---------- sign-in links ---------------------------------------------------------------
+// Emails a Garage Terminal sign-in link from noreply@garageterminal.com (signin.js); the site's
+// sign-in window calls it. Anyone may call it (they're signing in), so it limits how often.
+export const signInLink = onCall({ maxInstances: 5, secrets: [RESEND_API_KEY] },
+  (request) => signInLinkHandler(request, RESEND_API_KEY.value()));
