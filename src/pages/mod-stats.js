@@ -3,6 +3,8 @@
 //   Stats   usage totals from the modStats Cloud Function (functions/stats.js): accounts,
 //           active users, installs, home garage vs shop, shops with employees, emails on,
 //           landing page views and the last 14 days. Totals only, nobody's data.
+//   Accounts  every account (modAccounts Cloud Function): name, email, signed up, last active,
+//           home garage / shop, installed, membership, interest; search and sort; Give free plan.
 //   Access  free plans: a Founding shop (= Pro + Employees) or Tester (= Home Garage Plus) membership,
 //           or Home Garage Plus, Pro Shop or Pro + Employees, forever
 //           or until a date, by email (works before they've signed up). Saved at
@@ -64,6 +66,61 @@ export async function renderStats(body) {
   );
 }
 
+// ---------- Accounts ----------
+// Every account (modAccounts Cloud Function): account details only, never anyone's jobs or machines.
+let accRows = null;
+let accQuery = '';
+let accSort = 'new';
+let accessPrefill = '';
+/** Open Access with an email filled in (from Accounts → Give free plan). */
+export function prefillAccess(email) { accessPrefill = email || ''; }
+const ago = (ms) => {
+  if (!ms) return 'never';
+  const d = Math.floor((Date.now() - ms) / 86400000);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 30 ? `${d} days ago` : new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
+const ROLE_NAMES = { tech: 'Tech', counter: 'Front counter', manager: 'Manager' };
+export async function renderAccounts(body, goAccess) {
+  if (!accRows) { const { data } = await httpsCallable(functions, 'modAccounts')(); accRows = data.accounts || []; }
+  const search = el('input', { class: 'field', type: 'search', placeholder: 'Search name or email', 'aria-label': 'Search accounts', value: accQuery });
+  const sort = el('select', { class: 'field', 'aria-label': 'Sort' },
+    ...[['new', 'Newest first'], ['active', 'Most recently active'], ['name', 'Name']].map(([v, l]) => el('option', { value: v, selected: v === accSort }, l)));
+  const list = el('ol', { class: 'mod-list acc-list' });
+  const count = el('p', { class: 'mutedt small' });
+  const draw = () => {
+    const q = accQuery.trim().toLowerCase();
+    const rows = accRows.filter((r) => !q || (r.name + ' ' + r.email).toLowerCase().includes(q))
+      .sort(accSort === 'active' ? (a, b) => b.lastActive - a.lastActive : accSort === 'name' ? (a, b) => (a.name || a.email).localeCompare(b.name || b.email) : (a, b) => b.created - a.created);
+    count.textContent = `${rows.length} of ${accRows.length} account${accRows.length === 1 ? '' : 's'}`;
+    list.replaceChildren(...rows.map((r) => {
+      const tags = [];
+      if (r.grant) tags.push(el('span', { class: 'tag tag-ok' }, planLabel(r.grant.plan) + (r.grant.until ? ` · until ${r.grant.until}` : '')));
+      if (r.member) tags.push(el('span', { class: 'tag' }, `${ROLE_NAMES[r.member.role] || 'Employee'} at ${r.member.shop || 'a shop'}`));
+      if (r.mode === 'shop') tags.push(el('span', { class: 'tag' }, r.ownsShop ? 'Shop · employees on' : 'Repair shop'));
+      if (r.mode === 'home') tags.push(el('span', { class: 'tag' }, 'Home garage'));
+      if (!r.mode) tags.push(el('span', { class: 'tag tag-hidden' }, 'Not set up'));
+      if (r.installed) tags.push(el('span', { class: 'tag' }, 'Installed'));
+      if (r.interest) tags.push(el('span', { class: 'tag tag-warn' }, `Interested: ${planLabel(r.interest)}`));
+      if (r.disabled) tags.push(el('span', { class: 'tag tag-hidden' }, 'Disabled'));
+      return el('li', { class: 'mod-item' },
+        el('p', { class: 'mod-meta' }, el('strong', {}, r.name || '(no name)'), ' · ', r.email || '(no email)', r.email && !r.verified ? ' (not verified)' : ''),
+        el('p', { class: 'mod-meta' }, `Signed up ${ago(r.created)} · last active ${ago(r.lastActive)}`),
+        tags.length ? el('p', { class: 'acc-tags' }, ...tags) : null,
+        r.email ? el('div', { class: 'post-actions' },
+          el('button', { class: 'link-btn', type: 'button', onclick: () => { prefillAccess(r.email); goAccess(); } }, r.grant ? 'Change free plan' : 'Give free plan')) : null);
+    }));
+  };
+  search.addEventListener('input', () => { accQuery = search.value; draw(); });
+  sort.addEventListener('change', () => { accSort = sort.value; draw(); });
+  const refresh = el('button', { class: 'link-btn', type: 'button', onclick: async () => { accRows = null; await renderAccounts(body, goAccess); } }, 'Refresh');
+  body.replaceChildren(
+    line('> Everyone who has signed in to Garage Terminal. Account details only: nobody’s jobs, machines or customers.', 'mutedt'),
+    el('div', { class: 'acc-bar' }, search, sort),
+    el('div', { class: 'acc-bar' }, count, refresh),
+    list);
+  draw();
+}
+
 const planLabel = (k) => (PLANS[k] ? (PLANS[k].special ? `${PLANS[k].name} (${ACCESS_NAMES[PLANS[k].access]})` : PLANS[k].name) : k);
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -73,6 +130,7 @@ export async function renderAccess(body, refresh) {
   const status = el('p', { class: 'field-status', role: 'status' });
 
   const email = el('input', { class: 'field', type: 'email', id: 'acc-email', placeholder: 'their Google email', autocomplete: 'off', maxlength: '254' });
+  const pre = accessPrefill; accessPrefill = '';
   const plan = el('select', { class: 'field', id: 'acc-plan' },
     el('optgroup', { label: 'Memberships (never advertised)' }, el('option', { value: 'founding' }, planLabel('founding')), el('option', { value: 'tester' }, planLabel('tester'))),
     el('optgroup', { label: 'Plans' }, ...['homePlus', 'pro', 'proEmployees'].map((v) => el('option', { value: v }, planLabel(v)))));
@@ -100,6 +158,7 @@ export async function renderAccess(body, refresh) {
   };
   const ended = (g) => g.until && g.until < today();
 
+  setTimeout(() => { if (!pre) return; const g = grants.find((x) => x.email === pre.toLowerCase()); if (g) edit(g); else { email.value = pre.toLowerCase(); plan.focus(); } }, 0);
   body.replaceChildren(
     line('> Give someone a membership or a paid plan for free. Founding shop and Tester are never advertised; they show on the person’s account. Works before they’ve signed up (by their Google email). Everything is free during the beta anyway; when paid plans start, anyone here never sees a payment screen for that plan.', 'mutedt'),
     el('div', { class: 'setting acc-form' },

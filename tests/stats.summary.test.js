@@ -2,7 +2,7 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarize } from '../functions/stats-summary.js';
+import { accountRows, summarize } from '../functions/stats-summary.js';
 
 const NOW = Date.parse('2026-11-29T18:00:00Z');
 const D = 86400000;
@@ -41,5 +41,32 @@ describe('Stats', () => {
     assert.equal(s.days[13].views, 5);
     assert.equal(s.days[11].signups, 1);
     assert.equal(s.days[11].active, 1);
+  });
+});
+
+describe('Accounts', () => {
+  const rows = accountRows({
+    today: '2026-11-29',
+    users: [
+      { uid: 'a', name: 'Ann', email: 'Ann@Example.com', created: NOW - 2 * D, lastActive: NOW - 5 * D },
+      { uid: 'b', name: 'Bob', email: 'bob@example.com', created: NOW - 9 * D, lastActive: 0 },
+      { uid: 'c', name: 'Cy', email: 'cy@example.com', created: NOW - 1 * D, lastActive: NOW - D },
+    ],
+    seen: { a: { day: '2026-11-29', mode: 'home', installed: true }, b: { day: '2026-11-20' } },
+    modes: { b: 'shop' },
+    access: { 'ann@example.com': { plan: 'tester', until: '' }, 'bob@example.com': { plan: 'founding', until: '2026-01-01' } },
+    memberOf: { c: { owner: 'b', shop: "Bob's Shop", role: 'manager' } },
+    interest: { a: 'homePlus' },
+    shops: { b: { name: "Bob's Shop", on: true } },
+  });
+  test('newest first, with membership, mode and activity', () => {
+    assert.deepEqual(rows.map((r) => r.uid), ['c', 'a', 'b']);
+    const [c, a, b] = rows;
+    assert.deepEqual(a.grant, { plan: 'tester', until: '' });       // email matched without case
+    assert.equal(a.mode, 'home'); assert.equal(a.installed, true); assert.equal(a.interest, 'homePlus');
+    assert.equal(a.lastActive, Date.parse('2026-11-29T12:00:00Z')); // the daily note is later than sign-in
+    assert.equal(b.grant, null);                                     // founding ended in January
+    assert.equal(b.mode, 'shop'); assert.equal(b.ownsShop, true);
+    assert.equal(c.mode, 'member'); assert.equal(c.member.shop, "Bob's Shop");
   });
 });

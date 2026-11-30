@@ -2,6 +2,7 @@
 //
 // Tabs (the address remembers the tab, e.g. /mod#reports):
 //   overview   counts: open reports, new members this week, posts today
+//   accounts   every account's details (no data), search, sort, Give free plan (mod-stats.js)
 //   stats      Garage Terminal usage totals: accounts, active, installs, home vs shop, landing (mod-stats.js)
 //   access     free plans by email: Home Garage Plus, Pro Shop, Pro + Employees (mod-stats.js)
 //   reports    open reports with the reported post: Hide post / Dismiss / Member
@@ -25,7 +26,7 @@ import {
 import { el, setMarkdown, timeEl } from '../lib/ui.js';
 import { getMember, watchRequests } from '../lib/bbs.js';
 import { renderBbs, setRequestCount } from './mod-bbs.js';
-import { renderAccess, renderStats } from './mod-stats.js';
+import { renderAccess, renderAccounts, renderStats } from './mod-stats.js';
 
 mountHeader();
 
@@ -35,6 +36,7 @@ const body = $('m-body');
 const ALL_TABS = [
   ['overview', 'Overview'],
   ['stats', 'Stats'],
+  ['accounts', 'Accounts'],
   ['access', 'Access'],
   ['reports', 'Reports'],
   ['held', 'Held'],
@@ -401,5 +403,6 @@ const RENDER = {
   log: renderLog,
   bbs: () => renderBbs(body, who, bbsRequests),
   stats: () => renderStats(body),
+  accounts: () => renderAccounts(body, () => show('access')),
   access: () => renderAccess(body, () => show('access')),
 };
