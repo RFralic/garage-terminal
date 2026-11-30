@@ -26,7 +26,7 @@ import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
-import { fleetAttention, fleetHomeHtml, fleetSettingsHtml, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
+import { fleetAttention, fleetEmailsHtml, fleetHomeHtml, fleetHoursHtml, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -1205,7 +1205,7 @@ function teamSection() {
       <b>${m ? 'Edit ' + esc(m.name || 'employee') : 'Add an employee'}</b>
       <label>Name<input name="name" required maxlength="60" value="${esc(m ? m.name : '')}" autocomplete="off"></label>
       <label>Their email<input name="email" type="email" required maxlength="120" value="${esc(m ? m.email : '')}" autocomplete="off" inputmode="email"></label>
-      <fieldset class="sh-roles"><legend>Role</legend>${Object.entries(ROLES).filter(([k]) => roleKeys().includes(k)).map(([k, r]) => `<label class="sh-role"><input type="radio" name="role" value="${k}" ${k === role ? 'checked' : ''}><span><b>${esc(roleLabel(k))}</b><span class="sh-sub">${r.does}.${r.fleet ? '' : ` Also: ${esc(can(k))}.`}</span></span></label>`).join('')}</fieldset>
+      <fieldset class="sh-roles"><legend>Role</legend>${Object.entries(ROLES).filter(([k]) => roleKeys().includes(k)).map(([k, r]) => `<label class="sh-role"><input type="radio" name="role" value="${k}" ${k === role ? 'checked' : ''}><span><b>${esc(roleLabel(k))}${sideTag(k)}</b><span class="sh-sub">${r.does}.${r.fleet ? '' : ` Also: ${esc(can(k))}.`}</span></span></label>`).join('')}</fieldset>
       ${fl ? unitsBox : '<p class="sh-foot" style="margin:0">What each role can see and do is set below, under What each role can do.</p>'}
       <div class="sh-formbtns"><button type="submit" class="sh-btn">${m ? 'Save' : 'Add'}</button><button type="button" class="sh-btn ghost" data-teamcancel>Cancel</button></div>
       ${m ? `<button type="button" class="sh-linkbtn" data-teamremove="${esc(m.id)}">Remove ${esc(m.name || 'this person')}</button>` : ''}
@@ -1232,16 +1232,18 @@ function teamSection() {
 }
 // Settings → Team → Roles: what each role does, and Edit roles (rename, permissions, back to the usual).
 // Everyone with a role follows it; saveTeam copies the permissions to each person's invite and membership.
+// "(Shop)", "(Fleet)" or "(Shop + Fleet)" after a role's name, when both modes are on
+const sideTag = (k) => { if (!(fleetEnabled() && shopEnabled())) return ''; const x = ROLE_SIDES[k] || ['shop']; return ` <span class="sh-sidetag">(${x.length > 1 ? 'Shop + Fleet' : x[0] === 'fleet' ? 'Fleet' : 'Shop'})</span>`; };
 function rolesBlock() {
   const keys = roleKeys();
   if (!rolesEdit) {
     return `<div class="sh-opts"><div class="sh-setrow"><b>Roles</b><button type="button" class="sh-btn ghost sh-smallbtn" data-rolesedit>Edit roles</button></div>
-      ${keys.map((k) => `<p class="sh-foot" style="margin:0"><b style="color:var(--ink)">${esc(roleLabel(k))}</b>: ${esc(ROLES[k].does)}.</p>`).join('')}</div>`;
+      ${keys.map((k) => `<p class="sh-foot" style="margin:0"><b style="color:var(--ink)">${esc(roleLabel(k))}</b>${sideTag(k)}: ${esc(ROLES[k].does)}.</p>`).join('')}</div>`;
   }
   return `<div class="sh-opts"><div class="sh-setrow"><b>Edit roles</b><button type="button" class="sh-btn sh-smallbtn" data-rolesedit>Done</button></div>
     <p class="sh-foot" style="margin:0 0 4px">Rename a role or choose what it can do. Everyone with that role follows it; changes reach them right away. Every role can work jobs${fleetEnabled() ? ', log readings and issues' : ''}, clock in, add machines and log services, and take parts off the shelf.</p>
     ${keys.map((k) => { const n = team.members.filter((m) => m.role === k).length; const open = roleOpen === k; const ps = permsFor(k);
-      return `<div class="sh-rolebox"><button type="button" class="sh-rolehead" data-roleopen="${k}" aria-expanded="${open}"><b>${esc(roleLabel(k))}</b><span class="sh-sub">${n} ${n === 1 ? 'person' : 'people'} · ${ps.filter(([p]) => permsOf(k)[p]).length} of ${ps.length} on</span><span aria-hidden="true">${open ? '▴' : '▾'}</span></button>
+      return `<div class="sh-rolebox"><button type="button" class="sh-rolehead" data-roleopen="${k}" aria-expanded="${open}"><b>${esc(roleLabel(k))}${sideTag(k)}</b><span class="sh-sub">${n} ${n === 1 ? 'person' : 'people'} · ${ps.filter(([p]) => permsOf(k)[p]).length} of ${ps.length} on</span><span aria-hidden="true">${open ? '▴' : '▾'}</span></button>
         ${open ? `<div class="sh-perms"><label class="sh-rolename">Name<input data-rolename="${k}" maxlength="30" autocomplete="off" value="${esc(roleLabel(k))}" placeholder="${esc(ROLES[k].label)}"></label>
           ${ps.map(([p, l]) => `<label><input type="checkbox" data-roleperm="${k}.${p}" ${permsOf(k)[p] ? 'checked' : ''}> ${l}</label>`).join('')}
           <button type="button" class="sh-linkbtn" style="color:var(--steel)" data-roledefault="${k}">Back to the usual for ${esc(ROLES[k].label)}</button></div>` : ''}</div>`; }).join('')}
@@ -1562,6 +1564,7 @@ function modesSection() {
     ${fleetAllowed() ? `<div class="sh-setrow"><span style="flex:1;min-width:0"><b>Fleet mode <small class="sh-beta">private beta</small></b><span class="sh-sub">Your own machines as units: unit numbers, readings, issues, operators.</span></span>${sw(fleet, 'Fleet mode', 'data-fleetmode')}</div>` : ''}
     <p class="sh-setnow">${now}</p>
     ${shop || fleet ? '<p class="sh-foot" style="margin:0">Both off is for a home garage: just your own machines, projects, parts and tools.</p>' : ''}
+    ${opensOnInner()}
     <details class="sh-more">
       <summary>What shop mode turns on</summary>
       <div class="sh-setlist">
@@ -1582,19 +1585,56 @@ function modesSection() {
 }
 // Settings → Opens on (when there are two sides to open on)
 function opensOnSection() {
+  if (!bothSides() || !shopOf) return ''; // the owner's is inside What you use it for (opensOnInner)
+  return `<section class="sh-set" aria-labelledby="h-opens"><h2 class="sh-h2" id="h-opens">Opens on</h2>${opensOnInner()}</section>`;
+}
+function opensOnInner() {
   if (!bothSides()) return '';
   const v = opensPref();
   const opt = (k, label, sub) => `<label class="sh-radio fl-opens"><input type="radio" name="gtOpens" value="${k}" ${v === k ? 'checked' : ''} data-opens><span><b>${label}</b>${sub ? `<span class="sh-sub">${sub}</span>` : ''}</span></label>`;
-  return `<section class="sh-set" aria-labelledby="h-opens"><h2 class="sh-h2" id="h-opens">Opens on</h2>
-    <fieldset class="fl-opensset" aria-labelledby="h-opens">${opt('last', 'The side I used last', 'On this phone or computer.')}${opt('shop', 'Always Shop', '')}${opt('fleet', 'Always Fleet', '')}</fieldset></section>`;
+  return `<fieldset class="fl-opensset"><legend class="sh-sub fl-openslegend">Opens on</legend>${opt('last', 'The side I used last', 'On this phone or computer.')}${opt('shop', 'Always Shop', '')}${opt('fleet', 'Always Fleet', '')}</fieldset>`;
 }
 // Employees shows only with Shop mode on, Team only with Fleet mode on (people in someone else's shop or
 // fleet always see theirs). Switching the mode off hides it; the team and their access stay as they were.
 const teamShown = () => !!(shopOf || awayFrom || fleetEnabled() || custOn());
-function renderSettings() {
+// Settings sections fold: each heading gets an arrow; tap it to show just the heading. Which ones are
+// folded is remembered on this device (gt-settings-folded, by the heading's id).
+const FOLD_KEY = 'gt-settings-folded';
+const foldedSet = () => { try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || '[]')); } catch { return new Set(); } };
+function foldSections() {
+  const folded = foldedSet();
+  for (const sec of $('p-settings').querySelectorAll(':scope > section.sh-set')) {
+    const head = sec.firstElementChild;
+    const title = head && (head.matches('h2') ? head : head.querySelector('h2, b[id]'));
+    if (!title || title.querySelector('.sh-fold')) continue;
+    const key = title.id || title.textContent.trim().slice(0, 40);
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'sh-fold'; btn.dataset.fold = key;
+    btn.innerHTML = '<span class="sh-foldarrow" aria-hidden="true"></span>';
+    while (title.firstChild) btn.append(title.firstChild);
+    title.append(btn);
+    // a heading with its description beside it (Pickup and delivery, Daily shop email): fold the description too
+    if (title.parentElement !== head) for (const el of title.parentElement.children) if (el !== title) el.classList.add('sh-foldhide');
+    const closed = folded.has(key);
+    sec.classList.toggle('sh-closed', closed);
+    btn.setAttribute('aria-expanded', String(!closed));
+  }
+}
+$('p-settings').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fold]'); if (!b) return;
+  const sec = b.closest('section.sh-set'); const closed = !sec.classList.contains('sh-closed');
+  sec.classList.toggle('sh-closed', closed); b.setAttribute('aria-expanded', String(!closed));
+  const set = foldedSet(); if (closed) set.add(b.dataset.fold); else set.delete(b.dataset.fold);
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...set])); } catch { /* this visit only */ }
+});
+function renderSettings() { renderSettingsInner(); foldSections(); }
+function renderSettingsInner() {
   const on = shopEnabled();
-  $('p-settings').innerHTML = accountSection() + helpSection() + modesSection() + opensOnSection() + (fleetFlag && fleetAllowed() ? fleetSettingsHtml() : '') + `
+  const fleetMine = fleetFlag && fleetAllowed();
+  $('p-settings').innerHTML = accountSection() + helpSection() + modesSection() + `
     ${teamShown() ? teamSection() : ''}
+    ${opensOnSection()}
+    ${fleetMine ? fleetHoursHtml() : ''}
     ${on ? clocksSection() : ''}
     ${on && (!shopOf || shopOf.perms.settings) ? `<section class="sh-set" aria-labelledby="h-limit">
       <h2 class="sh-h2" id="h-limit">Daily job limit</h2>
@@ -1603,7 +1643,7 @@ function renderSettings() {
         <p class="sh-foot" id="shLimitMsg" role="status" style="margin:0"></p></form>
     </section>
     <section class="sh-set" aria-labelledby="h-deliv">
-      <div class="sh-setrow"><span style="flex:1;min-width:0"><b id="h-deliv">Pickup and delivery</b><span class="sh-sub">Jobs get "How it comes in" (they drop it off, or you pick it up) and "How it goes back" (they pick it up, or you deliver it). Shows on the Schedule.</span></span><button type="button" class="sh-switch${del.delivery ? ' on' : ''}" role="switch" aria-checked="${del.delivery}" aria-label="Pickup and delivery" data-delsw="delivery"><span></span></button></div>
+      <div class="sh-setrow"><span style="flex:1;min-width:0"><b id="h-deliv" class="sh-h2" style="display:block">Pickup and delivery</b><span class="sh-sub">Jobs get "How it comes in" (they drop it off, or you pick it up) and "How it goes back" (they pick it up, or you deliver it). Shows on the Schedule.</span></span><button type="button" class="sh-switch${del.delivery ? ' on' : ''}" role="switch" aria-checked="${del.delivery}" aria-label="Pickup and delivery" data-delsw="delivery"><span></span></button></div>
       ${del.delivery ? `<div class="sh-setrow"><span style="flex:1;min-width:0"><b>Delivery fees</b><span class="sh-sub">Charge per mile for each pickup or delivery trip. It goes on the invoice as its own line.</span></span><button type="button" class="sh-switch${del.delivFees ? ' on' : ''}" role="switch" aria-checked="${del.delivFees}" aria-label="Delivery fees" data-delsw="delivFees"><span></span></button></div>` : ''}
       ${del.delivery && del.delivFees ? `<form class="sh-delform" data-delfees>
         <label>Rate, $ per mile<input type="number" name="delRate" min="0" step="0.01" inputmode="decimal" value="${del.delRate}" placeholder="1.50"></label>
@@ -1614,7 +1654,8 @@ function renderSettings() {
         <p class="sh-foot" id="shDelMsg" role="status" style="margin:0;grid-column:1/-1">${esc(delMsg)}</p></form>` : ''}
     </section>` : ''}
     ${mailSection()}
-    ${maintMailSection()}`;
+    ${maintMailSection()}
+    ${fleetMine ? fleetEmailsHtml() : ''}`;
 }
 
 $('p-settings').addEventListener('submit', async (e) => {
@@ -1695,7 +1736,7 @@ $('p-settings').addEventListener('click', (e) => {
     return;
   }
   if (t('[data-setpw]')) { openSetPassword(); return; }
-  if (t('[data-signhelp]')) { e.preventDefault(); const d = $('shSignHelp'); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); d.querySelector('summary').focus({ preventScroll: true }); } return; }
+  if (t('[data-signhelp]')) { e.preventDefault(); const d = $('shSignHelp'); if (d) { const sec = d.closest('section.sh-set'); if (sec && sec.classList.contains('sh-closed')) { sec.classList.remove('sh-closed'); const fb = sec.querySelector('[data-fold]'); if (fb) fb.setAttribute('aria-expanded', 'true'); } d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); d.querySelector('summary').focus({ preventScroll: true }); } return; }
   if (t('[data-switchacct]')) {
     // sign out, then the sign-in window (Google's account picker, or an email link) for the next one
     logOff().then(() => { show('home'); return signIn(); }).catch((err) => {
