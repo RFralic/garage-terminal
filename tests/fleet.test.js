@@ -1,0 +1,70 @@
+// Fleet mode rules (src/fleet/fleet.js). Pure logic, no emulator needed.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { addReading, askGap, cfgOf, isUnit, lastAskDay, meterNow, nextAskDay, nextUnit, perDay, readingProblem, readingState, unitCompare } from '../src/fleet/fleet.js';
+
+const at = (key, h = 12) => new Date(`${key}T${String(h).padStart(2, '0')}:00:00`).toISOString();
+const ms = (key, h = 12) => Date.parse(at(key, h));
+
+describe('settings', () => {
+  test('defaults and bad values', () => {
+    assert.deepEqual(cfgOf(null), { days: [1, 4], hour: 7, estimate: true, lateDays: 2 });
+    assert.deepEqual(cfgOf({ days: [4, 1, 9, 4], hour: 30, estimate: false, lateDays: -1 }), { days: [1, 4], hour: 7, estimate: false, lateDays: 2 });
+  });
+  test('reading days (Mon + Thu)', () => {
+    const c = cfgOf({ days: [1, 4] });
+    assert.equal(lastAskDay(c, '2026-11-30'), '2026-11-30'); // a Monday
+    assert.equal(lastAskDay(c, '2026-12-02'), '2026-11-30'); // Wednesday
+    assert.equal(lastAskDay(c, '2026-12-04'), '2026-12-03'); // Friday -> Thursday
+    assert.equal(nextAskDay(c, '2026-11-30'), '2026-12-03');
+    assert.equal(askGap(c), 4); // Thu -> Mon
+    assert.equal(askGap(cfgOf({ days: [1] })), 7);
+    assert.equal(lastAskDay(cfgOf({ days: [] }), '2026-11-30'), '');
+  });
+});
+
+describe('units', () => {
+  test('own machines only', () => {
+    assert.equal(isUnit({ kind: 'engine' }), true);
+    assert.equal(isUnit({ kind: 'vehicle' }), true);
+    assert.equal(isUnit({ kind: 'part' }), false);
+    assert.equal(isUnit({ kind: 'vehicle', owner: { id: 'c1', name: 'Cory' } }), false);
+  });
+  test('unit numbers sort and suggest', () => {
+    assert.deepEqual(['T-10', '', 'T-2', 'TR-1'].sort(unitCompare), ['T-2', 'T-10', 'TR-1', '']);
+    assert.equal(nextUnit([]), 'U-01');
+    assert.equal(nextUnit(['T-04', 'T-07', 'TR-12']), 'T-08');
+    assert.equal(nextUnit(['t-9']), 'T-10');
+  });
+});
+
+describe('readings', () => {
+  const tractor = { kind: 'engine', hours: '3212', readings: [{ at: at('2026-11-02'), v: 3088 }, { at: at('2026-11-30', 8), v: 3212 }] };
+  test('average use and estimate', () => {
+    const pd = perDay(tractor, ms('2026-11-30', 9));
+    assert.ok(Math.abs(pd - 124 / 27.83) < 0.1, String(pd));
+    const now = meterNow(tractor, cfgOf({}), ms('2026-12-02', 8));
+    assert.equal(now.est, true);
+    assert.ok(now.v > 3212 && now.v < 3225, String(now.v));
+    assert.deepEqual(meterNow(tractor, cfgOf({ estimate: false }), ms('2026-12-02', 8)).v, 3212);
+    assert.equal(meterNow({ kind: 'engine', hours: '40' }, cfgOf({}), ms('2026-12-02')).v, 40);
+  });
+  test('status against reading days', () => {
+    const c = cfgOf({ days: [1, 4], lateDays: 2 });
+    assert.equal(readingState(tractor, c, '2026-11-30'), 'in');
+    assert.equal(readingState(tractor, c, '2026-12-03'), 'due');   // Thursday, last read Monday
+    assert.equal(readingState(tractor, c, '2026-12-07'), 'late');  // 7 days > 4 + 2
+    assert.equal(readingState({ kind: 'engine' }, c, '2026-12-03'), 'never');
+  });
+  test('a new reading', () => {
+    assert.equal(readingProblem(tractor, 3100), 'Lower than the last reading (3,212 hrs).');
+    assert.equal(readingProblem(tractor, null), 'Type the number on the meter.');
+    assert.equal(readingProblem(tractor, 3268), '');
+    const p = addReading(tractor, 3268, { by: 'u1', name: 'Jake', at: at('2026-12-03') });
+    assert.equal(p.hours, '3268');
+    assert.equal(p.readings.length, 3);
+    assert.equal(p.readings[2].v, 3268);
+    const many = { readings: Array.from({ length: 60 }, (_, i) => ({ at: at('2026-01-01'), v: i })) };
+    assert.equal(addReading(many, 99).readings.length, 60);
+  });
+});

@@ -26,6 +26,7 @@ import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
+import { fleetHomeHtml, fleetSettingsHtml, initFleet, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -44,6 +45,10 @@ let appMode = '';        // '' = not known yet
 let shopDocSeen = false; // the owner's trackerSettings/shop has been read once
 let modeAsked = false;   // the question is on screen
 let modeWait = 0;
+// Fleet mode (appMode 'fleet', shop-fleet.js) is a private beta: only the sysop sees or can pick it.
+let sysop = false;
+const fleetAllowed = () => sysop && !shopOf;
+const fleetOn = () => appMode === 'fleet' && fleetAllowed();
 const deviceModeSet = () => { try { return localStorage.getItem('jb-customers') !== null; } catch { return true; } };
 // Shop mode (jb-customers) is one setting per device, shared by the Logbook and Job_Board, so remember
 // whose it is (gt-mode-uid): when another account signs in on this device, its own answer applies.
@@ -79,13 +84,20 @@ function modeHtml() {
     <h2>How will you use Garage Terminal?</h2>
     <button type="button" class="sh-modecard" data-mode="home"><b>My own garage</b><span>Your engines, vehicles, projects and parts. Maintenance reminders and the shop tools.</span></button>
     <button type="button" class="sh-modecard" data-mode="shop"><b>A repair shop</b><span>Customer jobs, invoices, the schedule, employees and time clocks, plus everything for your own garage.</span></button>
+    ${fleetAllowed() ? '<button type="button" class="sh-modecard" data-mode="fleet"><b>A fleet <small class="sh-beta">private beta</small></b><span>A farm\'s tractors, a company\'s trucks: unit numbers, hours and miles on a schedule, maintenance across the fleet.</span></button>' : ''}
     <p class="sh-foot">You can change this any time in Settings → Shop mode.</p></div>`;
 }
-const eyebrow = () => { const el = $('shEyebrow'); if (el) el.textContent = shopOf ? (shopOf.shopName || 'Shop') : custOn() ? 'Garage Terminal · Shop' : 'Garage Terminal'; };
+const eyebrow = () => { const el = $('shEyebrow'); if (el) el.textContent = shopOf ? (shopOf.shopName || 'Shop') : fleetOn() ? 'Garage Terminal · Fleet' : custOn() ? 'Garage Terminal · Shop' : 'Garage Terminal'; };
+// Fleet mode's tabs: Home · Units · Readings · Parts · Tools (no Jobs, Schedule or Machines)
+function fleetTabs() {
+  const f = fleetOn();
+  for (const [t, show_] of [['units', f], ['readings', f], ['jobs', !f], ['machines', !f]]) { const b = document.querySelector(`.sh-tabs [data-tab="${t}"]`); if (b) b.hidden = !show_; }
+  if (!f && (tab === 'units' || tab === 'readings')) show('home');
+}
 
 // ---------- tabs ------------------------------------------------------------------------
 
-const TITLES = { home: 'Home', jobs: 'Job_Board', schedule: 'Schedule', timesheet: 'Timesheet', upgrade: 'Plans', machines: 'Machines', parts: 'Parts', tools: 'Tools', settings: 'Settings' };
+const TITLES = { home: 'Home', units: 'Units', readings: 'Readings', jobs: 'Job_Board', schedule: 'Schedule', timesheet: 'Timesheet', upgrade: 'Plans', machines: 'Machines', parts: 'Parts', tools: 'Tools', settings: 'Settings' };
 const FRAMES = {
   jobs: '/apps/job-board?shop=1',
   machines: '/apps/logbook?shop=1&view=machines',
@@ -157,6 +169,7 @@ function show(name, { again = false } = {}) {
     if (FRAMES[name]) frameFor(name).src = FRAMES[name];
     if (name === 'tools') renderTools();
     if (name === 'home') $('p-home').scrollTo({ top: 0 });
+    if (name === 'units') { resetFleetView(); renderUnits(); }
     return;
   }
   if (name !== 'settings') lastTab = name;
@@ -175,6 +188,8 @@ function show(name, { again = false } = {}) {
   if (name === 'schedule') renderSchedule();
   if (name === 'timesheet') renderTimesheet();
   if (name === 'upgrade') renderUpgrade();
+  if (name === 'units') renderUnits();
+  if (name === 'readings') renderReadings();
   try { history.replaceState(null, '', name === 'home' ? location.pathname : '#' + name); } catch { /* fine */ }
 }
 
@@ -341,8 +356,9 @@ function listen(uid) {
       if (lastInvites === null && (team.on || team.members.length)) syncShop(); // first load: make sure the invites match the list
       if (tab === 'settings' && !teamEdit) renderSettings();
     }, () => {})] : []),
-    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = v.appMode === 'home' || v.appMode === 'shop' ? v.appMode : ''; shopDocSeen = true; } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
+    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; shopDocSeen = true; } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
   ];
+  listenFleet(user && uid === user.uid && sysop ? uid : '');
   if (user && uid === user.uid) {
     unsubs.push(onSnapshot(collection(db, 'shops', uid, 'members'), (q) => {
       joinedBy = {}; q.docs.forEach((d) => { const v = d.data() || {}; if (v.memberId) joinedBy[v.memberId] = d.id; });
@@ -351,9 +367,22 @@ function listen(uid) {
   }
 }
 
+initFleet({
+  uid: () => user && user.uid,
+  user: () => user,
+  records: () => records,
+  show: (t) => show(t),
+  // the unit in the Logbook (specs, service log, parts); '' = the machine list, to add one
+  openMachine: (id) => { show('machines'); frameFor('machines').src = FRAMES.machines + (id ? '&m=' + encodeURIComponent(id) : ''); },
+  changed: () => { renderHome(); if (tab === 'settings') renderSettings(); },
+});
+
 watchSession((s) => {
   const before = access;
   access = s.state === 'loading' ? 'loading' : s.state === 'guest' ? 'guest' : (!sysopOnly || (s.state === 'member' && s.isSysop)) ? 'ok' : 'waiting';
+  const wasSysop = sysop;
+  sysop = s.state === 'member' && !!s.isSysop;
+  if (sysop !== wasSysop && user && access === 'ok') { listenFleet(sysop && !shopOf ? user.uid : ''); eyebrow(); }
   document.querySelector('.sh-tabs').hidden = access !== 'ok';
   $('shGear').hidden = access !== 'ok';
   if (access === 'ok' && before !== 'ok' && user) startData();
@@ -367,7 +396,7 @@ onAuthStateChanged(auth, (u) => {
   authKnown = true;
   listenMail();
   if (u && access === 'ok') startData();
-  else { unsubs.forEach((x) => x()); unsubs = []; records = projects = null; memberUnsubs.forEach((x) => x()); memberUnsubs = []; shopOf = null; pendingInvite = null; rememberShop(); }
+  else { unsubs.forEach((x) => x()); unsubs = []; records = projects = null; memberUnsubs.forEach((x) => x()); memberUnsubs = []; shopOf = null; pendingInvite = null; rememberShop(); listenFleet(''); }
   // pages already open in a tab sign in or out with the app (startData reloads them once it knows whose shop)
   if (!u && was) for (const n of Object.keys(FRAMES)) { const f = $('p-' + n).querySelector('iframe'); if (f) f.src = FRAMES[n]; }
   renderHome();
@@ -738,6 +767,8 @@ function renderHome() {
   }
   if (tab === 'schedule') renderSchedule();
   if (tab === 'timesheet') renderTimesheet();
+  if (tab === 'units' && records) renderUnits();
+  if (tab === 'readings' && records) renderReadings();
   try { syncClockListen(); } catch { /* first call can come before the clock code below has loaded */ }
   schedTabShown();
   if (tab !== 'home') return;
@@ -779,6 +810,8 @@ function renderHome() {
   eyebrow();
   schedTabShown();
   if (ask) { $('shEyebrow').textContent = 'Garage Terminal'; box.innerHTML = modeHtml(); return; }
+  fleetTabs();
+  if (fleetOn()) { const sc = box.scrollTop; box.innerHTML = fleetHomeHtml(); box.scrollTop = sc; return; }
 
   const today = dayKey();
   const cust = custOn();
@@ -930,7 +963,7 @@ function runTour() {
 }
 let tourChecked = false;
 function maybeTour() {
-  if (tourChecked || !user || access !== 'ok' || !records || !projects || loadErr || pendingInvite || modeAsked || (!shopOf && !shopDocSeen)) return;
+  if (tourChecked || !user || access !== 'ok' || fleetOn() || !records || !projects || loadErr || pendingInvite || modeAsked || (!shopOf && !shopDocSeen)) return;
   tourChecked = true;
   if (!tourDone()) setTimeout(() => { if (tab === 'home') runTour(); }, 400);
 }
@@ -1390,9 +1423,18 @@ $('p-settings').addEventListener('click', (e) => {
   if (e.target.closest('[data-mainttest]')) saveMaint({ sendNow: true }, 'A test goes out within half an hour.');
 });
 
+// Settings → Fleet mode (sysop only while it's a private beta): the switch, then its settings
+function fleetModeSection() {
+  if (!fleetAllowed()) return '';
+  const on = fleetOn();
+  return `<section class="sh-set" aria-labelledby="h-fleetmode"><div class="sh-setrow"><h2 class="sh-h2" id="h-fleetmode">Fleet mode <small class="sh-beta">private beta</small></h2>
+      <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-fleetmode" data-fleetmode><span></span></button></div>
+    <p class="sh-setnow">${on ? 'On: Home, Units and Readings are set up for a fleet. Only you can see this.' : 'Off. For a farm\'s tractors or a company\'s trucks: unit numbers, hours and miles on a schedule, maintenance across the fleet. Only you can see this.'}</p></section>`
+    + (on ? fleetSettingsHtml() : '');
+}
 function renderSettings() {
   const on = custOn();
-  $('p-settings').innerHTML = accountSection() + helpSection() + (shopOf ? '' : `<section class="sh-set" aria-labelledby="h-shopmode">
+  $('p-settings').innerHTML = accountSection() + helpSection() + fleetModeSection() + (shopOf || fleetOn() ? '' : `<section class="sh-set" aria-labelledby="h-shopmode">
       <div class="sh-setrow">
         <h2 class="sh-h2" id="h-shopmode">Shop mode</h2>
         <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-shopmode" data-shopmode><span></span></button>
@@ -1552,6 +1594,17 @@ $('p-settings').addEventListener('click', (e) => {
 });
 
 $('p-settings').addEventListener('click', (e) => { if (e.target.closest('[data-upopen]')) openUpgrade(); });
+$('p-settings').addEventListener('click', (e) => {
+  if (onFleetSettingsClick(e)) return;
+  if (!e.target.closest('[data-fleetmode]') || !fleetAllowed()) return;
+  const m = fleetOn() ? 'home' : 'fleet';
+  setCustOn(false);
+  saveMode(m);
+  for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; }
+  eyebrow(); fleetTabs(); renderSettings(); renderHome();
+  const b = $('p-settings').querySelector('[data-fleetmode]'); if (b) b.focus();
+});
+$('p-settings').addEventListener('change', (e) => { onFleetSettingsChange(e); });
 $('shGear').addEventListener('click', () => show(tab === 'settings' ? lastTab : 'settings'));
 
 // Flipped inside Job_Board (Jobs tab): keep Home and Settings in step
