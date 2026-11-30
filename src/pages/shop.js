@@ -911,7 +911,7 @@ function renderHome() {
   if (ask) { $('shEyebrow').textContent = 'Garage Terminal'; box.innerHTML = modeHtml(); return; }
   fleetTabs();
   if (fleetEnabled()) reconcileJobs();
-  if (fleetOn()) { const sc = box.scrollTop; box.innerHTML = sideSwitchHtml() + fleetHomeHtml(); box.scrollTop = sc; return; }
+  if (fleetOn()) { const sc = box.scrollTop; box.innerHTML = sideSwitchHtml() + fleetHomeHtml(); box.scrollTop = sc; maybeTour(); return; }
 
   const today = dayKey();
   const cust = custOn();
@@ -1021,13 +1021,84 @@ function renderHome() {
 
 
 // ---------- guided tour + guide (first time, and Settings → Help) -----------------------------
-// Owner and employee tours differ; each is marked done per account and role on this device.
+// Owner and employee tours differ, and so do Fleet only and Shop + Fleet; each is marked done per
+// account, role and mode on this device (Shop or home garage keeps the original key).
 const GUIDE = '/shop/guide';
-const tourKey = () => 'gt-tour-v1-' + (user ? user.uid : '') + (shopOf ? '-member' : '-owner');
+const tourMode = () => (bothSides() ? '-both' : fleetEnabled() ? '-fleet' : '');
+const tourKey = () => 'gt-tour-v1-' + (user ? user.uid : '') + (shopOf ? '-member' : '-owner') + tourMode();
 const tourDone = () => { try { return localStorage.getItem(tourKey()) === 'done'; } catch { return true; } };
 const markTour = () => { try { localStorage.setItem(tourKey(), 'done'); } catch { /* private window */ } };
 const tabBtn = (t) => () => { const b = document.querySelector(`.sh-tabs [data-tab="${t}"]`); return b && !b.hidden ? b : null; };
+// Fleet: who's looking. An operator (no "See every unit") sees only their units; managing = unit numbers and who runs what.
+function fleetWho() {
+  const role = shopOf ? shopOf.role : 'owner';
+  const P = shopOf ? { ...(ROLES[role] || ROLES.operator).perms, ...(shopOf.perms || {}) } : {};
+  return { role, op: !!shopOf && !P.allUnits, manage: !shopOf || !!P.assignUnits, inv: !shopOf || !!P.inventory };
+}
+// The Fleet side's steps (Fleet only, and the Fleet half of Shop + Fleet)
+function fleetSideSteps(both) {
+  const { op, manage } = fleetWho(), side = both ? 'fleet' : undefined;
+  const steps = [];
+  steps.push({ side, tab: 'home', target: both ? '.sh-side [data-side="fleet"]' : tabBtn('home'), title: both ? 'The Fleet side' : 'Home: the fleet today', text: op
+    ? '<p><b>Your units</b> at the top, then anything due on them, readings still waiting and units out of service. Tap a card to open the unit.</p>'
+    : `<p>Overdue, due soon and out of service at a glance, then <b>Maintenance</b> (open issues and services due), <b>Readings</b> (who's in and who's late) and units out of service.</p>${both ? '<p>The number on the Fleet button counts "Don\'t run it" issues and overdue units, so you see them from the Shop side too.</p>' : ''}` });
+  steps.push({ side, tab: 'units', target: tabBtn('units'), title: op ? 'Units: yours' : 'Units', text: op
+    ? '<p>The units you run. Open one to save a reading, <b>log an issue</b> or <b>mark it out of service</b>.</p>'
+    : `<p>Every unit with its unit number, hours or miles, and what needs it. Open one for its reading, issues, service schedule${manage ? ', <b>who runs it</b> and its unit number' : ''}, and <b>Maintenance log</b> to log a service.</p>${manage ? '<p><b>+ Add a unit</b> adds a machine; a machine with no hour meter or odometer goes by months and is never asked for readings.</p>' : ''}` });
+  steps.push({ side, tab: 'maint', target: tabBtn('maint'), title: 'Maintenance', text: `<p><b>Open issues</b> first ("Don't run it" at the top), then <b>services due</b> and units out of service.</p>${both && !op
+    ? '<p>On an issue, <b>Start a job</b> makes a shop job for the unit (no customer, never invoiced), or <b>Add to a job</b> puts it on one already open. When the job is marked Done, the issue is fixed and the unit goes back in service.</p>'
+    : '<p>Tap a service to open that unit\'s maintenance log; tap an issue to open the unit and mark it fixed.</p>'}` });
+  steps.push({ side, tab: 'readings', target: tabBtn('readings'), title: 'Readings', text: `<p>${op ? 'Your units' : 'Every unit'} in one list: type the hour meter or odometer and tap <b>Save</b>; the cursor moves to the next one. <b>Report an issue</b> is on each unit.</p><p>${shopOf ? 'On reading days you get an email listing your units still waiting for a reading.' : 'On reading days, whoever runs each unit gets an email; you can get one when readings are late.'}</p>` });
+  return steps;
+}
+function fleetTourSteps() {
+  const { op, inv } = fleetWho();
+  const name = shopOf ? shopOf.shopName || 'the fleet' : myShopName();
+  const steps = [{ tab: 'home', title: shopOf ? `Welcome to ${esc(name)}` : 'Welcome to Fleet mode',
+    text: shopOf ? `<p>A quick look around. You're signed in as <b>${esc(roleLabel(shopOf.role))}</b>${op ? ', so you see the units you run' : ''}.</p>`
+      : '<p>Your tractors, trucks and equipment as a fleet: unit numbers, hours and miles on a schedule, issues, and maintenance across every unit. A one-minute look around.</p>' }];
+  steps.push(...fleetSideSteps(false));
+  if (!op) {
+    steps.push({ tab: 'parts', target: tabBtn('parts'), title: 'Parts', text: inv ? '<p>Your inventory: scan barcodes, mark parts ordered and received, and keep a supplier list.</p>' : '<p>See what\'s on the shelf.</p>' });
+    steps.push({ tab: 'tools', target: tabBtn('tools'), title: 'Tools', text: '<p>Spark Plug Finder, Torque Chart, Fuel Mix and Tap Drill Chart. They work with no signal too.</p>' });
+  }
+  steps.push({ target: '#shGear', title: 'Settings', text: shopOf
+    ? '<p>Your account, <b>Switch to my own garage</b> for your own machines, and Sign out.</p>'
+    : '<p><b>Team</b>: add people, give them a role and the units they run. <b>Fleet: hours and miles</b>: reading days, the time and estimates. <b>Fleet: emails</b>: reminders and late alerts. Turn on <b>Shop mode</b> too and you get a Shop | Fleet switch.</p>' });
+  steps.push({ title: 'That\'s the tour', text: '<p>Take it again any time from <b>Settings → Help</b>. The step-by-step guide has pictures of each Fleet screen.</p>', link: { href: GUIDE + '#fleet', label: 'Open the guide ↗' } });
+  return steps;
+}
+// Shop + Fleet: the switch, the Fleet side, then the Shop side and what both share
+function bothTourSteps() {
+  const emp = !!shopOf, P = (shopOf && shopOf.perms) || {};
+  const steps = [{ tab: 'home', title: emp ? `Welcome to ${esc(shopOf.shopName || 'the shop')}` : 'Shop and Fleet together',
+    text: emp ? `<p>You're signed in as <b>${esc(roleLabel(shopOf.role))}</b>, so you work both sides: customer jobs in the shop and the company's own units in the fleet.</p>`
+      : '<p>Customer jobs on one side, your own units on the other, one team and one parts shelf. A quick look at both.</p>' }];
+  steps.push({ tab: 'home', target: '.sh-side', title: 'Shop | Fleet', text: `<p>This switch at the top of Home changes sides. Each side has its own tabs; <b>Parts</b> and <b>Tools</b> are shared.</p><p>${emp ? 'Settings → <b>Opens on</b> picks' : 'Settings → What you use it for → <b>Opens on</b> picks'} the side the app opens on.</p>` });
+  steps.push(...fleetSideSteps(true));
+  steps.push({ side: 'shop', tab: 'jobs', target: tabBtn('jobs'), title: 'The Shop side: Jobs', text: emp
+    ? '<p>Your customer jobs and fleet repairs. Open a job for its checklist; <b>tick tasks</b> as you finish them and clock in on the job.</p><p>A fleet repair has the unit at the top and never goes on an invoice.</p>'
+    : '<p>Customer jobs, and fleet repairs started from an issue (marked <b>My equipment</b>, never invoiced). Each job has a checklist, parts, labor and the time clock.</p>' });
+  if (tabBtn('schedule')()) steps.push({ side: 'shop', tab: 'schedule', target: tabBtn('schedule'), title: 'Schedule', text: '<p>What\'s <b>coming in</b>, <b>going back</b> and <b>promised</b>, four weeks or a month at a time.</p>' });
+  steps.push({ side: 'shop', tab: 'machines', target: tabBtn('machines'), title: 'Machines', text: '<p>Customers\' machines with every visit. Your own units are on the Fleet side.</p>' });
+  steps.push({ tab: 'parts', target: tabBtn('parts'), title: 'Parts: one shelf', text: emp && !P.inventory ? '<p>See what\'s on the shelf. Parts used on a job, customer or fleet, come off here.</p>' : '<p>One inventory for both sides: parts used on customer jobs and fleet repairs come off the same shelf.</p>' });
+  steps.push({ tab: 'tools', target: tabBtn('tools'), title: 'Tools', text: '<p>Spark Plug Finder, Torque Chart, Fuel Mix and Tap Drill Chart. They work with no signal too.</p>' });
+  steps.push({ target: '#shGear', title: 'Settings', text: emp
+    ? '<p><b>Opens on</b>: Shop, Fleet or the side you used last. Also your account and Sign out.</p>'
+    : '<p><b>What you use it for</b>: the Shop and Fleet switches and Opens on. <b>Team</b>: one team for both; each role shows (Shop), (Fleet) or (Shop + Fleet). The emails sit together at the bottom.</p>' });
+  steps.push({ title: 'That\'s the tour', text: '<p>Take it again any time from <b>Settings → Help</b>. The step-by-step guide has pictures of each screen.</p>', link: { href: GUIDE + '#both', label: 'Open the guide ↗' } });
+  return steps;
+}
+// switch sides for the tour (the step then opens its tab)
+function tourSide(x) {
+  if (!bothSides() || savedSide() === x) return;
+  sidePicked = x;
+  try { localStorage.setItem(sideKey(), x); } catch { /* this visit only */ }
+  eyebrow(); fleetTabs(); schedTabShown(); renderHome();
+}
 function tourSteps() {
+  if (bothSides()) return bothTourSteps();
+  if (fleetEnabled()) return fleetTourSteps();
   const cust = custOn(), emp = !!shopOf, P = (shopOf && shopOf.perms) || {};
   const clockCard = () => document.querySelector('#p-home section[aria-label="Shop clock"]');
   const steps = [];
@@ -1058,19 +1129,19 @@ function tourSteps() {
 }
 function runTour() {
   if (tourOpen()) return;
-  const back = tab;
-  startTour({ steps: tourSteps(), show: (t) => show(t), onEnd: () => { markTour(); show(back === 'settings' ? 'settings' : 'home'); } });
+  const back = tab, was = bothSides() ? savedSide() : '';
+  startTour({ steps: tourSteps(), show: (t) => show(t), side: tourSide, onEnd: () => { markTour(); if (was) tourSide(was); show(back === 'settings' ? 'settings' : 'home'); } });
 }
 let tourChecked = false;
 function maybeTour() {
-  if (tourChecked || !user || access !== 'ok' || fleetOn() || !records || !projects || loadErr || pendingInvite || modeAsked || (!shopOf && !shopDocSeen)) return;
+  if (tourChecked || !user || access !== 'ok' || !records || !projects || loadErr || pendingInvite || modeAsked || (!shopOf && !shopDocSeen)) return;
   tourChecked = true;
-  if (!tourDone()) setTimeout(() => { if (tab === 'home') runTour(); }, 400);
+  if (!tourDone()) setTimeout(() => { if (tab === 'home') runTour(); else tourChecked = false; }, 400); // not on Home yet: try again when it is
 }
 function helpSection() {
   return `<section class="sh-set" aria-labelledby="h-help"><h2 class="sh-h2" id="h-help">Help</h2>
-    <div class="sh-help"><button type="button" class="sh-btn ghost" data-tour-start>Take the tour</button><a class="sh-btn ghost" href="${GUIDE}" target="_blank" rel="noopener">Step-by-step guide</a></div>
-    <p class="sh-foot" style="margin:0">The tour points out each tab and button. The guide has pictures of each screen${shopOf ? '' : ', for you and your employees'}.</p>
+    <div class="sh-help"><button type="button" class="sh-btn ghost" data-tour-start>Take the tour</button><a class="sh-btn ghost" href="${GUIDE}${bothSides() ? '#both' : fleetEnabled() ? '#fleet' : ''}" target="_blank" rel="noopener">Step-by-step guide</a></div>
+    <p class="sh-foot" style="margin:0">The tour points out each tab and button. The guide has pictures of each screen${shopOf ? '' : fleetEnabled() ? ', for you and your team' : ', for you and your employees'}.</p>
     ${signInHelp()}</section>`;
 }
 // Settings → Help → How signing in works (Google, email link, optional password; src/lib/signin.js)
@@ -1771,6 +1842,7 @@ $('p-settings').addEventListener('click', (e) => {
   if (!e.target.closest('[data-shopmode]')) return;
   if (shopOf) return;
   setCustOn(!custOn());
+  tourChecked = false; // a new combination (Shop, or Shop + Fleet) has its own first-time tour
   saveMode(custOn() ? 'shop' : 'home');
   if (custOn()) setTimeout(() => showPaid('shop'), 0);
   if (custOn() && fleetFlag) { sidePicked = 'shop'; try { localStorage.setItem(sideKey(), 'shop'); } catch { /* fine */ } }
@@ -1789,6 +1861,7 @@ $('p-settings').addEventListener('click', (e) => {
   if (onFleetSettingsClick(e)) return;
   if (!e.target.closest('[data-fleetmode]') || !fleetAllowed()) return;
   fleetFlag = !fleetFlag;
+  tourChecked = false; // Fleet, and Shop + Fleet, have their own first-time tours
   // Fleet is its own switch now (the older appMode 'fleet' becomes 'home' + fleet)
   setDoc(doc(db, 'logbook', user.uid, 'trackerSettings', 'shop'), { fleet: fleetFlag, ...(appMode === 'fleet' ? { appMode: 'home' } : {}) }, { merge: true }).catch(() => {});
   if (appMode === 'fleet') appMode = 'home';
