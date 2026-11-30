@@ -26,7 +26,7 @@ import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
-import { fleetHomeHtml, fleetSettingsHtml, initFleet, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
+import { fleetAttention, fleetHomeHtml, fleetSettingsHtml, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -45,11 +45,34 @@ let appMode = '';        // '' = not known yet
 let shopDocSeen = false; // the owner's trackerSettings/shop has been read once
 let modeAsked = false;   // the question is on screen
 let modeWait = 0;
-// Fleet mode (appMode 'fleet', shop-fleet.js) is a private beta: only the sysop sees or can pick it.
+// Fleet mode (shop-fleet.js) is a private beta: only the sysop sees or can turn it on.
+// Shop mode and Fleet mode are separate switches. Fleet is saved on the account (trackerSettings/shop.fleet;
+// the older appMode 'fleet' means Fleet on, Shop off). With both on, a Shop | Fleet switch on Home picks
+// the side (per device, gt-side-<uid>). fleetOn() = the Fleet side is showing.
+// Team members get the owner's switches through shops/{owner}.options.fleet / .shop (syncShop) and see
+// the sides their role belongs to (ROLE_SIDES): Tech and Front counter the Shop, Operators the Fleet,
+// Mechanics and Managers both (with the switch). Fleet managers the Fleet.
 let sysop = false;
+let fleetFlag = false; // the owner's Fleet mode switch
 const fleetAllowed = () => sysop && !shopOf;
-// A fleet's team members get Fleet mode from the owner (shops/{owner}.options.fleet, written by syncShop).
-const fleetOn = () => (shopOf ? shopOpts.fleet === true : appMode === 'fleet' && fleetAllowed());
+// the first side is the role's own: it's offered when that side is on (Manager and Mechanic also see the other)
+const ROLE_SIDES = { tech: ['shop'], counter: ['shop'], manager: ['shop', 'fleet'], operator: ['fleet'], mechanic: ['fleet', 'shop'], fleetmgr: ['fleet'] };
+function memberSides() {
+  const want = ROLE_SIDES[shopOf.role] || ['shop'];
+  const open = want.filter((x) => (x === 'fleet' ? shopOpts.fleet === true : shopOpts.shop !== false));
+  return open.length ? open : [want[0] === 'fleet' && shopOpts.fleet !== true ? 'shop' : want[0]];
+}
+const fleetEnabled = () => (shopOf ? memberSides().includes('fleet') : fleetFlag && fleetAllowed());
+const shopEnabled = () => (shopOf ? memberSides().includes('shop') : custOn());
+const bothSides = () => fleetEnabled() && shopEnabled();
+const sideKey = () => 'gt-side-' + (user ? user.uid : '');
+const savedSide = () => { try { return localStorage.getItem(sideKey()) === 'fleet' ? 'fleet' : 'shop'; } catch { return 'shop'; } };
+const fleetOn = () => fleetEnabled() && (!shopEnabled() || savedSide() === 'fleet');
+function setSide(x) {
+  try { localStorage.setItem(sideKey(), x); } catch { /* this visit only */ }
+  eyebrow(); fleetTabs(); schedTabShown();
+  if (tab !== 'home') show('home'); else renderHome();
+}
 const deviceModeSet = () => { try { return localStorage.getItem('jb-customers') !== null; } catch { return true; } };
 // Shop mode (jb-customers) is one setting per device, shared by the Logbook and Job_Board, so remember
 // whose it is (gt-mode-uid): when another account signs in on this device, its own answer applies.
@@ -75,7 +98,8 @@ function needMode() {
 function setMode(m) {
   modeAsked = false;
   setCustOn(m === 'shop');
-  saveMode(m);
+  if (m === 'fleet') { fleetFlag = true; saveMode('home'); if (user) setDoc(doc(db, 'logbook', user.uid, 'trackerSettings', 'shop'), { fleet: true }, { merge: true }).catch(() => {}); }
+  else saveMode(m);
   for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; } // they read Shop mode when they open
   eyebrow();
   renderHome(); // (the tour starts from Home once the mode is set: maybeTour)
@@ -88,7 +112,16 @@ function modeHtml() {
     ${fleetAllowed() ? '<button type="button" class="sh-modecard" data-mode="fleet"><b>A fleet <small class="sh-beta">private beta</small></b><span>A farm\'s tractors, a company\'s trucks: unit numbers, hours and miles on a schedule, maintenance across the fleet.</span></button>' : ''}
     <p class="sh-foot">You can change this any time in Settings → Shop mode.</p></div>`;
 }
-const eyebrow = () => { const el = $('shEyebrow'); if (el) el.textContent = shopOf ? (shopOf.shopName || 'Shop') : fleetOn() ? 'Garage Terminal · Fleet' : custOn() ? 'Garage Terminal · Shop' : 'Garage Terminal'; };
+const eyebrow = () => { const el = $('shEyebrow'); if (el) el.textContent = shopOf ? (shopOf.shopName || 'Shop') + (bothSides() ? (fleetOn() ? ' · Fleet' : ' · Shop') : '') : fleetOn() ? 'Garage Terminal · Fleet' : custOn() ? 'Garage Terminal · Shop' : 'Garage Terminal'; };
+// Shop + Fleet: the switch at the top of Home (the Fleet side's badge = what needs a look there)
+function sideSwitchHtml() {
+  if (!bothSides()) return '';
+  const f = fleetOn();
+  const n = f ? 0 : fleetAttention();
+  return `<div class="sh-side" role="group" aria-label="Show the shop or the fleet">
+    <button type="button" data-side="shop" aria-pressed="${!f}">Shop</button>
+    <button type="button" data-side="fleet" aria-pressed="${f}">Fleet${n ? ` <span class="sh-sidedot" aria-label="${n} need a look">${n}</span>` : ''}</button></div>`;
+}
 // Fleet mode's tabs: Home · Units · Maintenance · Readings · Parts · Tools (no Jobs, Schedule or Machines)
 function fleetTabs() {
   const f = fleetOn();
@@ -238,8 +271,9 @@ const ROLES = {
   mechanic: { fleet: true, label: 'Mechanic', perms: { prices: false, phones: false, inventory: true, settings: false, deleteJobs: false, approveTime: false }, does: 'Every unit: logs services, issues and parts' },
   fleetmgr: { fleet: true, label: 'Fleet manager', perms: { prices: true, phones: true, inventory: true, settings: true, deleteJobs: true, approveTime: true }, does: 'Runs the fleet with you: every unit, unit numbers and who runs what' },
 };
-const roleKeys = () => Object.keys(ROLES).filter((k) => !!ROLES[k].fleet === fleetOn());
-const defaultRole = () => (fleetOn() ? 'operator' : 'tech');
+// the roles the owner can give: those whose side is switched on
+const roleKeys = () => Object.keys(ROLES).filter((k) => ((ROLE_SIDES[k] || ['shop'])[0] === 'fleet' ? fleetEnabled() : shopEnabled()));
+const defaultRole = () => (shopEnabled() ? 'tech' : 'operator');
 const PERMS = [['prices', 'See prices, invoices and totals'], ['phones', "See customers' phone, email and address"], ['inventory', 'Add and edit inventory parts'], ['settings', 'Change shop info'], ['deleteJobs', 'Delete jobs'], ['approveTime', "Approve employees' time"]];
 const roleDefaults = () => Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, { ...r.perms }]));
 const permsOf = (role) => ({ ...ROLES.tech.perms, ...((team.roles || {})[role] || (ROLES[role] || ROLES.tech).perms) });
@@ -267,12 +301,16 @@ const saveTeam = async () => {
 };
 /* Owner: keep shops/{me} and everyone's invites in step with the team list */
 let lastInvites = null;
+let syncWaiting = false; // syncShop was asked for before the owner's settings (name, modes) were in
 async function syncShop() {
   if (!user || shopOf) return;
+  // the shop's name and modes come from trackerSettings/shop: wait for it, or the team's apps
+  // would briefly get the wrong name or mode
+  if (!shopDocSeen) { syncWaiting = true; return; }
   const me = user.uid;
   // the team members can see: names and roles (for Assigned to / Done by), and the options
   const people = [{ id: 'owner', name: String(user.displayName || 'Owner').slice(0, 60), role: 'owner' }, ...team.members.map((m) => ({ id: m.id, name: String(m.name || '').slice(0, 60), role: m.role }))].slice(0, 50);
-  try { await setDoc(doc(db, 'shops', me), { on: !!team.on, name: myShopName().slice(0, 80), people, options: { ...team.options, fleet: fleetOn() }, updatedAt: new Date().toISOString() }); } catch { /* shown via inviteErr below if it matters */ }
+  try { await setDoc(doc(db, 'shops', me), { on: !!team.on, name: myShopName().slice(0, 80), people, options: { ...team.options, fleet: fleetEnabled(), shop: custOn() }, updatedAt: new Date().toISOString() }); } catch { /* shown via inviteErr below if it matters */ }
   if (!team.on && !team.members.length) return;
   const want = new Map(team.members.map((m) => [lower(m.email), m]));
   const had = lastInvites || new Set();
@@ -313,7 +351,7 @@ async function findShop(u) {
   shopOf = { owner: inv.owner, ownerName: inv.ownerName, shopName: inv.shopName, memberId: mem.memberId, role: mem.role, perms: mem.perms || {} };
   // removed, or Employees switched off: drop back to your own data right away
   memberUnsubs.push(onSnapshot(doc(db, 'shops', inv.owner, 'members', u.uid), (d) => { if (!d.exists()) leftShop('You were removed from ' + (inv.shopName || 'the shop') + '.'); else if (shopOf) { const was = JSON.stringify([shopOf.role, shopOf.perms]); shopOf.role = d.data().role; shopOf.perms = d.data().perms || {}; if (was !== JSON.stringify([shopOf.role, shopOf.perms])) { rememberShop(); for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; } renderHome(); } } }, () => leftShop('')));
-  memberUnsubs.push(onSnapshot(doc(db, 'shops', inv.owner), (d) => { const fleetWas = shopOpts.fleet === true; setTimeout(() => { if (shopOf && fleetWas !== (shopOpts.fleet === true)) { listenFleet(fleetOn() ? shopOf.owner : ''); eyebrow(); fleetTabs(); renderHome(); } }, 0); const hidWas = !!shopOpts.hideMine; shopOpts = (d.exists() && d.data().options) || {}; if (shopOf && hidWas !== !!shopOpts.hideMine) { rememberShop(); listen(shopOf.owner); for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; } } peopleOf = (d.exists() && d.data().people) || []; if (!d.exists() || d.data().on !== true) leftShop((inv.shopName || 'The shop') + ' switched Employees off.'); }, () => leftShop('')));
+  memberUnsubs.push(onSnapshot(doc(db, 'shops', inv.owner), (d) => { const sidesWas = JSON.stringify([shopOpts.fleet === true, shopOpts.shop !== false]); setTimeout(() => { if (shopOf && sidesWas !== JSON.stringify([shopOpts.fleet === true, shopOpts.shop !== false])) { listenFleet(fleetEnabled() ? shopOf.owner : ''); eyebrow(); fleetTabs(); schedTabShown(); renderHome(); } }, 0); const hidWas = !!shopOpts.hideMine; shopOpts = (d.exists() && d.data().options) || {}; if (shopOf && hidWas !== !!shopOpts.hideMine) { rememberShop(); listen(shopOf.owner); for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; } } peopleOf = (d.exists() && d.data().people) || []; if (!d.exists() || d.data().on !== true) leftShop((inv.shopName || 'The shop') + ' switched Employees off.'); }, () => leftShop('')));
 }
 let leftMsg = '';
 function leftShop(msg) { if (!shopOf) return; leftMsg = msg; startData(); }
@@ -365,9 +403,9 @@ function listen(uid) {
       if (lastInvites === null && (team.on || team.members.length)) syncShop(); // first load: make sure the invites match the list
       if (tab === 'settings' && !teamEdit) renderSettings();
     }, () => {})] : []),
-    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; shopDocSeen = true; } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
+    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; fleetFlag = v.fleet === true || v.appMode === 'fleet'; shopDocSeen = true; if (syncWaiting) { syncWaiting = false; syncShop(); } } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
   ];
-  listenFleet(fleetOn() || (user && uid === user.uid && sysop) ? uid : '');
+  listenFleet(fleetEnabled() || (user && uid === user.uid && sysop) ? uid : '');
   if (user && uid === user.uid) {
     unsubs.push(onSnapshot(collection(db, 'shops', uid, 'members'), (q) => {
       joinedBy = {}; q.docs.forEach((d) => { const v = d.data() || {}; if (v.memberId) joinedBy[v.memberId] = d.id; });
@@ -387,6 +425,11 @@ initFleet({
   changed: () => { renderHome(); if (tab === 'settings' && !teamEdit) renderSettings(); },
   // who's using the app ('owner', or their member id + role) and the people units can be assigned to
   me: () => (shopOf ? { id: shopOf.memberId, role: shopOf.role } : { id: 'owner', role: 'owner' }),
+  projects: () => projects,
+  setSide: (x) => setSide(x),
+  // fleet repairs as shop jobs: needs Shop mode, and a role that works in the shop's own jobs
+  canStartJobs: () => shopEnabled() && (!shopOf || ['manager', 'mechanic', 'fleetmgr'].includes(shopOf.role)) && !(shopOf && shopOpts.hideMine),
+  openJob: (id) => { if (fleetOn()) setSide('shop'); show('jobs'); frameFor('jobs').src = FRAMES.jobs + '&job=' + encodeURIComponent(id); },
   people: () => (shopOf ? peopleOf : [{ id: 'owner', name: (user && user.displayName) || 'You', role: 'owner' }, ...(team.on ? team.members : []).map((m) => ({ id: m.id, name: m.name, role: m.role }))]),
 });
 
@@ -457,7 +500,7 @@ let schedShift = 0;  // 4 weeks: weeks moved from this week; month: months moved
 const weekStart = (k) => { const d = new Date(k + 'T12:00:00'); return addDays(k, -d.getDay()); };
 function schedTabShown() {
   const b = document.querySelector('.sh-tabs [data-tab="schedule"]');
-  const on = custOn() && !fleetOn();
+  const on = shopEnabled() && !fleetOn();
   if (b) b.hidden = !on;
   if (!on && tab === 'schedule') show('home');
 }
@@ -814,7 +857,7 @@ function renderHome() {
   if (!records || !projects) { box.innerHTML = '<p class="sh-muted sh-pad">Loading your shop…</p>'; return; }
   if (!shopOf && !shopDocSeen) {
     // wait for the account's saved mode (a moment); never longer than 3 s
-    if (!modeWait) modeWait = setTimeout(() => { shopDocSeen = true; renderHome(); }, 3000);
+    if (!modeWait) modeWait = setTimeout(() => { shopDocSeen = true; if (syncWaiting) { syncWaiting = false; syncShop(); } renderHome(); }, 3000);
     box.innerHTML = '<p class="sh-muted sh-pad">Loading your shop…</p>'; return;
   }
   const ask = modeAsked || needMode();
@@ -826,7 +869,8 @@ function renderHome() {
   schedTabShown();
   if (ask) { $('shEyebrow').textContent = 'Garage Terminal'; box.innerHTML = modeHtml(); return; }
   fleetTabs();
-  if (fleetOn()) { const sc = box.scrollTop; box.innerHTML = fleetHomeHtml(); box.scrollTop = sc; return; }
+  if (fleetEnabled()) reconcileJobs();
+  if (fleetOn()) { const sc = box.scrollTop; box.innerHTML = sideSwitchHtml() + fleetHomeHtml(); box.scrollTop = sc; return; }
 
   const today = dayKey();
   const cust = custOn();
@@ -927,8 +971,8 @@ function renderHome() {
   const inShop = shopOf ? `<p class="sh-foot" style="margin:0">You're in <b>${esc(shopOf.shopName || 'the shop')}</b> as ${esc((ROLES[shopOf.role] || ROLES.tech).label)}.</p>`
     : awayFrom ? `<p class="sh-foot" style="margin:0">Your own garage · <button type="button" class="sh-linkbtn" style="color:var(--accent);min-height:0;font-size:inherit" data-toshop>Switch to ${esc(awayFrom.shopName || 'the shop')}</button></p>` : '';
   // your own garage (Shop mode off): your machines' maintenance comes before parts
-  box.innerHTML = note + inShop + shopClockHtml() + approveHtml + myJobs + clock + stats + schedHtml + comingHtml
-    + (shopOf ? partsHtml : cust ? partsHtml + dueHtml : dueHtml + partsHtml)
+  box.innerHTML = sideSwitchHtml() + note + inShop + (fleetEnabled() ? shopSideFleetHtml() : '') + shopClockHtml() + approveHtml + myJobs + clock + stats + schedHtml + comingHtml
+    + (shopOf || fleetEnabled() ? partsHtml : cust ? partsHtml + dueHtml : dueHtml + partsHtml) // with Fleet on, your machines are its units (Fleet side)
     + `<p class="sh-foot">Beta: Jobs, Machines and Parts are your Job_Board and Logbook, so everything you do there shows here.</p>`;
   box.scrollTop = scroll;
   maybeTour();
@@ -1085,8 +1129,8 @@ $('p-tools').addEventListener('click', (e) => {
 // ---------- settings ---------------------------------------------------------------------
 
 function teamSection() {
-  const fl = fleetOn();
-  const word = fl ? 'fleet' : 'shop';
+  const fl = fleetEnabled();
+  const word = fl && !shopEnabled() ? 'fleet' : 'shop';
   if (shopOf) {
     return `<section class="sh-set" aria-labelledby="h-team"><h2 class="sh-h2" id="h-team">Your ${word}</h2>
       <p class="sh-setnow">You're in ${esc(shopOf.shopName || 'the shop')} as ${esc((ROLES[shopOf.role] || ROLES.tech).label)}.</p>
@@ -1113,7 +1157,7 @@ function teamSection() {
       <span class="sh-pill ${joinedBy[m.id] ? 'ok' : inviteErr[m.id] ? 'over' : 'warn'}">${joinedBy[m.id] ? 'Joined' : inviteErr[m.id] ? 'Problem' : 'Invited'}</span></button>
       ${inviteErr[m.id] ? `<p class="sh-foot" style="margin:-2px 0 4px;color:var(--danger)">${esc(m.name)}: ${esc(inviteErr[m.id])}</p>` : joinedBy[m.id] ? '' : `<div class="sh-invrow"><a class="sh-btn ghost" href="${esc(inviteMail(m))}">Email the invite</a><button type="button" class="sh-btn ghost" data-copyinv="${esc(m.id)}">Copy invite</button></div>`}`;
   const can = (role) => PERMS.filter(([k]) => permsOf(role)[k]).map(([, l]) => l.toLowerCase()).join(', ') || 'nothing more';
-  const form = (m) => { const role = (m && ROLES[m.role] && !!ROLES[m.role].fleet === fl && m.role) || defaultRole();
+  const form = (m) => { const role = (m && roleKeys().includes(m.role) && m.role) || defaultRole();
     const unitsBox = fl ? `<fieldset class="sh-roles fl-assign"><legend>Units ${m ? esc(m.name || 'they') : 'they'} run</legend>${unitsForAssign().map((u) => `<label class="fl-check"><input type="checkbox" name="unit" value="${esc(u.id)}" ${m && u.assigned.includes(m.id) ? 'checked' : ''}> <span class="fl-unit">${esc(u.unit || '—')}</span> ${esc(u.name)}${u.others ? ` <span class="sh-sub">· ${esc(u.others)}</span>` : ''}</label>`).join('') || '<p class="sh-foot" style="margin:0">No units yet.</p>'}
       <p class="sh-foot" style="margin:0">Operators see only these units. A unit can have more than one person.</p></fieldset>` : '';
     return `<form class="sh-teamform" data-teamform="${m ? esc(m.id) : 'new'}">
@@ -1128,7 +1172,7 @@ function teamSection() {
   const editing = teamEdit && teamEdit !== 'new' ? team.members.find((m) => m.id === teamEdit) : null;
   if (fl) {
     return `<section class="sh-set" aria-labelledby="h-team">${head}
-    <div class="sh-card sh-person" style="cursor:default"><span class="sh-av own">${esc(initials(me))}</span><span style="flex:1;min-width:0"><b>${esc(me)}</b><span class="sh-sub">Owner · the fleet's data is on your account</span></span></div>
+    <div class="sh-card sh-person" style="cursor:default"><span class="sh-av own">${esc(initials(me))}</span><span style="flex:1;min-width:0"><b>${esc(me)}</b><span class="sh-sub">Owner · the data is on your account</span></span></div>
     ${team.members.map((m) => (editing && editing.id === m.id ? form(m) : row(m))).join('')}
     ${teamEdit === 'new' ? form(null) : '<button type="button" class="sh-btn ghost" data-teamadd>+ Add a person</button>'}
     <p class="sh-foot" style="margin:0">Each person signs in at garageterminal.com/shop with the email you entered here (Google, an email link or a password), then taps Join.</p>
@@ -1454,18 +1498,18 @@ $('p-settings').addEventListener('click', (e) => {
 // Settings → Fleet mode (sysop only while it's a private beta): the switch, then its settings
 function fleetModeSection() {
   if (!fleetAllowed()) return '';
-  const on = fleetOn();
+  const on = fleetFlag;
   return `<section class="sh-set" aria-labelledby="h-fleetmode"><div class="sh-setrow"><h2 class="sh-h2" id="h-fleetmode">Fleet mode <small class="sh-beta">private beta</small></h2>
       <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-fleetmode" data-fleetmode><span></span></button></div>
-    <p class="sh-setnow">${on ? 'On: Home, Units and Readings are set up for a fleet. Only you can see this.' : 'Off. For a farm\'s tractors or a company\'s trucks: unit numbers, hours and miles on a schedule, maintenance across the fleet. Only you can see this.'}</p></section>`
+    <p class="sh-setnow">${on ? (custOn() ? 'On, with Shop mode: the <b>Shop | Fleet</b> switch on Home flips between them. Only you can see this.' : 'On: Home, Units and Readings are set up for a fleet. Only you can see this.') : 'Off. For a farm\'s tractors or a company\'s trucks: unit numbers, hours and miles on a schedule, maintenance across the fleet. Only you can see this.'}</p></section>`
     + (on ? fleetSettingsHtml() : '');
 }
 // Employees shows only with Shop mode on, Team only with Fleet mode on (people in someone else's shop or
 // fleet always see theirs). Switching the mode off hides it; the team and their access stay as they were.
-const teamShown = () => !!(shopOf || awayFrom || fleetOn() || custOn());
+const teamShown = () => !!(shopOf || awayFrom || fleetEnabled() || custOn());
 function renderSettings() {
-  const on = custOn() && !fleetOn();
-  $('p-settings').innerHTML = accountSection() + helpSection() + fleetModeSection() + (shopOf || fleetOn() ? '' : `<section class="sh-set" aria-labelledby="h-shopmode">
+  const on = shopEnabled();
+  $('p-settings').innerHTML = accountSection() + helpSection() + fleetModeSection() + (shopOf ? '' : `<section class="sh-set" aria-labelledby="h-shopmode">
       <div class="sh-setrow">
         <h2 class="sh-h2" id="h-shopmode">Shop mode</h2>
         <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-shopmode" data-shopmode><span></span></button>
@@ -1490,7 +1534,7 @@ function renderSettings() {
       </details>
     </section>`) + `
     ${teamShown() ? teamSection() : ''}
-    ${fleetOn() ? '' : clocksSection()}
+    ${on ? clocksSection() : ''}
     ${on && (!shopOf || shopOf.perms.settings) ? `<section class="sh-set" aria-labelledby="h-limit">
       <h2 class="sh-h2" id="h-limit">Daily job limit</h2>
       <form class="sh-limit" data-limit><label for="shLimit" class="sh-foot" style="margin:0">Scheduling warns when a day already has this many jobs coming in (drop-offs and pickups). It never blocks. Leave empty for no limit.</label>
@@ -1527,7 +1571,7 @@ $('p-settings').addEventListener('submit', async (e) => {
     if (id === 'new') team.members.push({ id: newId, name, email, role, perms, status: 'added', addedAt: new Date().toISOString() });
     else { const was = team.members.find((m) => m.id === id); if (was && lower(was.email) !== email) await dropMember(was); Object.assign(was || {}, { name, email, role, perms }); }
     teamEdit = null;
-    if (fleetOn()) setAssignments(id === 'new' ? newId : id, unitIds).catch(() => {});
+    if (fleetEnabled()) setAssignments(id === 'new' ? newId : id, unitIds).catch(() => {});
     try { await saveTeam(); } catch (err) { renderSettings(); $('p-settings').querySelector('.sh-set:nth-of-type(2) .sh-foot')?.append(" Couldn't save: " + (err.message || err.code)); return; }
     renderSettings();
     return;
@@ -1611,7 +1655,7 @@ $('p-settings').addEventListener('click', (e) => {
     const id = t('[data-teamremove]').dataset.teamremove; const m = team.members.find((x) => x.id === id);
     if (m && t('[data-teamremove]').dataset.sure !== '1') { const b = t('[data-teamremove]'); b.dataset.sure = '1'; b.textContent = `Tap again to remove ${m.name || 'them'}`; return; }
     if (m) dropMember(m);
-    if (m && fleetOn()) setAssignments(id, []).catch(() => {});
+    if (m && fleetEnabled()) setAssignments(id, []).catch(() => {});
     team.members = team.members.filter((x) => x.id !== id); teamEdit = null; saveTeam().catch(() => {}); renderSettings(); return;
   }
   if (!e.target.closest('[data-shopmode]')) return;
@@ -1632,9 +1676,12 @@ $('p-settings').addEventListener('click', (e) => { if (e.target.closest('[data-u
 $('p-settings').addEventListener('click', (e) => {
   if (onFleetSettingsClick(e)) return;
   if (!e.target.closest('[data-fleetmode]') || !fleetAllowed()) return;
-  const m = fleetOn() ? 'home' : 'fleet';
-  setCustOn(false);
-  saveMode(m);
+  fleetFlag = !fleetFlag;
+  // Fleet is its own switch now (the older appMode 'fleet' becomes 'home' + fleet)
+  setDoc(doc(db, 'logbook', user.uid, 'trackerSettings', 'shop'), { fleet: fleetFlag, ...(appMode === 'fleet' ? { appMode: 'home' } : {}) }, { merge: true }).catch(() => {});
+  if (appMode === 'fleet') appMode = 'home';
+  if (fleetFlag && custOn()) try { localStorage.setItem(sideKey(), 'fleet'); } catch { /* fine */ }
+  listenFleet(fleetFlag ? user.uid : '');
   for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; }
   eyebrow(); fleetTabs(); renderSettings(); renderHome();
   if (team.on || team.members.length) syncShop(); // the team's apps follow (shops/{me}.options.fleet)

@@ -411,3 +411,10 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 .fl-people button[aria-pressed="true"] { border: 2px solid var(--accent); background: #2a2019; }
 .fl-assign { display: flex; flex-direction: column; gap: 2px; }
 .fl-assign .fl-check { min-height: 44px; }
+
+/* Shop + Fleet: the switch at the top of Home */
+.sh-side { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: #0f1311; border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+.sh-side button { min-height: 42px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: 600 15px var(--f-body); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.sh-side button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.sh-sidedot { min-width: 20px; height: 20px; border-radius: 99px; background: var(--danger); color: #1a0f08; font: 700 11px var(--f-body); display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; }
+.fl-alert { border-color: #7a3b33; background: #241c1a; }
