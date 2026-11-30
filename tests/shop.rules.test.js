@@ -156,6 +156,14 @@ describe("a member using the owner's data", () => {
     await assertFails(setDoc(doc(db, 'logbook', 'ryan', 'trackerSettings', 'shop'), { name: 'Hacked' }, { merge: true }));
   });
 
+  test('Fleet permissions (see every unit, set unit numbers) can be on an invite; other keys still refused', async () => {
+    const OP2 = { ...TECH, allUnits: true, assignUnits: false };
+    await seed(env, (db) => setDoc(doc(db, 'shopInvites', 'ole@example.com'), invite('m3', 'operator', OP2)));
+    await assertSucceeds(join('ole', 'ole@example.com', 'm3', 'operator', OP2));
+    await assertFails(setDoc(doc(as('ryan', 'ryan@example.com'), 'shopInvites', 'x@example.com'), invite('m9', 'operator', { ...TECH, allUnits: 'yes' })));
+    await assertFails(setDoc(doc(as('ryan', 'ryan@example.com'), 'shopInvites', 'x@example.com'), invite('m9', 'operator', { ...TECH, everything: true })));
+  });
+
   test('Fleet: a Mechanic and a Fleet manager are roles the owner can give', async () => {
     const MECH = { ...TECH, inventory: true };
     await seed(env, async (db) => {

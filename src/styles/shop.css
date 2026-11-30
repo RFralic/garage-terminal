@@ -429,3 +429,7 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 /* "‹ Back to …" over Job_Board or the Logbook opened from Fleet (shop.js openFrame) */
 .sh-framebar { flex: none; padding: 6px 12px; border-bottom: 1px solid var(--line); background: #1a201c; }
 .sh-framebar button { min-height: 44px; border: 0; background: none; color: var(--accent); font: 600 16px var(--f-body); cursor: pointer; padding: 0 4px; }
+/* Settings → Team → Edit roles */
+.sh-smallbtn { min-height: 40px; padding: 0 14px; font-size: 14px; }
+.sh-perms .sh-rolename { display: flex; flex-direction: column; align-items: stretch; gap: 4px; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.sh-perms .sh-rolename input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: 16px var(--f-body); }

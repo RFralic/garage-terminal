@@ -294,21 +294,27 @@ let delMsg = ''; // last save result, kept across redraws
 // decide what each role may do. Removing someone, or switching Employees off, cuts access at once.
 // Coming next: 3 Assigned to / Done by, 4 time per person + approval (approveTime: a Tech's time needs the Owner's or a Manager's OK before it goes on an invoice).
 const ROLES = {
-  tech: { label: 'Tech', perms: { prices: false, phones: false, inventory: false, settings: false, deleteJobs: false, approveTime: false }, does: 'Works jobs, clocks in and out, takes parts off the shelf' },
-  counter: { label: 'Front counter', perms: { prices: true, phones: true, inventory: false, settings: false, deleteJobs: false, approveTime: false }, does: 'Books drop-offs and pickups, customers, invoices' },
-  manager: { label: 'Manager', perms: { prices: true, phones: true, inventory: true, settings: true, deleteJobs: true, approveTime: true }, does: 'Runs the shop with you' },
+  tech: { label: 'Tech', perms: { prices: false, phones: false, inventory: false, settings: false, deleteJobs: false, approveTime: false, allUnits: false, assignUnits: false }, does: 'Works jobs, clocks in and out, takes parts off the shelf' },
+  counter: { label: 'Front counter', perms: { prices: true, phones: true, inventory: false, settings: false, deleteJobs: false, approveTime: false, allUnits: false, assignUnits: false }, does: 'Books drop-offs and pickups, customers, invoices' },
+  manager: { label: 'Manager', perms: { prices: true, phones: true, inventory: true, settings: true, deleteJobs: true, approveTime: true, allUnits: true, assignUnits: true }, does: 'Runs the shop with you' },
   // Fleet mode's team (shop-fleet.js): who sees which units is decided in the app (operators: the units
   // assigned to them); the permissions below are what firestore.rules check.
-  operator: { fleet: true, label: 'Operator / Driver', perms: { prices: false, phones: false, inventory: false, settings: false, deleteJobs: false, approveTime: false }, does: 'Logs readings and issues on the units assigned to them' },
-  mechanic: { fleet: true, label: 'Mechanic', perms: { prices: false, phones: false, inventory: true, settings: false, deleteJobs: false, approveTime: false }, does: 'Every unit: logs services, issues and parts' },
-  fleetmgr: { fleet: true, label: 'Fleet manager', perms: { prices: true, phones: true, inventory: true, settings: true, deleteJobs: true, approveTime: true }, does: 'Runs the fleet with you: every unit, unit numbers and who runs what' },
+  operator: { fleet: true, label: 'Operator / Driver', perms: { prices: false, phones: false, inventory: false, settings: false, deleteJobs: false, approveTime: false, allUnits: false, assignUnits: false }, does: 'Logs readings and issues on the units assigned to them' },
+  mechanic: { fleet: true, label: 'Mechanic', perms: { prices: false, phones: false, inventory: true, settings: false, deleteJobs: false, approveTime: false, allUnits: true, assignUnits: false }, does: 'Every unit: logs services, issues and parts' },
+  fleetmgr: { fleet: true, label: 'Fleet manager', perms: { prices: true, phones: true, inventory: true, settings: true, deleteJobs: true, approveTime: true, allUnits: true, assignUnits: true }, does: 'Runs the fleet with you: every unit, unit numbers and who runs what' },
 };
 // the roles the owner can give: those whose side is switched on
 const roleKeys = () => Object.keys(ROLES).filter((k) => ((ROLE_SIDES[k] || ['shop'])[0] === 'fleet' ? fleetEnabled() : shopEnabled()));
 const defaultRole = () => (shopEnabled() ? 'tech' : 'operator');
-const PERMS = [['prices', 'See prices, invoices and totals'], ['phones', "See customers' phone, email and address"], ['inventory', 'Add and edit inventory parts'], ['settings', 'Change shop info'], ['deleteJobs', 'Delete jobs'], ['approveTime', "Approve employees' time"]];
+const PERMS = [['prices', 'See prices, invoices and totals'], ['phones', "See customers' phone, email and address"], ['inventory', 'Add and edit inventory parts'], ['settings', 'Change shop info'], ['deleteJobs', 'Delete jobs'], ['approveTime', "Approve employees' time"], ['allUnits', 'See every unit (off: only the units they run)'], ['assignUnits', 'Set unit numbers and who runs each unit']];
+// which side each permission is about (a role's editor shows its sides' permissions)
+const PERM_SIDE = { prices: 'shop', phones: 'shop', inventory: 'both', settings: 'both', deleteJobs: 'shop', approveTime: 'shop', allUnits: 'fleet', assignUnits: 'fleet' };
+const permsFor = (role) => PERMS.filter(([p]) => PERM_SIDE[p] === 'both' || (ROLE_SIDES[role] || ['shop']).includes(PERM_SIDE[p]) && (PERM_SIDE[p] === 'fleet' ? fleetEnabled() : shopEnabled()));
+// role names: the owner can rename a role (team.labels; members get them in shops/{owner}.options.labels)
+const roleLabel = (k) => String(((shopOf ? (shopOpts.labels || {}) : (team.labels || {}))[k]) || (ROLES[k] || ROLES.tech).label);
+let rolesEdit = false; // Settings → Team → Edit roles open
 const roleDefaults = () => Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, { ...r.perms }]));
-const permsOf = (role) => ({ ...ROLES.tech.perms, ...((team.roles || {})[role] || (ROLES[role] || ROLES.tech).perms) });
+const permsOf = (role) => ({ ...ROLES.tech.perms, ...(ROLES[role] || ROLES.tech).perms, ...((team.roles || {})[role] || {}) });
 const OPTS = [['hideMine', 'Hide My equipment from employees (they see customer jobs only)'], ['assign', 'Assign jobs to people'], ['doneBy', 'Mark who did each task (Done by)'], ['ownTime', 'Each person clocks their own time'], ['approveTime', "Time needs a manager's OK before it goes on an invoice"]];
 let team = { on: false, members: [], roles: roleDefaults(), options: { assign: true, doneBy: true, ownTime: true, approveTime: true } };
 let roleOpen = ''; // the role whose permissions are open in Settings
@@ -342,7 +348,7 @@ async function syncShop() {
   const me = user.uid;
   // the team members can see: names and roles (for Assigned to / Done by), and the options
   const people = [{ id: 'owner', name: String(user.displayName || 'Owner').slice(0, 60), role: 'owner' }, ...team.members.map((m) => ({ id: m.id, name: String(m.name || '').slice(0, 60), role: m.role }))].slice(0, 50);
-  try { await setDoc(doc(db, 'shops', me), { on: !!team.on, name: myShopName().slice(0, 80), people, options: { ...team.options, fleet: fleetEnabled(), shop: custOn() }, updatedAt: new Date().toISOString() }); } catch { /* shown via inviteErr below if it matters */ }
+  try { await setDoc(doc(db, 'shops', me), { on: !!team.on, name: myShopName().slice(0, 80), people, options: { ...team.options, fleet: fleetEnabled(), shop: custOn(), labels: { ...(team.labels || {}) } }, updatedAt: new Date().toISOString() }); } catch { /* shown via inviteErr below if it matters */ }
   if (!team.on && !team.members.length) return;
   const want = new Map(team.members.map((m) => [lower(m.email), m]));
   const had = lastInvites || new Set();
@@ -431,7 +437,7 @@ function listen(uid) {
     // Job_Board's shop info (only the daily drop-off limit is used here)
     ...(user && uid === user.uid ? [onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'team'), (d) => {
       const v = d.exists() ? d.data() || {} : {};
-      team = { on: !!v.on, members: Array.isArray(v.members) ? v.members.filter((m) => m && m.id) : [], roles: { ...roleDefaults(), ...Object.fromEntries(Object.entries(v.roles || {}).filter(([k]) => ROLES[k]).map(([k, p]) => [k, { ...ROLES[k].perms, ...p }])) }, options: { assign: true, doneBy: true, ownTime: true, approveTime: true, ...(v.options || {}) } };
+      team = { labels: v.labels && typeof v.labels === 'object' ? v.labels : {}, on: !!v.on, members: Array.isArray(v.members) ? v.members.filter((m) => m && m.id) : [], roles: { ...roleDefaults(), ...Object.fromEntries(Object.entries(v.roles || {}).filter(([k]) => ROLES[k]).map(([k, p]) => [k, { ...ROLES[k].perms, ...p }])) }, options: { assign: true, doneBy: true, ownTime: true, approveTime: true, ...(v.options || {}) } };
       if (lastInvites === null && (team.on || team.members.length)) syncShop(); // first load: make sure the invites match the list
       if (tab === 'settings' && !teamEdit) renderSettings();
     }, () => {})] : []),
@@ -456,7 +462,8 @@ initFleet({
   openMachine: (id, label) => openFrame('machines', FRAMES.machines + (id ? '&m=' + encodeURIComponent(id) : ''), label),
   changed: () => { renderHome(); if (tab === 'settings' && !teamEdit) renderSettings(); },
   // who's using the app ('owner', or their member id + role) and the people units can be assigned to
-  me: () => (shopOf ? { id: shopOf.memberId, role: shopOf.role } : { id: 'owner', role: 'owner' }),
+  me: () => (shopOf ? { id: shopOf.memberId, role: shopOf.role, perms: { ...(ROLES[shopOf.role] || ROLES.tech).perms, ...(shopOf.perms || {}) } } : { id: 'owner', role: 'owner', perms: {} }),
+  roleLabel: (k) => (k === 'owner' ? 'Owner' : roleLabel(k)),
   projects: () => projects,
   setSide: (x) => setSide(x),
   // opening a unit from the Shop side: show the Fleet side's tabs (without going back to Home)
@@ -883,7 +890,7 @@ function renderHome() {
   if (loadErr) { box.innerHTML = `<p class="sh-empty">Couldn't load ${shopOf ? esc(shopOf.shopName || 'the shop') : 'your shop'}'s ${esc(loadErr)}</p><div class="sh-formbtns"><button type="button" class="sh-btn ghost" data-retry>Try again</button></div>`; return; }
   if (pendingInvite && !inviteLater()) {
     box.innerHTML = `<div class="sh-signin"><h2>Join ${esc(pendingInvite.shopName || 'the shop')}?</h2>
-      <p>${esc(pendingInvite.ownerName || 'The owner')} added you as <b>${esc((ROLES[pendingInvite.role] || ROLES.tech).label)}</b>. Joining opens their shop's jobs, machines and parts here. Your own Logbook stays yours.</p>
+      <p>${esc(pendingInvite.ownerName || 'The owner')} added you as <b>${esc(roleLabel(pendingInvite.role))}</b>. Joining opens their shop's jobs, machines and parts here. Your own Logbook stays yours.</p>
       <button type="button" class="sh-btn" data-join>Join</button><button type="button" class="sh-btn ghost" data-joinlater>Not now</button>
       <p class="sh-foot" id="shJoinMsg" role="status"></p></div>`;
     return;
@@ -1002,7 +1009,7 @@ function renderHome() {
       ${waiting.slice(0, 8).map(({ p, e }) => `<div class="sh-card"><span style="flex:1;min-width:0"><b>${esc(nameOfP(e.by))} · ${dur(tMsOf(e))}</b><span class="sh-sub">${esc([jobNo(p), p.title].filter(Boolean).join(' '))} · ${esc(e.manual ? (e.date || '') : dayKey(e.start))}${e.manual ? ' · added by hand' : ''}${e.note ? ' · ' + esc(e.note) : ''}</span></span>${e.manual ? '<span class="sh-pill warn">By hand</span>' : ''}</div>`).join('')}
       <button type="button" class="sh-btn" data-okall>Approve all ${waiting.length}</button><p class="sh-foot" id="shOkMsg" role="status" style="margin:0">To check one first, open its job in Job_Board.</p></section>` : '';
   const note = leftMsg ? `<p class="sh-empty" role="status">${esc(leftMsg)} You're back in your own shop.</p>` : '';
-  const inShop = shopOf ? `<p class="sh-foot" style="margin:0">You're in <b>${esc(shopOf.shopName || 'the shop')}</b> as ${esc((ROLES[shopOf.role] || ROLES.tech).label)}.</p>`
+  const inShop = shopOf ? `<p class="sh-foot" style="margin:0">You're in <b>${esc(shopOf.shopName || 'the shop')}</b> as ${esc(roleLabel(shopOf.role))}.</p>`
     : awayFrom ? `<p class="sh-foot" style="margin:0">Your own garage · <button type="button" class="sh-linkbtn" style="color:var(--accent);min-height:0;font-size:inherit" data-toshop>Switch to ${esc(awayFrom.shopName || 'the shop')}</button></p>` : '';
   // your own garage (Shop mode off): your machines' maintenance comes before parts
   box.innerHTML = sideSwitchHtml() + note + inShop + (fleetEnabled() ? shopSideFleetHtml() : '') + shopClockHtml() + approveHtml + myJobs + clock + stats + schedHtml + comingHtml
@@ -1025,7 +1032,7 @@ function tourSteps() {
   const clockCard = () => document.querySelector('#p-home section[aria-label="Shop clock"]');
   const steps = [];
   steps.push({ tab: 'home', title: emp ? `Welcome to ${esc(shopOf.shopName || 'the shop')}` : custOn() ? 'Welcome to Garage Terminal Shop' : 'Welcome to Garage Terminal',
-    text: emp ? `<p>A quick look at where things are. It takes about a minute.</p><p>You're signed in as <b>${esc((ROLES[shopOf.role] || ROLES.tech).label)}</b>, so you see what your role allows.</p>`
+    text: emp ? `<p>A quick look at where things are. It takes about a minute.</p><p>You're signed in as <b>${esc(roleLabel(shopOf.role))}</b>, so you see what your role allows.</p>`
       : `<p>Your jobs, customers, machines, parts and schedule in one app. Here's a one-minute look around.</p>` });
   if (emp && mustClock()) steps.push({ tab: 'home', target: clockCard, title: 'Clock in for the day', text: '<p>Tap <b>Clock in</b> when you start. Take breaks and clock out here too; your hours go on the timesheet.</p><p>Job clocks need you clocked in first.</p>' });
   steps.push({ tab: 'home', target: tabBtn('home'), title: 'Home: the shop\'s day', text: emp
@@ -1167,7 +1174,7 @@ function teamSection() {
   const word = fl && !shopEnabled() ? 'fleet' : 'shop';
   if (shopOf) {
     return `<section class="sh-set" aria-labelledby="h-team"><h2 class="sh-h2" id="h-team">Your ${word}</h2>
-      <p class="sh-setnow">You're in ${esc(shopOf.shopName || 'the shop')} as ${esc((ROLES[shopOf.role] || ROLES.tech).label)}.</p>
+      <p class="sh-setnow">You're in ${esc(shopOf.shopName || 'the shop')} as ${esc(roleLabel(shopOf.role))}.</p>
       <p class="sh-foot" style="margin:0">${esc(shopOf.ownerName || 'The owner')} manages the team. Your own garage stays yours.</p>
       <div class="sh-formbtns"><button type="button" class="sh-btn" data-toown>Switch to my own garage</button><button type="button" class="sh-btn ghost" data-leaveshop>Leave this ${word}</button></div>
       <p class="sh-foot" style="margin:0">Switch to my own garage opens your own machines, jobs and parts on this device; you stay signed in and on the team, and can switch back any time.</p></section>`;
@@ -1175,7 +1182,7 @@ function teamSection() {
   if (awayFrom) {
     return `<section class="sh-set" aria-labelledby="h-team"><h2 class="sh-h2" id="h-team">Your shop</h2>
       <p class="sh-setnow">You're in your own garage.</p>
-      <p class="sh-foot" style="margin:0">You're still on the team at ${esc(awayFrom.shopName || 'the shop')} as ${esc((ROLES[awayFrom.role] || ROLES.tech).label)}.</p>
+      <p class="sh-foot" style="margin:0">You're still on the team at ${esc(awayFrom.shopName || 'the shop')} as ${esc(roleLabel(awayFrom.role))}.</p>
       <button type="button" class="sh-btn" data-toshop>Switch to ${esc(awayFrom.shopName || 'the shop')}</button></section>`;
   }
   const me = user ? (user.displayName || user.email || 'You') : 'You';
@@ -1187,7 +1194,7 @@ function teamSection() {
       <p class="sh-foot" style="margin:0">Nothing about employees shows anywhere: no Assigned to, no Done by, no people to manage. Turn it on to add the people who work in your shop.${team.members.length ? ` Your ${team.members.length} saved ${team.members.length === 1 ? 'person is' : 'people are'} kept for when you turn it back on.` : ''}</p></section>`;
   }
   const row = (m) => `<button type="button" class="sh-card sh-person" data-member="${esc(m.id)}"><span class="sh-av">${esc(initials(m.name))}</span>
-      <span style="flex:1;min-width:0"><b>${esc(m.name || 'No name')}</b><span class="sh-sub">${esc(ROLES[m.role] ? ROLES[m.role].label : 'Tech')} · ${esc(m.email)}</span>${fl ? (() => { const mine = unitsForAssign().filter((u) => u.assigned.includes(m.id)); return mine.length ? `<span class="fl-chips">${mine.map((u) => `<span class="fl-unit">${esc(u.unit || '—')}</span>`).join('')}</span>` : (m.role === 'operator' ? '<span class="sh-sub" style="color:var(--warn)">No units assigned</span>' : ''); })() : ''}</span>
+      <span style="flex:1;min-width:0"><b>${esc(m.name || 'No name')}</b><span class="sh-sub">${esc(roleLabel(m.role))} · ${esc(m.email)}</span>${fl ? (() => { const mine = unitsForAssign().filter((u) => u.assigned.includes(m.id)); return mine.length ? `<span class="fl-chips">${mine.map((u) => `<span class="fl-unit">${esc(u.unit || '—')}</span>`).join('')}</span>` : (m.role === 'operator' ? '<span class="sh-sub" style="color:var(--warn)">No units assigned</span>' : ''); })() : ''}</span>
       <span class="sh-pill ${joinedBy[m.id] ? 'ok' : inviteErr[m.id] ? 'over' : 'warn'}">${joinedBy[m.id] ? 'Joined' : inviteErr[m.id] ? 'Problem' : 'Invited'}</span></button>
       ${inviteErr[m.id] ? `<p class="sh-foot" style="margin:-2px 0 4px;color:var(--danger)">${esc(m.name)}: ${esc(inviteErr[m.id])}</p>` : joinedBy[m.id] ? '' : `<div class="sh-invrow"><a class="sh-btn ghost" href="${esc(inviteMail(m))}">Email the invite</a><button type="button" class="sh-btn ghost" data-copyinv="${esc(m.id)}">Copy invite</button></div>`}`;
   const can = (role) => PERMS.filter(([k]) => permsOf(role)[k]).map(([, l]) => l.toLowerCase()).join(', ') || 'nothing more';
@@ -1198,7 +1205,7 @@ function teamSection() {
       <b>${m ? 'Edit ' + esc(m.name || 'employee') : 'Add an employee'}</b>
       <label>Name<input name="name" required maxlength="60" value="${esc(m ? m.name : '')}" autocomplete="off"></label>
       <label>Their email<input name="email" type="email" required maxlength="120" value="${esc(m ? m.email : '')}" autocomplete="off" inputmode="email"></label>
-      <fieldset class="sh-roles"><legend>Role</legend>${Object.entries(ROLES).filter(([k]) => roleKeys().includes(k)).map(([k, r]) => `<label class="sh-role"><input type="radio" name="role" value="${k}" ${k === role ? 'checked' : ''}><span><b>${r.label}</b><span class="sh-sub">${r.does}.${r.fleet ? '' : ` Also: ${esc(can(k))}.`}</span></span></label>`).join('')}</fieldset>
+      <fieldset class="sh-roles"><legend>Role</legend>${Object.entries(ROLES).filter(([k]) => roleKeys().includes(k)).map(([k, r]) => `<label class="sh-role"><input type="radio" name="role" value="${k}" ${k === role ? 'checked' : ''}><span><b>${esc(roleLabel(k))}</b><span class="sh-sub">${r.does}.${r.fleet ? '' : ` Also: ${esc(can(k))}.`}</span></span></label>`).join('')}</fieldset>
       ${fl ? unitsBox : '<p class="sh-foot" style="margin:0">What each role can see and do is set below, under What each role can do.</p>'}
       <div class="sh-formbtns"><button type="submit" class="sh-btn">${m ? 'Save' : 'Add'}</button><button type="button" class="sh-btn ghost" data-teamcancel>Cancel</button></div>
       ${m ? `<button type="button" class="sh-linkbtn" data-teamremove="${esc(m.id)}">Remove ${esc(m.name || 'this person')}</button>` : ''}
@@ -1210,7 +1217,7 @@ function teamSection() {
     ${team.members.map((m) => (editing && editing.id === m.id ? form(m) : row(m))).join('')}
     ${teamEdit === 'new' ? form(null) : '<button type="button" class="sh-btn ghost" data-teamadd>+ Add a person</button>'}
     <p class="sh-foot" style="margin:0">Each person signs in at garageterminal.com/shop with the email you entered here (Google, an email link or a password), then taps Join.</p>
-    <div class="sh-opts"><b>Roles</b>${roleKeys().map((k) => `<p class="sh-foot" style="margin:0"><b style="color:var(--ink)">${ROLES[k].label}</b>: ${esc(ROLES[k].does)}.</p>`).join('')}</div>
+    ${rolesBlock()}
     <p class="sh-foot" style="margin:0">Turning the team off hides all of this. Nothing is deleted.</p></section>`;
   }
   return `<section class="sh-set" aria-labelledby="h-team">${head}
@@ -1218,15 +1225,27 @@ function teamSection() {
     ${team.members.map((m) => (editing && editing.id === m.id ? form(m) : row(m))).join('')}
     ${teamEdit === 'new' ? form(null) : `<button type="button" class="sh-btn ghost" data-teamadd>+ Add ${fl ? 'a person' : 'an employee'}</button>`}
     <p class="sh-foot" style="margin:0">Each person signs in at garageterminal.com/shop with the email you entered here (with Google, or by email if it isn't a Google account), then taps Join. They see your shop's jobs, machines and parts; their role decides what they can change.</p>
-    <div class="sh-opts"><b>What each role can do</b>
-      <p class="sh-foot" style="margin:0 0 4px">Everyone with that role follows it; changes reach them right away. Every role can work jobs, clock in, add machines and log services, and take parts off the shelf.</p>
-      ${Object.entries(ROLES).map(([k, r]) => { const n = team.members.filter((m) => m.role === k).length; const open = roleOpen === k;
-        return `<div class="sh-rolebox"><button type="button" class="sh-rolehead" data-roleopen="${k}" aria-expanded="${open}"><b>${r.label}</b><span class="sh-sub">${n} ${n === 1 ? 'person' : 'people'} · ${PERMS.filter(([p]) => permsOf(k)[p]).length} of ${PERMS.length} on</span><span aria-hidden="true">${open ? '▴' : '▾'}</span></button>
-          ${open ? `<div class="sh-perms">${PERMS.map(([p, l]) => `<label><input type="checkbox" data-roleperm="${k}.${p}" ${permsOf(k)[p] ? 'checked' : ''}> ${l}</label>`).join('')}<button type="button" class="sh-linkbtn" style="color:var(--steel)" data-roledefault="${k}">Back to the usual for ${r.label}</button></div>` : ''}</div>`; }).join('')}
-    </div>
+    ${rolesBlock()}
     <div class="sh-opts"><b>Turn on</b>${OPTS.map(([k, l]) => `<label><input type="checkbox" data-teamopt="${k}" ${team.options[k] ? 'checked' : ''}> ${l}</label>`).join('')}
       <p class="sh-foot" style="margin:0">Your own time never needs approval. Hiding My equipment also hides your own machines from them in Machines.</p></div>
     <p class="sh-foot" style="margin:0">Turning Employees off hides all of this. Nothing is deleted.</p></section>`;
+}
+// Settings → Team → Roles: what each role does, and Edit roles (rename, permissions, back to the usual).
+// Everyone with a role follows it; saveTeam copies the permissions to each person's invite and membership.
+function rolesBlock() {
+  const keys = roleKeys();
+  if (!rolesEdit) {
+    return `<div class="sh-opts"><div class="sh-setrow"><b>Roles</b><button type="button" class="sh-btn ghost sh-smallbtn" data-rolesedit>Edit roles</button></div>
+      ${keys.map((k) => `<p class="sh-foot" style="margin:0"><b style="color:var(--ink)">${esc(roleLabel(k))}</b>: ${esc(ROLES[k].does)}.</p>`).join('')}</div>`;
+  }
+  return `<div class="sh-opts"><div class="sh-setrow"><b>Edit roles</b><button type="button" class="sh-btn sh-smallbtn" data-rolesedit>Done</button></div>
+    <p class="sh-foot" style="margin:0 0 4px">Rename a role or choose what it can do. Everyone with that role follows it; changes reach them right away. Every role can work jobs${fleetEnabled() ? ', log readings and issues' : ''}, clock in, add machines and log services, and take parts off the shelf.</p>
+    ${keys.map((k) => { const n = team.members.filter((m) => m.role === k).length; const open = roleOpen === k; const ps = permsFor(k);
+      return `<div class="sh-rolebox"><button type="button" class="sh-rolehead" data-roleopen="${k}" aria-expanded="${open}"><b>${esc(roleLabel(k))}</b><span class="sh-sub">${n} ${n === 1 ? 'person' : 'people'} · ${ps.filter(([p]) => permsOf(k)[p]).length} of ${ps.length} on</span><span aria-hidden="true">${open ? '▴' : '▾'}</span></button>
+        ${open ? `<div class="sh-perms"><label class="sh-rolename">Name<input data-rolename="${k}" maxlength="30" autocomplete="off" value="${esc(roleLabel(k))}" placeholder="${esc(ROLES[k].label)}"></label>
+          ${ps.map(([p, l]) => `<label><input type="checkbox" data-roleperm="${k}.${p}" ${permsOf(k)[p] ? 'checked' : ''}> ${l}</label>`).join('')}
+          <button type="button" class="sh-linkbtn" style="color:var(--steel)" data-roledefault="${k}">Back to the usual for ${esc(ROLES[k].label)}</button></div>` : ''}</div>`; }).join('')}
+  </div>`;
 }
 const inviteText = (m) => `${(user && user.displayName) || 'I'} added you to ${myShopName()} on Garage Terminal. Open https://garageterminal.com/shop, sign in as ${m.email} (Continue with Google, or have a sign-in link emailed to you), and tap Join.`;
 const inviteMail = (m) => `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent('Join ' + myShopName() + ' on Garage Terminal')}&body=${encodeURIComponent(inviteText(m))}`;
@@ -1247,7 +1266,7 @@ function planLine() {
       ? row(p.name, 'ok', `<b>${esc(ACCESS_NAMES[p.access])}</b> included, on us${until}. Thanks for ${myPlan.plan === 'founding' ? 'being one of our first shops' : 'testing Garage Terminal'}!`)
       : row('Free plan', 'ok', `<b>${esc(p.name)}</b>, on us${until}.`);
   }
-  if (shopOf) return row('Membership', 'steel', `${esc((ROLES[shopOf.role] || ROLES.tech).label)} at <b>${esc(shopOf.shopName || 'the shop')}</b> (their plan). Your own garage is Home Garage.`);
+  if (shopOf) return row('Membership', 'steel', `${esc(roleLabel(shopOf.role))} at <b>${esc(shopOf.shopName || 'the shop')}</b> (their plan). Your own garage is Home Garage.`);
   const k = !custOn() ? 'home' : team.on ? 'proEmployees' : 'pro';
   return row('Membership', 'steel', k === 'home' ? '<b>Home Garage</b> · free' : `<b>${esc(ACCESS_NAMES[k])}</b> · free while in beta`);
 }
@@ -1648,7 +1667,14 @@ $('p-settings').addEventListener('change', (e) => {
   if (o) { team.options[o.dataset.teamopt] = o.checked; saveTeam().catch(() => {}); return; } // saveTeam also updates shops/{me}.options
   // What each role can do: applies to everyone with that role
   const rp = e.target.closest('[data-roleperm]');
-  if (rp) { const [role, k] = rp.dataset.roleperm.split('.'); team.roles = team.roles || roleDefaults(); team.roles[role] = { ...permsOf(role), [k]: rp.checked }; saveTeam().catch(() => {}); return; }
+  if (rp) { const [role, k] = rp.dataset.roleperm.split('.'); team.roles = team.roles || roleDefaults(); team.roles[role] = { ...permsOf(role), [k]: rp.checked }; saveTeam().catch(() => {}); renderSettings(); return; }
+  const rn = e.target.closest('[data-rolename]');
+  if (rn) {
+    const k = rn.dataset.rolename, v = String(rn.value || '').trim().slice(0, 30);
+    team.labels = { ...(team.labels || {}) };
+    if (v && v !== ROLES[k].label) team.labels[k] = v; else delete team.labels[k];
+    saveTeam().catch(() => {}); renderSettings(); return;
+  }
 });
 
 $('p-settings').addEventListener('click', (e) => {
@@ -1682,7 +1708,8 @@ $('p-settings').addEventListener('click', (e) => {
   if (t('[data-member]')) { teamEdit = t('[data-member]').dataset.member; renderSettings(); $('p-settings').querySelector('[data-teamform] input[name="name"]').focus(); return; }
   if (t('[data-teamcancel]')) { teamEdit = null; renderSettings(); return; }
   if (t('[data-roleopen]')) { const k = t('[data-roleopen]').dataset.roleopen; roleOpen = roleOpen === k ? '' : k; renderSettings(); return; }
-  if (t('[data-roledefault]')) { const k = t('[data-roledefault]').dataset.roledefault; team.roles = team.roles || roleDefaults(); team.roles[k] = { ...ROLES[k].perms }; saveTeam().catch(() => {}); renderSettings(); return; }
+  if (t('[data-rolesedit]')) { rolesEdit = !rolesEdit; roleOpen = ''; renderSettings(); const b = $('p-settings').querySelector('[data-rolesedit]'); if (b) b.focus(); return; }
+  if (t('[data-roledefault]')) { const k = t('[data-roledefault]').dataset.roledefault; team.roles = team.roles || roleDefaults(); team.roles[k] = { ...ROLES[k].perms }; if (team.labels) { team.labels = { ...team.labels }; delete team.labels[k]; } saveTeam().catch(() => {}); renderSettings(); return; }
   if (t('[data-copyinv]')) { const m = team.members.find((x) => x.id === t('[data-copyinv]').dataset.copyinv); const b = t('[data-copyinv]');
     if (m) { (navigator.clipboard ? navigator.clipboard.writeText(inviteText(m)) : Promise.reject()).then(() => { b.textContent = 'Copied'; }, () => { b.textContent = 'Copy failed'; }); } return; }
   if (t('[data-toown]') && shopOf) { setAway(shopOf.owner); startData().then(() => show('home')); return; }
