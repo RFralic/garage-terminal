@@ -8,7 +8,7 @@
 
 import { collection, doc, getDoc, getDocs, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase.js';
-import { finishRedirectSignIn, signInWithGoogle } from '../lib/session.js';
+import { finishRedirectSignIn, signIn } from '../lib/session.js';
 import { onAuthStateChanged } from 'firebase/auth';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -42,17 +42,12 @@ export async function openAdd(spec, dlg) {
   if (!user) {
     show(dlg, `<h2>Add to a vehicle or engine</h2>${chartBox(spec)}
       <p class="msg">Sign in with the account you use for the Logbook to add this to one of your machines.</p>
-      <div class="btns"><button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn" id="tqSignIn">Sign in with Google</button></div>`);
-    dlg.querySelector('#tqSignIn').onclick = async () => {
+      <div class="btns"><button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn" id="tqSignIn">Sign in</button></div>`);
+    dlg.querySelector('#tqSignIn').onclick = () => {
+      // phones leave and come back (Google), or come back from the emailed link: resume() reopens this
       try { sessionStorage.setItem(RESUME, JSON.stringify(spec)); } catch { /* fine */ }
-      try {
-        await signInWithGoogle(); // a popup on computers; phones leave and come back (see resume)
-        try { sessionStorage.removeItem(RESUME); } catch { /* fine */ }
-        openAdd(spec, dlg);
-      } catch (err) {
-        if (err && err.code === 'auth/popup-closed-by-user') return;
-        show(dlg, `<h2>Add to a vehicle or engine</h2><p class="msg err">Couldn't sign in: ${esc(err && (err.message || err.code))}</p><div class="btns"><button type="button" class="btn" data-close>OK</button></div>`);
-      }
+      if (dlg.open) dlg.close(); // the sign-in window can't sit above a modal dialog
+      signIn('Sign in to add this to one of your machines.');
     };
     return;
   }

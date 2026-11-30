@@ -1307,7 +1307,7 @@ function renderHousehold() {
           }, 'primary'),
           btn('New code', newCode),
           btn('Stop this code', () => St.cancelInvite(p).then(() => toast('That code no longer works.')).catch((e) => toast(errText(e))), 'ghost')),
-        el('span', { class: 'small' }, 'They open the link and sign in with Google (or type the code on the Pantry page), then join as a Member. The code works for 7 days and for as many people as you share it with.')));
+        el('span', { class: 'small' }, 'They open the link and sign in (with Google or their email; or type the code on the Pantry page), then join as a Member. The code works for 7 days and for as many people as you share it with.')));
     } else {
       parts.push(el('div', { class: 'pt-btns' }, btn('Make an invite code', newCode, 'primary')));
     }

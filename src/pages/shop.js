@@ -20,7 +20,7 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { collection, deleteDoc, doc, getDoc, increment, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 // (the shop clock below also uses these)
 import { auth, db } from '../lib/firebase.js';
-import { finishRedirectSignIn, logOff, signInWithGoogle, watchSession } from '../lib/session.js';
+import { finishRedirectSignIn, logOff, signIn, watchSession } from '../lib/session.js';
 import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, grantActive } from '../lib/plans.js';
@@ -90,7 +90,7 @@ let lastTab = 'home';
 // Logbook addresses send people here when opened on their own (scripts/import-logbook.mjs, change 7):
 //   /shop?from=job-board&job=… | sched=… | book=… | newjob=…  → Jobs, Job_Board opened there
 //   /shop?from=logbook&m=… (&view=parts)                       → Machines (or Parts), the Logbook opened there
-// Kept in sessionStorage until it's used (after sign-in, once the app knows whose shop), so a Google
+// Kept in sessionStorage until it's used (after sign-in, once the app knows whose shop), so a
 // sign-in that reloads the page doesn't lose it. Used once.
 const LINK_KEY = 'gt-shop-link';
 let pendingLink = (() => {
@@ -197,7 +197,7 @@ let delMsg = ''; // last save result, kept across redraws
 // The owner is the account the shop's data lives under (whoever runs this shop app); never in members.
 // Off (the default) = a one-person shop: nothing about employees shows anywhere.
 // Step 2 (invites + sign-ins): while Employees is on, each person gets an invite at shopInvites/{email}
-// (role + permissions) and shops/{owner} = {on, name}. The invited Google account opens /shop, sees
+// (role + permissions) and shops/{owner} = {on, name}. The invited account (that email) opens /shop, sees
 // "Join <shop>?", and joining makes shops/{owner}/members/{their uid}. From then on the shop app (and the
 // Job_Board / Logbook inside it, via localStorage gt-shop-of) opens the owner's data; firestore.rules
 // decide what each role may do. Removing someone, or switching Employees off, cuts access at once.
@@ -735,15 +735,10 @@ function renderHome() {
   const box = $('p-home');
   if (!user) {
     box.innerHTML = `<div class="sh-signin"><h2>Your shop, in one app</h2>
-      <p>Sign in with the Google account you use for the Logbook and Job_Board. Your machines, parts, jobs and customers show up here; nothing is copied, and changes show in both places.</p>
-      <button type="button" class="sh-btn" id="shSignIn">Sign in with Google</button>
+      <p>Sign in with Google or with any email address, like your shop email. No Google account needed. Your machines, parts, jobs and customers show up here.</p>
+      <button type="button" class="sh-btn" id="shSignIn">Sign in</button>
       <p class="sh-foot" id="shSignMsg" role="status"></p></div>`;
-    $('shSignIn').onclick = async () => {
-      try { await signInWithGoogle(); } catch (err) {
-        if (err && err.code === 'auth/popup-closed-by-user') return;
-        $('shSignMsg').textContent = "Couldn't sign in: " + (err.message || err.code);
-      }
-    };
+    $('shSignIn').onclick = () => signIn();
     return;
   }
   if (access === 'loading') { box.innerHTML = '<p class="sh-muted sh-pad">Loading…</p>'; return; }
@@ -1041,7 +1036,7 @@ function teamSection() {
     return `<form class="sh-teamform" data-teamform="${m ? esc(m.id) : 'new'}">
       <b>${m ? 'Edit ' + esc(m.name || 'employee') : 'Add an employee'}</b>
       <label>Name<input name="name" required maxlength="60" value="${esc(m ? m.name : '')}" autocomplete="off"></label>
-      <label>Their Google email<input name="email" type="email" required maxlength="120" value="${esc(m ? m.email : '')}" autocomplete="off" inputmode="email"></label>
+      <label>Their email<input name="email" type="email" required maxlength="120" value="${esc(m ? m.email : '')}" autocomplete="off" inputmode="email"></label>
       <fieldset class="sh-roles"><legend>Role</legend>${Object.entries(ROLES).map(([k, r]) => `<label class="sh-role"><input type="radio" name="role" value="${k}" ${k === role ? 'checked' : ''}><span><b>${r.label}</b><span class="sh-sub">${r.does}. Also: ${esc(can(k))}.</span></span></label>`).join('')}</fieldset>
       <p class="sh-foot" style="margin:0">What each role can see and do is set below, under What each role can do.</p>
       <div class="sh-formbtns"><button type="submit" class="sh-btn">${m ? 'Save' : 'Add'}</button><button type="button" class="sh-btn ghost" data-teamcancel>Cancel</button></div>
@@ -1052,7 +1047,7 @@ function teamSection() {
     <div class="sh-card sh-person" style="cursor:default"><span class="sh-av own">${esc(initials(me))}</span><span style="flex:1;min-width:0"><b>${esc(me)}</b><span class="sh-sub">Owner · this shop's data is on your account</span></span></div>
     ${team.members.map((m) => (editing && editing.id === m.id ? form(m) : row(m))).join('')}
     ${teamEdit === 'new' ? form(null) : `<button type="button" class="sh-btn ghost" data-teamadd>+ Add an employee</button>`}
-    <p class="sh-foot" style="margin:0">Each person signs in at garageterminal.com/shop with the Google email you entered here, then taps Join. They see your shop's jobs, machines and parts; their role decides what they can change.</p>
+    <p class="sh-foot" style="margin:0">Each person signs in at garageterminal.com/shop with the email you entered here (with Google, or by email if it isn't a Google account), then taps Join. They see your shop's jobs, machines and parts; their role decides what they can change.</p>
     <div class="sh-opts"><b>What each role can do</b>
       <p class="sh-foot" style="margin:0 0 4px">Everyone with that role follows it; changes reach them right away. Every role can work jobs, clock in, add machines and log services, and take parts off the shelf.</p>
       ${Object.entries(ROLES).map(([k, r]) => { const n = team.members.filter((m) => m.role === k).length; const open = roleOpen === k;
@@ -1063,7 +1058,7 @@ function teamSection() {
       <p class="sh-foot" style="margin:0">Your own time never needs approval. Hiding My equipment also hides your own machines from them in Machines.</p></div>
     <p class="sh-foot" style="margin:0">Turning Employees off hides all of this. Nothing is deleted.</p></section>`;
 }
-const inviteText = (m) => `${(user && user.displayName) || 'I'} added you to ${myShopName()} on Garage Terminal. Open https://garageterminal.com/shop, sign in with Google as ${m.email}, and tap Join.`;
+const inviteText = (m) => `${(user && user.displayName) || 'I'} added you to ${myShopName()} on Garage Terminal. Open https://garageterminal.com/shop, sign in as ${m.email} (Continue with Google, or have a sign-in link emailed to you), and tap Join.`;
 const inviteMail = (m) => `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent('Join ' + myShopName() + ' on Garage Terminal')}&body=${encodeURIComponent(inviteText(m))}`;
 const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase() || '?';
 
@@ -1479,9 +1474,8 @@ $('p-settings').addEventListener('click', (e) => {
     return;
   }
   if (t('[data-switchacct]')) {
-    // sign out, then Google's account picker (prompt: select_account) for the next one
-    logOff().then(() => { show('home'); return signInWithGoogle(); }).catch((err) => {
-      if (err && err.code === 'auth/popup-closed-by-user') return;
+    // sign out, then the sign-in window (Google's account picker, or an email link) for the next one
+    logOff().then(() => { show('home'); return signIn(); }).catch((err) => {
       const m = $('shSignMsg') || $('shAcctMsg'); if (m) m.textContent = "Couldn't switch: " + (err.message || err.code);
     });
     return;
@@ -1606,9 +1600,5 @@ function showLanding(on) {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('#landing [data-signin]');
   if (!b) return;
-  const msg = (b.closest('section') || document).querySelector('[data-signmsg]');
-  try { await signInWithGoogle(); } catch (err) {
-    if (err && err.code === 'auth/popup-closed-by-user') return;
-    if (msg) msg.textContent = "Couldn't sign in: " + (err.message || err.code);
-  }
+  signIn();
 });

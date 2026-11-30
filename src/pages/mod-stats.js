@@ -129,7 +129,7 @@ export async function renderAccess(body, refresh) {
   const grants = snap.docs.map((d) => ({ email: d.id, ...d.data() })).sort((a, b) => a.email.localeCompare(b.email));
   const status = el('p', { class: 'field-status', role: 'status' });
 
-  const email = el('input', { class: 'field', type: 'email', id: 'acc-email', placeholder: 'their Google email', autocomplete: 'off', maxlength: '254' });
+  const email = el('input', { class: 'field', type: 'email', id: 'acc-email', placeholder: 'their email address', autocomplete: 'off', maxlength: '254' });
   const pre = accessPrefill; accessPrefill = '';
   const plan = el('select', { class: 'field', id: 'acc-plan' },
     el('optgroup', { label: 'Memberships (never advertised)' }, el('option', { value: 'founding' }, planLabel('founding')), el('option', { value: 'tester' }, planLabel('tester'))),
@@ -160,7 +160,7 @@ export async function renderAccess(body, refresh) {
 
   setTimeout(() => { if (!pre) return; const g = grants.find((x) => x.email === pre.toLowerCase()); if (g) edit(g); else { email.value = pre.toLowerCase(); plan.focus(); } }, 0);
   body.replaceChildren(
-    line('> Give someone a membership or a paid plan for free. Founding shop and Tester are never advertised; they show on the person’s account. Works before they’ve signed up (by their Google email). Everything is free during the beta anyway; when paid plans start, anyone here never sees a payment screen for that plan.', 'mutedt'),
+    line('> Give someone a membership or a paid plan for free. Founding shop and Tester are never advertised; they show on the person’s account. Works before they’ve signed up (by the email they sign in with). Everything is free during the beta anyway; when paid plans start, anyone here never sees a payment screen for that plan.', 'mutedt'),
     el('div', { class: 'setting acc-form' },
       el('label', { class: 'field-label', for: 'acc-email' }, 'Email'), email,
       el('label', { class: 'field-label', for: 'acc-plan' }, 'Plan'), plan,

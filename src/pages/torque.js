@@ -204,6 +204,7 @@ async function openAdd() {
 // Back from a phone sign-in for "Add to a vehicle or engine": pick up where they left off.
 try {
   if (sessionStorage.getItem('gt-torque-add')) import('../torque/machines.js').then((m) => m.resume($('add'))).catch(() => {});
+  else if (/[?&]oobCode=/.test(location.search)) import('../lib/session.js').catch(() => {}); // back from an email sign-in link
 } catch { /* fine */ }
 
 function alertBox(text) {

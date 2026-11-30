@@ -4,7 +4,7 @@
 // profile changes, with one of:
 //   { state: 'loading' }
 //   { state: 'guest' }                         not signed in
-//   { state: 'needs-handle', user }            signed in with Google, no handle yet
+//   { state: 'needs-handle', user }            signed in (Google or an email link), no handle yet
 //   { state: 'member', user, profile, isSysop } signed in with a handle
 //
 // `profile` is the public users/{uid} doc: { handle, status, postCount, createdAt }.
@@ -26,6 +26,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { auth, db, isPreviewSite } from './firebase.js';
+import { finishEmailLink, friendlySignInError, openSignIn, useGoogle } from './signin.js';
 
 // ---------- handle rules (the same rules are enforced in firestore.rules) ----
 
@@ -73,6 +74,7 @@ export async function claimHandle(handle) {
 }
 
 // ---------- sign in / out ----------------------------------------------------
+// signIn() opens the sign-in window (signin.js): Continue with Google, or an email link.
 
 // Phones and tablets use a full-page redirect to Google (pop-ups are unreliable
 // there); desktops use a pop-up so the page doesn't reload.
@@ -94,9 +96,26 @@ export async function signInWithGoogle() {
   }
 }
 
+/**
+ * Sign in: opens the sign-in window (Continue with Google, or an email link to any address, so
+ * nobody needs a Google account). Every sign-in button on the site uses this. note = an
+ * optional line under the heading.
+ */
+export function signIn(note = '') {
+  openSignIn({ note });
+  return Promise.resolve();
+}
+useGoogle(signInWithGoogle);
+// Any page that can sign in imports this file, so an email sign-in link finishes on whatever page it opens.
+finishEmailLink().catch(() => {});
+
 /** Call once on page load to finish a phone redirect sign-in (and surface errors). */
 export function finishRedirectSignIn() {
-  return getRedirectResult(auth);
+  return getRedirectResult(auth).catch((err) => {
+    // e.g. this email already signs in with an email link: say so in the sign-in window
+    if (err && err.code === 'auth/account-exists-with-different-credential') { openSignIn({ message: friendlySignInError(err) }); return null; }
+    throw err;
+  });
 }
 
 export function logOff() {
