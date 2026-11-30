@@ -377,7 +377,8 @@ function listen(uid) {
 }
 
 initFleet({
-  uid: () => user && user.uid,
+  // whose Fleet it is: the owner's account (a team member works on the owner's data)
+  uid: () => (shopOf ? shopOf.owner : user && user.uid),
   user: () => user,
   records: () => records,
   show: (t) => show(t),
