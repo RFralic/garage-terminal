@@ -3,7 +3,8 @@
 // openSignIn() shows "Sign in to Garage Terminal" with two ways in, so nobody needs a Google
 // account:
 //   Continue with Google        session.js signInWithGoogle() (pop-up, or a redirect on phones)
-//   Sign in with your email     Firebase email-link sign-in: we email a one-tap link (no password).
+//   Sign in with your email     Firebase email-link sign-in: we email a one-tap link (no password),
+//                               sent by the signInLink function from noreply@garageterminal.com.
 //                               The address is kept in localStorage gt-signin-email so the link
 //                               can finish on this device without asking again.
 // finishEmailLink() (run by session.js on every page load) completes a link: it signs in, asks
@@ -16,7 +17,8 @@
 // The window brings its own styles (it opens on every kind of page on the site).
 
 import { isSignInWithEmailLink, sendSignInLinkToEmail, signInWithEmailLink } from 'firebase/auth';
-import { auth } from './firebase.js';
+import { httpsCallable } from 'firebase/functions';
+import { auth, functions } from './firebase.js';
 
 const KEY = 'gt-signin-email';
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -95,13 +97,29 @@ export function openSignIn({ note = '', message = '' } = {}) {
     if (!EMAIL.test(email)) { msg.textContent = 'Type your whole email address, like you@yourshop.com.'; input.focus(); return; }
     const btn = b.querySelector('[data-send]'); btn.disabled = true; msg.textContent = '';
     try {
-      await sendSignInLinkToEmail(auth, email, { url: location.href.split('#')[0], handleCodeInApp: true });
+      await sendLink(email);
       try { localStorage.setItem(KEY, email); } catch { /* fine */ }
       sent(email);
     } catch (err) { btn.disabled = false; msg.textContent = friendly(err); }
   };
   b.querySelector('[data-send]').onclick = send;
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+}
+
+// Our own email (functions/signin.js: from noreply@garageterminal.com, Garage Terminal's design).
+// If that function can't be reached, Firebase's plain email is the fallback so sign-in still works.
+async function sendLink(email) {
+  const url = location.href.split('#')[0];
+  try {
+    await httpsCallable(functions, 'signInLink')({ email, url });
+  } catch (err) {
+    const c = (err && err.code) || '';
+    if (['functions/not-found', 'functions/internal', 'functions/unavailable', 'functions/unknown'].includes(c)) {
+      await sendSignInLinkToEmail(auth, email, { url, handleCodeInApp: true });
+      return;
+    }
+    throw err;
+  }
 }
 
 function sent(email) {
@@ -120,7 +138,8 @@ function friendly(err) {
   if (c === 'auth/account-exists-with-different-credential') return 'This email already signs in with an email link. Use "Email me a sign-in link" instead.';
   if (c === 'auth/invalid-email') return 'That email address doesn\'t look right.';
   if (c === 'auth/operation-not-allowed') return 'Email sign-in isn\'t switched on yet. Please use Google for now.';
-  if (c === 'auth/quota-exceeded' || c === 'auth/too-many-requests') return 'Too many sign-in emails right now. Try again in a little while.';
+  if (c === 'auth/quota-exceeded' || c === 'auth/too-many-requests' || c === 'functions/resource-exhausted') return 'Too many sign-in emails right now. Try again in a little while.';
+  if (c === 'functions/invalid-argument') return (err && err.message) || 'That email address doesn\'t look right.';
   if (c === 'auth/network-request-failed') return 'No connection. Check your signal and try again.';
   if (c === 'auth/invalid-action-code' || c === 'auth/expired-action-code') return 'That sign-in link has expired or was already used. Send yourself a new one.';
   return (err && err.message) || 'Something went wrong. Try again.';
