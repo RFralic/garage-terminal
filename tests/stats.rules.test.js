@@ -42,3 +42,13 @@ describe('seen', () => {
     await assertSucceeds(getDoc(doc(as('boss'), 'seen', 'mia')));
   });
 });
+
+describe('upgradeInterest ("Notify me" on the Plans screen)', () => {
+  test('your own; the sysop reads; only real plans', async () => {
+    await assertSucceeds(setDoc(doc(as('mia'), 'upgradeInterest', 'mia'), { plan: 'pro', at: serverTimestamp() }));
+    await assertSucceeds(getDoc(doc(as('boss'), 'upgradeInterest', 'mia')));
+    await assertFails(setDoc(doc(as('mia'), 'upgradeInterest', 'mia'), { plan: 'founding', at: serverTimestamp() }));
+    await assertFails(setDoc(doc(as('pete'), 'upgradeInterest', 'mia'), { plan: 'pro', at: serverTimestamp() }));
+    await assertFails(getDoc(doc(as('pete'), 'upgradeInterest', 'mia')));
+  });
+});

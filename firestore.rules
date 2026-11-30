@@ -830,6 +830,17 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // upgradeInterest/{uid}: "I'm interested in upgrading" (paid-feature window or Plans screen).
+    // Counted in /mod → Stats; scripts/send-interest-emails.mjs emails support@ about each one.
+    match /upgradeInterest/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow create, update: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['plan', 'at'])
+        && request.resource.data.plan in ['homePlus', 'pro', 'proEmployees']
+        && request.resource.data.at == request.time;
+      allow delete: if isSelf(uid);
+    }
+
     // ---------- usage counts for /mod → Stats (totals only) ----------
     // pageViews/{day}: landing page views. Anyone may add exactly one; only the sysop reads.
     match /pageViews/{day} {

@@ -48,6 +48,11 @@ jobs:
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" node scripts/send-maint-emails.mjs
+      - name: Tell support about upgrade interest
+        if: ${{ !cancelled() }}
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" node scripts/send-interest-emails.mjs
       - name: Clean up
         if: ${{ always() }}
         run: rm -f "$RUNNER_TEMP/sa.json"

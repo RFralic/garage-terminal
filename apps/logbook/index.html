@@ -514,6 +514,17 @@ let listView=(()=>{try{return localStorage.getItem("sel-view")==="list"?"list":"
    mode off hides them everywhere here (lists, search, Fits, Show parts for); nothing is deleted.
    Job_Board jobs point at a machine with logbookId; the machine page lists them. */
 const custOn=()=>{if(SHOP_OF)return true;try{return localStorage.getItem("jb-customers")!=="off"}catch(e){return true}};
+/* Garage Terminal's free limit: Home Garage is free for up to 5 small engines and 3 vehicles of your own
+   (ATVs count as small engines, tractors as vehicles: whichever list they're in). Nothing is blocked
+   during the beta: when a new one of your own goes past the limit, the shop app (inside it only, ?shop=1)
+   shows its "paid feature" window. It knows the plan from localStorage gt-plan, which it writes. */
+const FREE_LIMIT={engine:5,vehicle:3};
+function overFree(out){
+  if(!SHOP||SHOP_OF||custOn()||isCust(out)||window.parent===window)return 0;
+  let plan=null;try{plan=JSON.parse(localStorage.getItem("gt-plan")||"null")}catch(e){}
+  if(!plan||!currentUser||plan.uid!==currentUser.uid||plan.access!=="home")return 0;
+  const k=kindOf(out),n=engines.filter(x=>x.id!==out.id&&!isPart(x)&&!isCust(x)&&kindOf(x)===k).length+1;
+  return n>(FREE_LIMIT[k]||Infinity)?n:0}
 const isCust=e=>!!(e&&e.owner&&(e.owner.id||e.owner.name));
 let custList=[],jobList=[],jbUnsubs=[],jbLoaded=false;
 const ownerName=e=>{const o=e&&e.owner;if(!o)return"";const c=o.id&&custList.find(x=>x.id===o.id);return(c&&c.name)||o.name||"Customer"};
@@ -909,7 +920,9 @@ function renderSpecs(e){
     const out={...e,...d};delete out._new;delete out._pickerShown;if(!out.owner)delete out.owner;
     if(String(out.hours||"")!==String(e.hours||""))out.hoursAt=today(); // "Mileage updated …" on the schedule
     const btn=$("#saveSpecs");btn.disabled=true;
-    try{await saveEngine(out);draft=null;editing=false;render();const m=$("#savedMsg");if(m)m.textContent="Saved"}catch(err){$("#savedMsg").textContent="Couldn't save: "+(err.message||err.code);btn.disabled=false}};
+    const isNew=!engines.some(x=>x.id===out.id&&!isCust(x)),over=isNew?overFree(out):0;
+    try{await saveEngine(out);draft=null;editing=false;render();const m=$("#savedMsg");if(m)m.textContent="Saved";
+      if(over)try{window.parent.postMessage({gt:"paid",feature:kindOf(out),n:over},location.origin)}catch(x){}}catch(err){$("#savedMsg").textContent="Couldn't save: "+(err.message||err.code);btn.disabled=false}};
   $("#cancelEdit").onclick=()=>{pendingDelete=false;editing=false;draft=null;
     if(!engines.find(x=>x.id===e.id)){view={id:null,tab:"specs"}}render()};
   if(pendingDelete){$("#delYes").onclick=async()=>{const id=e.id;pendingDelete=false;editing=false;view={id:null,tab:"specs"};draft=null;
