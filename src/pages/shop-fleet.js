@@ -182,7 +182,7 @@ export async function startJob(unitId, issueId) {
   };
   await setDoc(doc(db, 'logbook', ctx.uid(), 'projects', id), p);
   await saveUnit(r.id, { issues: (r.issues || []).map((x) => (x.id === i.id ? { ...x, job: id } : x)) });
-  ctx.openJob(id);
+  ctx.openJob(id, backLabel());
 }
 /** Jobs still open on a unit (not customers' jobs), newest first. */
 export const openJobsOn = (r) => projectsOf().filter((p) => p.logbookId === r.id && p.kind !== 'customer' && p.status !== 'Done')
@@ -197,7 +197,7 @@ export async function addToJob(unitId, issueId, projectId) {
   await setDoc(doc(db, 'logbook', ctx.uid(), 'projects', projectId), { tasks: [...(Array.isArray(p.tasks) ? p.tasks : []), task], fleetIssues, updatedAt: Date.now() }, { merge: true });
   await saveUnit(r.id, { issues: (r.issues || []).map((x) => (x.id === i.id ? { ...x, job: projectId } : x)) });
   addOpen = '';
-  ctx.openJob(projectId);
+  ctx.openJob(projectId, backLabel());
 }
 /** Issues whose shop job is Done: mark them fixed (once). Safe to call on every change. */
 let reconciling = false;
@@ -437,6 +437,8 @@ function issuesHtml(r) {
 }
 
 // Start a job / open a job (Units, Maintenance, Home)
+// the "‹ Back to …" label when a job or the Logbook opens: the unit when one is open on the Units tab
+const backLabel = () => { const box = $('p-units'); if (box && !box.hidden && openId) { const r = units().find((x) => x.id === openId); if (r) return r.unit || nameOf(r); } return ''; };
 function onJobClick(e) {
   const s = e.target.closest('[data-fstart]');
   if (s) {
@@ -455,7 +457,7 @@ function onJobClick(e) {
   const ao = e.target.closest('[data-faddopen]');
   if (ao) { addOpen = addOpen === ao.dataset.faddopen ? '' : ao.dataset.faddopen; renderUnits(); return true; }
   const j = e.target.closest('[data-fjob]');
-  if (j) { ctx.openJob(j.dataset.fjob); return true; }
+  if (j) { ctx.openJob(j.dataset.fjob, backLabel()); return true; }
   return false;
 }
 function onUnitsClick(e) {
@@ -464,8 +466,8 @@ function onUnitsClick(e) {
   if (t('[data-funit]')) { openUnit(t('[data-funit]').dataset.funit); return; }
   if (t('[data-fback]')) { openId = ''; renderUnits(); return; }
   if (t('[data-fkind]')) { kindPick = t('[data-fkind]').dataset.fkind; renderUnits(); return; }
-  if (t('[data-fadd]')) { ctx.openMachine('', true); return; }
-  if (t('[data-flogbook]')) { ctx.openMachine(openId); return; }
+  if (t('[data-fadd]')) { ctx.openMachine(''); return; }
+  if (t('[data-flogbook]')) { const r = units().find((x) => x.id === openId); ctx.openMachine(openId, r ? r.unit || nameOf(r) : ''); return; }
   if (t('[data-fassign]') && canManage()) {
     const pid = t('[data-fassign]').dataset.fassign;
     const r = units().find((x) => x.id === openId); if (!r) return;

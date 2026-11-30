@@ -206,7 +206,29 @@ function frameFor(name) {
   return f;
 }
 
+// Fleet opens Job_Board (a job) and the Logbook (a unit's maintenance log) in their frames, but their tabs
+// aren't on the Fleet side. So they get a "‹ Back to …" bar on top, the Fleet tab they came from stays
+// lit, and the bar or any tab returns to Fleet. (frameBack = { name, tab, label })
+let frameBack = null;
+function openFrame(name, src, label) {
+  frameBack = fleetOn() ? { name, tab, label: label || TITLES[tab] || 'Fleet' } : null;
+  show(name);
+  frameFor(name).src = src;
+  frameBar();
+  if (frameBack && name === 'machines') $('shTitle').textContent = 'Maintenance log';
+}
+function frameBar() {
+  for (const n of ['jobs', 'machines']) {
+    const box = $('p-' + n);
+    let bar = box.querySelector('.sh-framebar');
+    if (!frameBack || frameBack.name !== n) { if (bar) bar.remove(); continue; }
+    if (!bar) { bar = document.createElement('div'); bar.className = 'sh-framebar'; box.prepend(bar); }
+    bar.innerHTML = `<button type="button" data-frameback>‹ Back to ${esc(frameBack.label)}</button>`;
+  }
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-frameback]') && frameBack) { const t = frameBack.tab; frameBack = null; frameBar(); show(t); } });
 function show(name, { again = false } = {}) {
+  if (frameBack && name !== frameBack.name) { frameBack = null; frameBar(); }
   if (!TITLES[name] || access !== 'ok') name = 'home';
   if (again && name === tab) {
     // Tapping the tab you're on goes back to its start
@@ -222,7 +244,7 @@ function show(name, { again = false } = {}) {
   $('shTitle').textContent = TITLES[name];
   for (const t of Object.keys(TITLES)) $('p-' + t).hidden = t !== name;
   for (const b of document.querySelectorAll('.sh-tabs [data-tab]')) {
-    if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
+    if (b.dataset.tab === (frameBack && frameBack.name === name ? frameBack.tab : name)) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   }
   if (FRAMES[name]) frameFor(name);
@@ -431,7 +453,7 @@ initFleet({
   records: () => records,
   show: (t) => show(t),
   // the unit in the Logbook (specs, service log, parts); '' = the machine list, to add one
-  openMachine: (id) => { show('machines'); frameFor('machines').src = FRAMES.machines + (id ? '&m=' + encodeURIComponent(id) : ''); },
+  openMachine: (id, label) => openFrame('machines', FRAMES.machines + (id ? '&m=' + encodeURIComponent(id) : ''), label),
   changed: () => { renderHome(); if (tab === 'settings' && !teamEdit) renderSettings(); },
   // who's using the app ('owner', or their member id + role) and the people units can be assigned to
   me: () => (shopOf ? { id: shopOf.memberId, role: shopOf.role } : { id: 'owner', role: 'owner' }),
@@ -441,7 +463,7 @@ initFleet({
   toFleetSide: () => { if (bothSides() && !fleetOn()) { sidePicked = 'fleet'; try { localStorage.setItem(sideKey(), 'fleet'); } catch { /* fine */ } eyebrow(); fleetTabs(); schedTabShown(); } },
   // fleet repairs as shop jobs: needs Shop mode, and a role that works in the shop's own jobs
   canStartJobs: () => shopEnabled() && (!shopOf || ['manager', 'mechanic', 'fleetmgr'].includes(shopOf.role)) && !(shopOf && shopOpts.hideMine),
-  openJob: (id) => { if (fleetOn()) setSide('shop'); show('jobs'); frameFor('jobs').src = FRAMES.jobs + '&job=' + encodeURIComponent(id); },
+  openJob: (id, label) => openFrame('jobs', FRAMES.jobs + '&job=' + encodeURIComponent(id), label),
   people: () => (shopOf ? peopleOf : [{ id: 'owner', name: (user && user.displayName) || 'You', role: 'owner' }, ...(team.on ? team.members : []).map((m) => ({ id: m.id, name: m.name, role: m.role }))]),
 });
 
