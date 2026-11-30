@@ -1,7 +1,7 @@
 // The shop app's guided tour: dims the screen, cuts a lit hole around one thing (a tab, a button,
 // a card) and shows a note next to it with Back / Next / Skip. shop.js builds the steps for who is
 // signed in (owner or employee) and starts it the first time, and from Settings → Take the tour.
-// A step: { tab?, target?: CSS selector or () => element, title, text (HTML), link? {href, label} }.
+// A step: { side?: 'shop' | 'fleet' (Shop + Fleet: switch sides first), tab?, target?: CSS selector or () => element, title, text (HTML), link? {href, label} }.
 // A step whose target isn't on screen shows its note in the middle instead.
 
 let box = null;
@@ -58,6 +58,7 @@ function go(i) {
   if (i >= state.steps.length) { close(true); return; }
   state.i = i;
   const step = state.steps[i], n = state.steps.length;
+  if (step.side && state.side) state.side(step.side);
   if (step.tab && state.show) state.show(step.tab);
   const note = box.querySelector('.tour-note');
   note.innerHTML = `<span class="tour-count">${i + 1} of ${n}</span>
@@ -72,10 +73,10 @@ function go(i) {
   requestAnimationFrame(() => requestAnimationFrame(() => { place(); const b = note.querySelector('[data-tour=next]'); if (b) b.focus({ preventScroll: true }); }));
 }
 
-export function startTour({ steps, show, onEnd }) {
+export function startTour({ steps, show, side, onEnd }) {
   if (!steps || !steps.length) return;
   close(false);
-  state = { steps, show, onEnd, i: 0 };
+  state = { steps, show, side, onEnd, i: 0 };
   box = document.createElement('div');
   box.className = 'tour';
   box.setAttribute('role', 'dialog');
