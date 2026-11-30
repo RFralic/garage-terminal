@@ -6,7 +6,7 @@
 //   Late alert (any day at the reading time, settings lateEmail on): to the owner when readings are late
 //   or missing, or a unit has a "Don't run it" issue. Nothing late = no email.
 
-import { fmt, isUnit, lastReading, meterWord, openIssues, readingState, unitCompare } from './fleet.js';
+import { fmt, hasMeter, isUnit, lastReading, meterWord, openIssues, readingState, unitCompare } from './fleet.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const FONT = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;";
@@ -28,6 +28,7 @@ export function remindersFor({ records, cfg, today, people }) {
   const add = (id, r) => { if (!out.has(id)) out.set(id, []); out.get(id).push(r); };
   for (const r of records.filter(isUnit)) {
     if (r.down && r.down.on) continue; // out of service: no reading wanted
+    if (!hasMeter(r)) continue; // no hour meter / odometer: nothing to read
     if (readingState(r, cfg, today) === 'in') continue;
     const who = (Array.isArray(r.assigned) ? r.assigned : []).filter((id) => can.has(id));
     if (who.length) who.forEach((id) => add(id, r)); else add('owner', r);

@@ -107,6 +107,7 @@ const sortedLog = (e) => [...(Array.isArray(e.log) ? e.log : [])].sort((a, b) =>
      every: miles (vehicles) or engine hours (small engines) · months: calendar months · either may be blank
      warnMeter / warnDays: "due soon" this close · brief: false leaves it out of the Morning Brief
      snooze: "YYYY-MM-DD", hidden from Overdue / Due soon until that day
+   e.noMeter: true = no hour meter / odometer, so only the months count (miles / hours are ignored)
    No saved schedule -> DUE_DEFAULTS. A vehicle's "Oil & filter" mileage is its oilInterval spec (default 5,000).
    Due = the last log entry with that task + the interval, whichever of meter or months comes first.
    Never logged -> state "none" (not tracked yet). */
@@ -134,7 +135,7 @@ function schedOf(e){const kd=dueKind(e),w=DUE_WARN[kd][0];
   return list.filter(s=>s&&String(s.task||"").trim())}
 /** One service's status on `today` ("YYYY-MM-DD"). */
 function dueOf(e,s,today){const kd=dueKind(e),w=DUE_WARN[kd][0];
-  const every=kd==="vehicle"&&s.task==="Oil & filter"?(milesN(e.oilInterval)||5000):milesN(s.every);
+  const every=e.noMeter?null:kd==="vehicle"&&s.task==="Oil & filter"?(milesN(e.oilInterval)||5000):milesN(s.every);
   const months=milesN(s.months);
   const warnM=milesN(s.warnMeter)??w[0],warnD=milesN(s.warnDays)??w[1];
   const log=sortedLog(e).filter(l=>(l.tasks||[]).includes(s.task)&&/^\d{4}-\d{2}-\d{2}/.test(String(l.date||"")));
@@ -148,7 +149,7 @@ function dueOf(e,s,today){const kd=dueKind(e),w=DUE_WARN[kd][0];
   if(months){const from=String(r.last.date).slice(0,10),due=dueAddMonths(from,months),left=dueDays(today,due),total=Math.max(1,dueDays(from,due));
     r.t={due,left,used:total-left,total,state:left<0?"over":left<=warnD?"soon":"ok",pct:(total-left)/total}}
   const rank={over:0,soon:1,ok:2},sides=[r.m,r.t].filter(Boolean);
-  if(!sides.length)return r;
+  if(!sides.length){if(e.noMeter&&!months){r.text="No meter, so this goes by months: set how many";r.short="set months"}return r}
   const d=[...sides].sort((a,b)=>rank[a.state]-rank[b.state]||b.pct-a.pct)[0]; // the worse side decides
   r.state=d.state;r.by=d===r.m?"meter":"time";r.pct=Math.max(0,Math.min(1,d.pct));
   r.upcoming=r.state==="ok"&&(!!(r.t&&r.t.left<=92)||!!(r.m&&r.m.pct>=2/3)); // "Coming up": within 3 months, or 2/3 of the miles / hours used

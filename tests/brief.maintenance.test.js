@@ -65,6 +65,18 @@ describe('the due rules are the Logbook\'s own', () => {
 describe('due rules', () => {
   const by = (e) => Object.fromEntries(dueList(e, TODAY).map((d) => [d.task, d]));
 
+  test('no hour meter / odometer: only the months count', () => {
+    const d = by({ ...RECORDS[0], noMeter: true });
+    assert.equal(d['Oil & filter'].m, null); // the 1,240 mi overdue is ignored
+    assert.equal(d['Oil & filter'].by, 'time');
+    const e = by({ kind: 'engine', noMeter: true, hours: '10', schedule: [{ id: 'a', task: 'Blade', every: '25', months: '' }, { id: 'b', task: 'Oil change', every: '50', months: '12' }],
+      log: [{ date: '2025-01-05', hours: '200', tasks: ['Blade', 'Oil change'] }] });
+    assert.equal(e.Blade.state, 'none');
+    assert.equal(e.Blade.short, 'set months');
+    assert.equal(e['Oil change'].state, 'over');
+    assert.equal(e['Oil change'].by, 'time');
+  });
+
   test('vehicle: mileage from the last log entry, oil interval from the spec', () => {
     const d = by(RECORDS[0]);
     assert.equal(d['Oil & filter'].state, 'over');
