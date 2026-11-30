@@ -36,7 +36,7 @@ export async function statsHandler(request) {
     }
   } while (page.pageToken);
 
-  const [seenSnap, settingsSnap, shopsSnap, membersSnap, shopMail, maintMail, briefs, viewsSnap] = await Promise.all([
+  const [seenSnap, settingsSnap, shopsSnap, membersSnap, shopMail, maintMail, briefs, viewsSnap, interestSnap] = await Promise.all([
     db.collection('seen').get(),
     db.collectionGroup('trackerSettings').get(),
     db.collection('shops').where('on', '==', true).get(),
@@ -45,6 +45,7 @@ export async function statsHandler(request) {
     db.collection('maintEmails').where('enabled', '==', true).count().get(),
     db.collection('briefs').where('enabled', '==', true).count().get(),
     db.collection('pageViews').where('__name__', '>=', db.doc(`pageViews/${key(nowMs - 30 * DAY)}`)).get(),
+    db.collection('upgradeInterest').get(),
   ]);
   const seen = Object.fromEntries(seenSnap.docs.map((d) => [d.id, d.data()]));
   const modes = {};
@@ -59,6 +60,7 @@ export async function statsHandler(request) {
 
   return summarize({
     users, seen, modes, shops: [...onShops], members, views, nowMs,
+    interest: interestSnap.docs.map((d) => d.get('plan')),
     emails: { shop: shopMail.data().count, maintenance: maintMail.data().count, morningBrief: briefs.data().count },
   });
 }

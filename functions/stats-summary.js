@@ -5,7 +5,7 @@ export const DAY = 86400000;
 export const key = (ms) => new Date(ms).toISOString().slice(0, 10); // UTC day: close enough for counts
 
 /** The numbers from plain lists. */
-export function summarize({ users = [], seen = {}, modes = {}, shops = [], members = 0, emails = {}, views = {}, nowMs = Date.now() }) {
+export function summarize({ users = [], seen = {}, modes = {}, shops = [], members = 0, emails = {}, views = {}, interest = [], nowMs = Date.now() }) {
   const since = (d) => nowMs - d * DAY;
   const lastActive = (u) => Math.max(u.lastActive || 0, seen[u.uid] && seen[u.uid].day ? Date.parse(seen[u.uid].day + 'T12:00:00Z') : 0);
   const days = Array.from({ length: 14 }, (_, i) => key(nowMs - (13 - i) * DAY));
@@ -26,6 +26,7 @@ export function summarize({ users = [], seen = {}, modes = {}, shops = [], membe
     },
     shops: { withEmployees: shops.length, members },
     emails,
+    interest: { homePlus: interest.filter((p) => p === 'homePlus').length, pro: interest.filter((p) => p === 'pro').length, proEmployees: interest.filter((p) => p === 'proEmployees').length },
     landing: { views7: viewsIn(7), views30: viewsIn(30), signups7: newIn(7), signups30: newIn(30) },
     days: days.map((d) => ({ day: d, signups: signups[d], views: views[d] || 0, active: activeOn[d] })),
   };

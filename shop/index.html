@@ -49,6 +49,7 @@
     <section id="p-jobs" class="sh-panel sh-framebox" hidden></section>
     <section id="p-schedule" class="sh-panel sh-scroll" hidden></section>
     <section id="p-timesheet" class="sh-panel sh-scroll" hidden></section>
+    <section id="p-upgrade" class="sh-panel sh-scroll" hidden></section>
     <section id="p-machines" class="sh-panel sh-framebox" hidden></section>
     <section id="p-parts" class="sh-panel sh-framebox" hidden></section>
     <section id="p-tools" class="sh-panel sh-scroll" hidden></section>
@@ -209,5 +210,19 @@
 
   <footer class="ld-foot"><div class="ld-wrap"><span>Garage Terminal Shop · Beta</span><span><a href="/">garageterminal.com</a> · <a href="mailto:support@garageterminal.com">support@garageterminal.com</a></span></div></footer>
 </div>
+  <div id="shPaid" class="sh-paid" hidden>
+    <div class="sh-paid-box" role="dialog" aria-modal="true" aria-labelledby="shPaidH" aria-describedby="shPaidT">
+      <span class="sh-pill warn">Paid feature</span>
+      <h2 id="shPaidH"></h2>
+      <p id="shPaidT"></p>
+      <p class="sh-paid-beta"><b>Free and unlimited while Garage Terminal is in beta.</b> Go ahead and use it.</p>
+      <div class="sh-paid-btns">
+        <button type="button" class="sh-btn" data-paidok>Got it</button>
+        <button type="button" class="sh-btn ghost" data-paidwant>I'm interested in upgrading</button>
+        <button type="button" class="sh-linkbtn" data-paidplans>See plans</button>
+      </div>
+      <p id="shPaidMsg" class="sh-paid-msg" role="status"></p>
+    </div>
+  </div>
 </body>
 </html>

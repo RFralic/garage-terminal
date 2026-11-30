@@ -20,6 +20,7 @@ describe('Stats', () => {
     modes: { a: 'home', b: 'shop', c: 'shop' },
     shops: ['b'], members: 2,
     emails: { shop: 1, maintenance: 2, morningBrief: 3 },
+    interest: ['pro', 'pro', 'homePlus'],
     views: { '2026-11-29': 5, '2026-11-25': 4, '2026-11-01': 10, '2026-10-01': 99 },
   });
   test('accounts and activity (the daily note counts as activity)', () => {
@@ -31,6 +32,7 @@ describe('Stats', () => {
     assert.deepEqual(s.modes, { shop: 2, home: 1, none: 1 });
     assert.deepEqual(s.shops, { withEmployees: 1, members: 2 });
     assert.equal(s.emails.morningBrief, 3);
+    assert.deepEqual(s.interest, { homePlus: 1, pro: 2, proEmployees: 0 });
   });
   test('landing views and the last 14 days', () => {
     assert.deepEqual(s.landing, { views7: 9, views30: 19, signups7: 1, signups30: 2 });

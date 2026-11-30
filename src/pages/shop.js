@@ -23,7 +23,7 @@ import { auth, db } from '../lib/firebase.js';
 import { finishRedirectSignIn, logOff, signInWithGoogle, watchSession } from '../lib/session.js';
 import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
-import { ACCESS_NAMES, PLANS, grantActive } from '../lib/plans.js';
+import { ACCESS_NAMES, PLANS, accessOf, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
 
 const $ = (id) => document.getElementById(id);
@@ -76,7 +76,7 @@ const eyebrow = () => { const el = $('shEyebrow'); if (el) el.textContent = shop
 
 // ---------- tabs ------------------------------------------------------------------------
 
-const TITLES = { home: 'Home', jobs: 'Job_Board', schedule: 'Schedule', timesheet: 'Timesheet', machines: 'Machines', parts: 'Parts', tools: 'Tools', settings: 'Settings' };
+const TITLES = { home: 'Home', jobs: 'Job_Board', schedule: 'Schedule', timesheet: 'Timesheet', upgrade: 'Plans', machines: 'Machines', parts: 'Parts', tools: 'Tools', settings: 'Settings' };
 const FRAMES = {
   jobs: '/apps/job-board?shop=1',
   machines: '/apps/logbook?shop=1&view=machines',
@@ -165,6 +165,7 @@ function show(name, { again = false } = {}) {
   if (name === 'settings') renderSettings();
   if (name === 'schedule') renderSchedule();
   if (name === 'timesheet') renderTimesheet();
+  if (name === 'upgrade') renderUpgrade();
   try { history.replaceState(null, '', name === 'home' ? location.pathname : '#' + name); } catch { /* fine */ }
 }
 
@@ -483,6 +484,8 @@ document.addEventListener('click', (e) => {
 window.addEventListener('message', (e) => {
   if (e.origin !== location.origin || !e.data) return;
   if (e.data.gt === 'go' && e.data.tab === 'home') { show('home'); return; }
+  if (e.data.gt === 'go' && e.data.tab === 'upgrade') { openUpgrade(); return; }
+  if (e.data.gt === 'paid') { showPaid(String(e.data.feature || ''), +e.data.n || 0); return; }
   if (e.data.gt !== 'booked') return;
   if (/^\d{4}-\d{2}-\d{2}$/.test(e.data.day || '')) schedDay = e.data.day;
   // (Job_Board saved the job before saying so; leave its frame alone, it has moved on to its own Schedule)
@@ -1084,12 +1087,116 @@ function planLine() {
   return row('Membership', 'steel', k === 'home' ? '<b>Home Garage</b> · free' : `<b>${esc(ACCESS_NAMES[k])}</b> · free while in beta`);
 }
 
+// What this account's own plan unlocks: a free plan / membership from /mod → Access, else Home Garage.
+// (During the beta Shop mode is free for everyone; this is what they'd need once plans start.)
+const myAccess = () => (grantActive(myPlan, dayKey()) ? accessOf(myPlan.plan) : 'home');
+const covers = (need) => { const order = ['home', 'homePlus', 'pro', 'proEmployees']; return order.indexOf(myAccess()) >= order.indexOf(need); };
+// The Logbook (framed) reads this to know whether to show the free-limit window.
+function notePlan() {
+  if (!user) return;
+  try { localStorage.setItem('gt-plan', JSON.stringify({ uid: user.uid, access: shopOf ? 'member' : myAccess() })); } catch { /* fine */ }
+}
+
+// ---------- Plans (upgrade) screen ----------------------------------------------------------
+// The four plans, home first, all free while in beta. "I'm interested" saves upgradeInterest/{uid}
+// { plan, at } (counted in /mod → Stats; support@ gets an email about it). Opened from Settings → Account, the Shop mode note,
+// the Logbook's free-limit window ({gt:'go', tab:'upgrade'}) and /shop?tab=upgrade.
+let upFrom = 'settings';
+let myInterest = null;
+function openUpgrade() { if (tab !== 'upgrade') upFrom = tab; show('upgrade'); }
+const UP_PLANS = [
+  ['home', 'Home Garage', 'Free', ['Up to 5 small engines and 3 vehicles', 'Logbook and maintenance due', 'Your own parts and all the tools']],
+  ['homePlus', 'Home Garage Plus', 'Free in beta', ['Unlimited engines and vehicles', 'Share your garage with your household', 'Everything in Home Garage']],
+  ['pro', 'Pro Shop', 'Free in beta', ['Customer jobs, invoices and receipts', 'Customers, schedule, pickup and delivery', 'Job clock', 'Everything in Home Garage Plus']],
+  ['proEmployees', 'Pro + Employees', 'Free in beta', ['Unlimited employees, one flat price', 'Roles and permissions', 'Shop clock and approved timesheets', 'Everything in Pro Shop']],
+];
+async function renderUpgrade() {
+  const box = $('p-upgrade'); if (!box) return;
+  if (user && myInterest === null) { myInterest = false; try { const d = await getDoc(doc(db, 'upgradeInterest', user.uid)); myInterest = d.exists() ? d.data() : false; } catch { /* leave it */ } }
+  const mine = shopOf ? '' : myAccess();
+  const using = !shopOf && myAccess() === 'home' && custOn() ? (team.on ? 'proEmployees' : 'pro') : '';
+  box.innerHTML = `<div class="sh-pad sh-up">
+    <button type="button" class="sh-btn ghost sh-back" data-upback>← Back</button>
+    <h2 class="sh-up-h">Plans</h2>
+    ${user ? planLine() : ''}
+    <p class="sh-up-beta"><span class="sh-pill warn">Beta</span> Everything is free while Garage Terminal is in beta. Paid plan prices will be posted before the beta ends, and shops that join early lock in a founding price.</p>
+    <div class="sh-up-list">${UP_PLANS.map(([k, name, price, items]) => {
+      const cur = k === mine;
+      const want = myInterest && myInterest.plan === k;
+      return `<section class="sh-up-card${cur ? ' cur' : ''}${k === 'proEmployees' ? ' pick' : ''}" aria-label="${esc(name)}">
+        <div class="sh-up-top"><b>${esc(name)}</b>${cur ? '<span class="sh-pill ok">Your plan</span>' : k === using ? '<span class="sh-pill steel">Using in beta</span>' : ''}</div>
+        <div class="sh-up-price">${esc(price)}</div>
+        <ul>${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+        ${k === 'home' || cur || (mine && covers(k)) ? '' : want
+          ? `<p class="sh-up-want"><span class="sh-pill ok">Thanks!</span> We know you're interested in ${esc(name)}. We'll be in touch when paid plans start.</p>`
+          : `<button type="button" class="sh-btn${k === 'proEmployees' ? '' : ' ghost'}" data-upwant="${k}">I'm interested in ${esc(name)}</button>`}
+      </section>`; }).join('')}</div>
+    <p class="sh-foot" id="shUpMsg" role="status"></p>
+  </div>`;
+}
+// ---------- "Paid feature" window -------------------------------------------------------------
+// Shown when someone crosses into a paid feature: turning on Shop mode (Pro Shop; Employees and
+// timesheets are Pro + Employees), turning on Employees (Pro + Employees), or adding past the free 5 small engines / 3 vehicles (the
+// Logbook posts {gt:'paid', feature:'engine'|'vehicle', n}). During the beta nothing is blocked.
+// "I'm interested in upgrading" saves upgradeInterest/{uid}; scripts/send-interest-emails.mjs
+// emails support@garageterminal.com about it.
+const PAID = {
+  shop: ['Shop mode is part of Pro Shop', 'Customer jobs, invoices, the customer list, scheduling and the job clock are Pro Shop features. Employees, the shop clock and timesheets are part of Pro + Employees.', 'pro'],
+  employees: ['Employees are part of Pro + Employees', 'Adding employees, roles and permissions, the shop clock and approved timesheets are Pro + Employees features: one flat price, however many employees.', 'proEmployees'],
+  engine: ['More than 5 small engines is Home Garage Plus', 'Home Garage is free for up to 5 small engines and 3 vehicles. Home Garage Plus has no limit.', 'homePlus'],
+  vehicle: ['More than 3 vehicles is Home Garage Plus', 'Home Garage is free for up to 5 small engines and 3 vehicles. Home Garage Plus has no limit.', 'homePlus'],
+};
+let paidPlan = '';
+let paidBack = null;
+function showPaid(feature, n) {
+  const f = PAID[feature];
+  if (!f || !user || shopOf || covers(f[2])) return;
+  paidPlan = f[2];
+  $('shPaidH').textContent = f[0];
+  $('shPaidT').textContent = (feature !== 'shop' && n ? `That's your ${ordinal(n)} ${feature === 'engine' ? 'small engine' : 'vehicle'}. ` : '') + f[1];
+  $('shPaidMsg').textContent = '';
+  const want = $('shPaid').querySelector('[data-paidwant]');
+  want.disabled = false; want.textContent = "I'm interested in upgrading";
+  paidBack = document.activeElement;
+  $('shPaid').hidden = false;
+  $('shPaid').querySelector('[data-paidok]').focus();
+}
+const ordinal = (n) => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
+function closePaid() { $('shPaid').hidden = true; if (paidBack && paidBack.focus) try { paidBack.focus(); } catch { /* gone */ } }
+$('shPaid').addEventListener('click', async (e) => {
+  if (e.target === $('shPaid') || e.target.closest('[data-paidok]')) { closePaid(); return; }
+  if (e.target.closest('[data-paidplans]')) { closePaid(); openUpgrade(); return; }
+  const b = e.target.closest('[data-paidwant]');
+  if (!b) return;
+  b.disabled = true;
+  try {
+    await setDoc(doc(db, 'upgradeInterest', user.uid), { plan: paidPlan, at: serverTimestamp() });
+    myInterest = { plan: paidPlan };
+    b.textContent = 'Thanks!';
+    $('shPaidMsg').textContent = "We've let Garage Terminal know. We'll be in touch when paid plans start.";
+  } catch (err) { b.disabled = false; $('shPaidMsg').textContent = "Couldn't send: " + (err.code || err.message); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('shPaid').hidden) closePaid(); });
+
+$('p-upgrade').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-upback]')) { show(upFrom in TITLES && upFrom !== 'upgrade' ? upFrom : 'settings'); return; }
+  const b = e.target.closest('[data-upwant]');
+  if (!b || !user) return;
+  b.disabled = true;
+  try {
+    await setDoc(doc(db, 'upgradeInterest', user.uid), { plan: b.dataset.upwant, at: serverTimestamp() });
+    myInterest = { plan: b.dataset.upwant };
+    renderUpgrade();
+  } catch (err) { b.disabled = false; const m = $('shUpMsg'); if (m) m.textContent = "Couldn't save: " + (err.code || err.message); }
+});
+
 function accountSection() {
   if (!user) return '';
   const name = user.displayName || 'Signed in';
   return `<section class="sh-set" aria-labelledby="h-acct"><h2 class="sh-h2" id="h-acct">Account</h2>
     <div class="sh-card sh-person" style="cursor:default"><span class="sh-av own">${esc(initials(name))}</span><span style="flex:1;min-width:0"><b>${esc(name)}</b><span class="sh-sub">${esc(user.email || '')}${shopOf ? ' · in ' + esc(shopOf.shopName || 'a shop') : ''}</span></span></div>
     ${planLine()}
+    <div class="sh-formbtns">${shopOf ? '' : `<button type="button" class="sh-btn${myAccess() === 'home' ? '' : ' ghost'}" data-upopen>${myAccess() === 'home' ? 'Upgrade' : 'See plans'}</button>`}</div>
     <div class="sh-formbtns"><button type="button" class="sh-btn ghost" data-switchacct>Switch account</button><button type="button" class="sh-btn ghost" data-signout>Sign out</button></div>
     <p class="sh-foot" id="shAcctMsg" role="status" style="margin:0">Signing out here signs this device out of all of Garage Terminal (Logbook, Job_Board and the other apps too).</p></section>`;
 }
@@ -1107,16 +1214,17 @@ let mailMsg = '';
 let mailCode = '';       // from a confirm link, saved once the doc is in
 let mailOther = null;    // the "Another address" choice before it's saved
 function listenMail() {
-  mailUnsubs.forEach((x) => x()); mailUnsubs = []; mailCfg = null; mailStatus = {}; myPlan = null;
+  mailUnsubs.forEach((x) => x()); mailUnsubs = []; mailCfg = null; mailStatus = {}; myPlan = null; myInterest = null;
   if (!user) return;
   const uid = user.uid;
   mailUnsubs = [
-    ...(user.email && user.emailVerified ? [onSnapshot(doc(db, 'access', String(user.email).toLowerCase()), (d) => { myPlan = d.exists() ? d.data() : null; if (tab === 'settings') renderSettings(); }, () => { myPlan = null; })] : []),
+    ...(user.email && user.emailVerified ? [onSnapshot(doc(db, 'access', String(user.email).toLowerCase()), (d) => { myPlan = d.exists() ? d.data() : null; notePlan(); if (tab === 'settings') renderSettings(); if (tab === 'upgrade') renderUpgrade(); }, () => { myPlan = null; })] : []),
     onSnapshot(doc(db, 'maintEmails', uid), (d) => { maintCfg = d.exists() ? d.data() : null; if (tab === 'settings') renderSettings(); }, () => {}),
     onSnapshot(doc(db, 'maintEmailStatus', uid), (d) => { maintStatus = d.exists() ? d.data() || {} : {}; if (tab === 'settings') renderSettings(); }, () => {}),
     onSnapshot(doc(db, 'shopEmails', uid), (d) => { mailCfg = d.exists() ? d.data() : null; sendMailCode(); if (tab === 'settings') renderSettings(); }, () => {}),
     onSnapshot(doc(db, 'shopEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; if (tab === 'settings') renderSettings(); }, () => {}),
   ];
+  notePlan();
 }
 const mailShown = () => !!user && (shopOf ? shopOf.role === 'manager' : custOn());
 const mailBase = () => ({
@@ -1262,6 +1370,7 @@ function renderSettings() {
         <button type="button" class="sh-switch${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-labelledby="h-shopmode" data-shopmode><span></span></button>
       </div>
       <p class="sh-setnow">${on ? 'On: set up for working on other people\'s machines.' : 'Off: just your own machines, projects, parts and tools.'}</p>
+      ${on && !covers('pro') ? `<p class="sh-upnote"><span class="sh-pill warn">Pro Shop</span> Shop mode is part of Pro Shop. It's free while Garage Terminal is in beta. <button type="button" class="sh-linkbtn" data-upopen>See plans</button></p>` : ''}
       <details class="sh-more">
         <summary>What shop mode turns on</summary>
         <div class="sh-setlist">
@@ -1377,7 +1486,7 @@ $('p-settings').addEventListener('click', (e) => {
     });
     return;
   }
-  if (t('[data-teamon]')) { team.on = !team.on; teamEdit = null; saveTeam().catch(() => {}); renderSettings(); $('p-settings').querySelector('[data-teamon]').focus(); return; }
+  if (t('[data-teamon]')) { team.on = !team.on; teamEdit = null; saveTeam().catch(() => {}); renderSettings(); $('p-settings').querySelector('[data-teamon]').focus(); if (team.on) showPaid('employees'); return; }
   if (t('[data-teamadd]')) { teamEdit = 'new'; renderSettings(); $('p-settings').querySelector('[data-teamform] input[name="name"]').focus(); return; }
   if (t('[data-member]')) { teamEdit = t('[data-member]').dataset.member; renderSettings(); $('p-settings').querySelector('[data-teamform] input[name="name"]').focus(); return; }
   if (t('[data-teamcancel]')) { teamEdit = null; renderSettings(); return; }
@@ -1403,6 +1512,7 @@ $('p-settings').addEventListener('click', (e) => {
   if (shopOf) return;
   setCustOn(!custOn());
   saveMode(custOn() ? 'shop' : 'home');
+  if (custOn()) setTimeout(() => showPaid('shop'), 0);
   eyebrow();
   // Job_Board reads the setting when it opens: reload it if it's already open
   const f = $('p-jobs').querySelector('iframe');
@@ -1412,6 +1522,7 @@ $('p-settings').addEventListener('click', (e) => {
   $('p-settings').querySelector('[data-shopmode]').focus();
 });
 
+$('p-settings').addEventListener('click', (e) => { if (e.target.closest('[data-upopen]')) openUpgrade(); });
 $('shGear').addEventListener('click', () => show(tab === 'settings' ? lastTab : 'settings'));
 
 // Flipped inside Job_Board (Jobs tab): keep Home and Settings in step
