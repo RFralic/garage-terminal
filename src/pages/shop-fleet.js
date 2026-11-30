@@ -31,6 +31,10 @@ let ctx = null;            // from shop.js: { uid(), user(), records(), show(tab
 let cfg = cfgOf(null);
 let cfgUid = '';
 let cfgUnsub = null;
+let mailStatus = {};       // fleetEmailStatus/{owner}: when reminders / the late alert last went out
+let statusUnsub = null;
+let testMsg = '';
+const TZ = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York'; } catch { return 'America/New_York'; } })();
 let openId = '';           // the unit open on the Units tab ('' = the list)
 let q = '';                // Units search
 let kindPick = 'all';      // Units filter: all | vehicle | engine
@@ -124,9 +128,11 @@ export function initFleet(c) {
 export function listenFleet(uid) {
   if (uid === cfgUid) return;
   if (cfgUnsub) cfgUnsub();
-  cfgUnsub = null; cfgUid = uid; cfg = cfgOf(null);
+  if (statusUnsub) statusUnsub();
+  cfgUnsub = null; statusUnsub = null; cfgUid = uid; cfg = cfgOf(null); mailStatus = {};
   if (!uid) return;
   cfgUnsub = onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'fleet'), (d) => { cfg = cfgOf(d.exists() ? d.data() : null); ctx.changed(); }, () => {});
+  if (ctx.uid() === uid) statusUnsub = onSnapshot(doc(db, 'fleetEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; ctx.changed(); }, () => {});
 }
 
 function openUnit(id) { openId = id; downOpen = false; issueOpen = false; fixSure = ''; unitMsg = ''; ctx.show('units'); }
@@ -451,10 +457,33 @@ export function fleetSettingsHtml() {
       <label><span class="sh-sub">Late after</span><select data-flate>${[0, 1, 2, 3, 5, 7].map((n) => `<option value="${n}"${n === cfg.lateDays ? ' selected' : ''}>${n === 0 ? 'Right away' : `${n} more day${n === 1 ? '' : 's'}`}</option>`).join('')}</select></label></div>
     <div class="sh-setrow"><span><b>Estimate between readings</b><span class="sh-sub">From each unit's average use, shown with ~ and "est." until the next real reading.</span></span>
       <button type="button" class="sh-switch${cfg.estimate ? ' on' : ''}" role="switch" aria-checked="${cfg.estimate}" aria-label="Estimate between readings" data-fest><span></span></button></div>
-    <p class="sh-foot" id="flSetMsg" role="status" style="margin:0">Reminders to the people who run each unit come in a later step; for now, Home shows which readings are late.</p></section>`;
+    <p class="sh-foot" id="flSetMsg" role="status" style="margin:0"></p></section>
+  <section class="sh-set" aria-labelledby="h-fmail"><h2 class="sh-h2" id="h-fmail">Fleet: emails</h2>
+    <div class="sh-setrow"><span><b>Reading-day reminders</b><span class="sh-sub">On each reading day at ${hm(cfg.hour)}, everyone who runs a unit gets an email listing the units still waiting for a reading. Units nobody runs come to you.</span></span>
+      <button type="button" class="sh-switch${cfg.remind ? ' on' : ''}" role="switch" aria-checked="${cfg.remind}" aria-label="Reading-day reminders" data-fremind><span></span></button></div>
+    <div class="sh-setrow"><span><b>Tell me what's late</b><span class="sh-sub">At ${hm(cfg.hour)}, an email to you when readings are late or missing, or a unit has a "Don't run it" issue. Sent when that changes, and once a week while it stays. Nothing late, no email.</span></span>
+      <button type="button" class="sh-switch${cfg.lateEmail ? ' on' : ''}" role="switch" aria-checked="${cfg.lateEmail}" aria-label="Late reading emails" data-flatemail><span></span></button></div>
+    <button type="button" class="sh-btn ghost" data-ftest>Send me a test now</button>
+    <p class="sh-foot" role="status" style="margin:0">${esc(testMsg || mailLine())}</p>
+    <p class="sh-foot" style="margin:0">Emails go to your sign-in email and to team members who have joined. Times are in ${esc(cfg.tz.replace(/_/g, ' '))}.</p></section>`;
 }
 
+const mailLine = () => {
+  const parts = [];
+  if (mailStatus.lastRemindDate) parts.push(`Last reminders: ${new Date(mailStatus.lastRemindDate + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`);
+  if (mailStatus.lastLateDate) parts.push(`last late email: ${new Date(mailStatus.lastLateDate + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}`);
+  if (String(mailStatus.lastResult || '').startsWith('error')) parts.push("the last try didn't go through; we'll try again");
+  return parts.join(' · ');
+};
 export function onFleetSettingsClick(e) {
+  if (e.target.closest('[data-fremind]')) { saveCfg({ remind: !cfg.remind }); return true; }
+  if (e.target.closest('[data-flatemail]')) { saveCfg({ lateEmail: !cfg.lateEmail }); return true; }
+  if (e.target.closest('[data-ftest]')) {
+    setDoc(doc(db, 'logbook', ctx.uid(), 'trackerSettings', 'fleet'), { ...DEFAULT_CFG, ...cfg, tz: TZ, sendNow: true }, { merge: true })
+      .then(() => { testMsg = 'A test is on its way to your email within half an hour: a reminder and, if anything is late, the late email.'; ctx.changed(); })
+      .catch((err) => { testMsg = "Couldn't ask for a test: " + (err.code || err.message); ctx.changed(); });
+    return true;
+  }
   const day = e.target.closest('[data-fday]');
   const est = e.target.closest('[data-fest]');
   if (!day && !est) return false;
@@ -470,7 +499,7 @@ export function onFleetSettingsChange(e) {
 function saveCfg(patch) {
   cfg = cfgOf({ ...cfg, ...patch });
   ctx.changed();
-  setDoc(doc(db, 'logbook', ctx.uid(), 'trackerSettings', 'fleet'), { ...DEFAULT_CFG, ...cfg }, { merge: true })
+  setDoc(doc(db, 'logbook', ctx.uid(), 'trackerSettings', 'fleet'), { ...DEFAULT_CFG, ...cfg, tz: TZ }, { merge: true })
     .catch((err) => { const m = $('flSetMsg'); if (m) m.textContent = "Couldn't save: " + (err.code || err.message); });
 }
 

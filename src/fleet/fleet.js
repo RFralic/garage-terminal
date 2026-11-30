@@ -8,9 +8,11 @@
 //   down      {on: true, note, at}: out of service
 // A reading also sets the machine's own meter (e.hours: engine hours, or miles on a vehicle), so the
 // Logbook, its Due tab, the Morning Brief and maintenance emails all see it.
-// Settings: logbook/{uid}/trackerSettings/fleet = {days: [0-6], hour: 0-23, estimate: bool, lateDays: n}.
+// Settings: logbook/{uid}/trackerSettings/fleet = {days: [0-6], hour: 0-23, estimate: bool, lateDays: n,
+//   remind: bool (email people on reading days), lateEmail: bool (email the owner about late readings),
+//   tz: the owner's time zone (the reading time is in it), sendNow: true = a test email (the sender clears it)}.
 
-export const DEFAULT_CFG = { days: [1, 4], hour: 7, estimate: true, lateDays: 2 };
+export const DEFAULT_CFG = { days: [1, 4], hour: 7, estimate: true, lateDays: 2, remind: true, lateEmail: true, tz: 'America/New_York' };
 export const MAX_READINGS = 60;
 const DAY = 86400000;
 
@@ -27,6 +29,9 @@ export function cfgOf(v) {
     hour: Number.isInteger(+c.hour) && +c.hour >= 0 && +c.hour <= 23 ? +c.hour : DEFAULT_CFG.hour,
     estimate: c.estimate !== false,
     lateDays: Number.isInteger(+c.lateDays) && +c.lateDays >= 0 && +c.lateDays <= 30 ? +c.lateDays : DEFAULT_CFG.lateDays,
+    remind: c.remind !== false,
+    lateEmail: c.lateEmail !== false,
+    tz: typeof c.tz === 'string' && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(c.tz) ? c.tz : DEFAULT_CFG.tz,
   };
 }
 
