@@ -1597,7 +1597,38 @@ function opensOnInner() {
 // Employees shows only with Shop mode on, Team only with Fleet mode on (people in someone else's shop or
 // fleet always see theirs). Switching the mode off hides it; the team and their access stay as they were.
 const teamShown = () => !!(shopOf || awayFrom || fleetEnabled() || custOn());
-function renderSettings() {
+// Settings sections fold: each heading gets an arrow; tap it to show just the heading. Which ones are
+// folded is remembered on this device (gt-settings-folded, by the heading's id).
+const FOLD_KEY = 'gt-settings-folded';
+const foldedSet = () => { try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || '[]')); } catch { return new Set(); } };
+function foldSections() {
+  const folded = foldedSet();
+  for (const sec of $('p-settings').querySelectorAll(':scope > section.sh-set')) {
+    const head = sec.firstElementChild;
+    const title = head && (head.matches('h2') ? head : head.querySelector('h2, b[id]'));
+    if (!title || title.querySelector('.sh-fold')) continue;
+    const key = title.id || title.textContent.trim().slice(0, 40);
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'sh-fold'; btn.dataset.fold = key;
+    btn.innerHTML = '<span class="sh-foldarrow" aria-hidden="true"></span>';
+    while (title.firstChild) btn.append(title.firstChild);
+    title.append(btn);
+    // a heading with its description beside it (Pickup and delivery, Daily shop email): fold the description too
+    if (title.parentElement !== head) for (const el of title.parentElement.children) if (el !== title) el.classList.add('sh-foldhide');
+    const closed = folded.has(key);
+    sec.classList.toggle('sh-closed', closed);
+    btn.setAttribute('aria-expanded', String(!closed));
+  }
+}
+$('p-settings').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fold]'); if (!b) return;
+  const sec = b.closest('section.sh-set'); const closed = !sec.classList.contains('sh-closed');
+  sec.classList.toggle('sh-closed', closed); b.setAttribute('aria-expanded', String(!closed));
+  const set = foldedSet(); if (closed) set.add(b.dataset.fold); else set.delete(b.dataset.fold);
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...set])); } catch { /* this visit only */ }
+});
+function renderSettings() { renderSettingsInner(); foldSections(); }
+function renderSettingsInner() {
   const on = shopEnabled();
   const fleetMine = fleetFlag && fleetAllowed();
   $('p-settings').innerHTML = accountSection() + helpSection() + modesSection() + `
@@ -1612,7 +1643,7 @@ function renderSettings() {
         <p class="sh-foot" id="shLimitMsg" role="status" style="margin:0"></p></form>
     </section>
     <section class="sh-set" aria-labelledby="h-deliv">
-      <div class="sh-setrow"><span style="flex:1;min-width:0"><b id="h-deliv">Pickup and delivery</b><span class="sh-sub">Jobs get "How it comes in" (they drop it off, or you pick it up) and "How it goes back" (they pick it up, or you deliver it). Shows on the Schedule.</span></span><button type="button" class="sh-switch${del.delivery ? ' on' : ''}" role="switch" aria-checked="${del.delivery}" aria-label="Pickup and delivery" data-delsw="delivery"><span></span></button></div>
+      <div class="sh-setrow"><span style="flex:1;min-width:0"><b id="h-deliv" class="sh-h2" style="display:block">Pickup and delivery</b><span class="sh-sub">Jobs get "How it comes in" (they drop it off, or you pick it up) and "How it goes back" (they pick it up, or you deliver it). Shows on the Schedule.</span></span><button type="button" class="sh-switch${del.delivery ? ' on' : ''}" role="switch" aria-checked="${del.delivery}" aria-label="Pickup and delivery" data-delsw="delivery"><span></span></button></div>
       ${del.delivery ? `<div class="sh-setrow"><span style="flex:1;min-width:0"><b>Delivery fees</b><span class="sh-sub">Charge per mile for each pickup or delivery trip. It goes on the invoice as its own line.</span></span><button type="button" class="sh-switch${del.delivFees ? ' on' : ''}" role="switch" aria-checked="${del.delivFees}" aria-label="Delivery fees" data-delsw="delivFees"><span></span></button></div>` : ''}
       ${del.delivery && del.delivFees ? `<form class="sh-delform" data-delfees>
         <label>Rate, $ per mile<input type="number" name="delRate" min="0" step="0.01" inputmode="decimal" value="${del.delRate}" placeholder="1.50"></label>
@@ -1705,7 +1736,7 @@ $('p-settings').addEventListener('click', (e) => {
     return;
   }
   if (t('[data-setpw]')) { openSetPassword(); return; }
-  if (t('[data-signhelp]')) { e.preventDefault(); const d = $('shSignHelp'); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); d.querySelector('summary').focus({ preventScroll: true }); } return; }
+  if (t('[data-signhelp]')) { e.preventDefault(); const d = $('shSignHelp'); if (d) { const sec = d.closest('section.sh-set'); if (sec && sec.classList.contains('sh-closed')) { sec.classList.remove('sh-closed'); const fb = sec.querySelector('[data-fold]'); if (fb) fb.setAttribute('aria-expanded', 'true'); } d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); d.querySelector('summary').focus({ preventScroll: true }); } return; }
   if (t('[data-switchacct]')) {
     // sign out, then the sign-in window (Google's account picker, or an email link) for the next one
     logOff().then(() => { show('home'); return signIn(); }).catch((err) => {

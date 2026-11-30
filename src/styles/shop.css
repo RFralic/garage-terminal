@@ -435,3 +435,11 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 .sh-perms .sh-rolename input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: 16px var(--f-body); }
 .fl-openslegend { padding: 0; margin: 4px 0 2px; font: 600 13px var(--f-body); color: var(--muted); }
 .sh-sidetag { font-weight: 500; font-size: .85em; color: var(--steel); white-space: nowrap; }
+/* Settings: folding sections (shop.js foldSections) */
+.sh-fold { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; margin: -10px 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; }
+.sh-foldarrow { width: 9px; height: 9px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; flex: none; }
+.sh-fold[aria-expanded="false"] .sh-foldarrow { transform: rotate(-45deg); }
+.sh-set.sh-closed > :not(:first-child) { display: none; }
+.sh-set.sh-closed > :first-child > :not(:first-child):not(.sh-switch) { display: none; }
+.sh-set.sh-closed .sh-foldhide { display: none; }
+@media (prefers-reduced-motion: reduce) { .sh-foldarrow { transition: none; } }
