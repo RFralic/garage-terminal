@@ -24,7 +24,7 @@ import { finishRedirectSignIn, logOff, signIn, watchSession } from '../lib/sessi
 import { canSetPassword, openSetPassword } from '../lib/signin.js';
 import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
-import { ACCESS_NAMES, PLANS, accessOf, grantActive } from '../lib/plans.js';
+import { ACCESS_NAMES, PLANS, accessOf, fleetGranted, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
 import { fleetAttention, fleetEmailsHtml, fleetHomeHtml, fleetHoursHtml, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
 
@@ -45,7 +45,7 @@ let appMode = '';        // '' = not known yet
 let shopDocSeen = false; // the owner's trackerSettings/shop has been read once
 let modeAsked = false;   // the question is on screen
 let modeWait = 0;
-// Fleet mode (shop-fleet.js) is a private beta: only the sysop sees or can turn it on.
+// Fleet mode (shop-fleet.js) is a private beta: only the sysop and accounts given Fleet in /mod → Access see or turn it on.
 // Shop mode and Fleet mode are separate switches. Fleet is saved on the account (trackerSettings/shop.fleet;
 // the older appMode 'fleet' means Fleet on, Shop off). With both on, a Shop | Fleet switch on Home picks
 // the side (per device, gt-side-<uid>). fleetOn() = the Fleet side is showing.
@@ -53,8 +53,10 @@ let modeWait = 0;
 // the sides their role belongs to (ROLE_SIDES): Tech and Front counter the Shop, Operators the Fleet,
 // Mechanics and Managers both (with the switch). Fleet managers the Fleet.
 let sysop = false;
+let myPlan = null; // access/{email}: a free plan / membership and Fleet, given in /mod → Access
 let fleetFlag = false; // the owner's Fleet mode switch
-const fleetAllowed = () => sysop && !shopOf;
+// Fleet mode is a private beta: the sysop, and accounts given Fleet in /mod → Access (access/{email}.fleet)
+const fleetAllowed = () => !shopOf && (sysop || fleetGranted(myPlan, dayKey()));
 // the first side is the role's own: it's offered when that side is on (Manager and Mechanic also see the other)
 const ROLE_SIDES = { tech: ['shop'], counter: ['shop'], manager: ['shop', 'fleet'], operator: ['fleet'], mechanic: ['fleet', 'shop'], fleetmgr: ['fleet'] };
 function memberSides() {
@@ -443,7 +445,7 @@ function listen(uid) {
     }, () => {})] : []),
     onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; fleetFlag = v.fleet === true || v.appMode === 'fleet'; shopDocSeen = true; if (syncWaiting) { syncWaiting = false; syncShop(); } } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
   ];
-  listenFleet(fleetEnabled() || (user && uid === user.uid && sysop) ? uid : '');
+  listenFleet(fleetEnabled() || (user && uid === user.uid && fleetAllowed()) ? uid : '');
   if (user && uid === user.uid) {
     unsubs.push(onSnapshot(collection(db, 'shops', uid, 'members'), (q) => {
       joinedBy = {}; q.docs.forEach((d) => { const v = d.data() || {}; if (v.memberId) joinedBy[v.memberId] = d.id; });
@@ -479,7 +481,7 @@ watchSession((s) => {
   access = s.state === 'loading' ? 'loading' : s.state === 'guest' ? 'guest' : (!sysopOnly || (s.state === 'member' && s.isSysop)) ? 'ok' : 'waiting';
   const wasSysop = sysop;
   sysop = s.state === 'member' && !!s.isSysop;
-  if (sysop !== wasSysop && user && access === 'ok') { listenFleet(sysop && !shopOf ? user.uid : ''); eyebrow(); }
+  if (sysop !== wasSysop && user && access === 'ok') fleetAccessChanged();
   document.querySelector('.sh-tabs').hidden = access !== 'ok';
   $('shGear').hidden = access !== 'ok';
   if (access === 'ok' && before !== 'ok' && user) startData();
@@ -1328,8 +1330,16 @@ const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w)
 // Membership, shown under the account: a membership or free plan given in /mod → Access
 // (access/{email}; Founding shop and Tester are never advertised), an employee's shop, or
 // during the beta the plan their use matches (all free while in beta).
-let myPlan = null;
-function planLine() {
+// Fleet given or taken away (sysop status or /mod → Access): tabs, Home and the team follow
+function fleetAccessChanged() {
+  if (!user || shopOf) return;
+  listenFleet(fleetAllowed() ? user.uid : '');
+  eyebrow(); fleetTabs(); schedTabShown(); renderHome();
+  if (tab === 'settings') renderSettings();
+  if (team.on || team.members.length) syncShop();
+}
+function planLine() { return planLineInner() + (fleetGranted(myPlan, dayKey()) && !shopOf ? `<p class="sh-setnow sh-plan" style="margin:0"><span class="sh-pill ok">Fleet</span> <b>Fleet mode</b> (private beta), on us.</p>` : ''); }
+function planLineInner() {
   const today = dayKey();
   const row = (pill, cls, text) => `<p class="sh-setnow sh-plan" style="margin:0"><span class="sh-pill ${cls}">${esc(pill)}</span> ${text}</p>`;
   if (grantActive(myPlan, today)) {
@@ -1477,7 +1487,7 @@ function listenMail() {
   if (!user) return;
   const uid = user.uid;
   mailUnsubs = [
-    ...(user.email && user.emailVerified ? [onSnapshot(doc(db, 'access', String(user.email).toLowerCase()), (d) => { myPlan = d.exists() ? d.data() : null; notePlan(); if (tab === 'settings') renderSettings(); if (tab === 'upgrade') renderUpgrade(); }, () => { myPlan = null; })] : []),
+    ...(user.email && user.emailVerified ? [onSnapshot(doc(db, 'access', String(user.email).toLowerCase()), (d) => { const fw = fleetAllowed(); myPlan = d.exists() ? d.data() : null; notePlan(); if (fw !== fleetAllowed()) fleetAccessChanged(); if (tab === 'settings') renderSettings(); if (tab === 'upgrade') renderUpgrade(); }, () => { myPlan = null; })] : []),
     onSnapshot(doc(db, 'maintEmails', uid), (d) => { maintCfg = d.exists() ? d.data() : null; if (tab === 'settings') renderSettings(); }, () => {}),
     onSnapshot(doc(db, 'maintEmailStatus', uid), (d) => { maintStatus = d.exists() ? d.data() || {} : {}; if (tab === 'settings') renderSettings(); }, () => {}),
     onSnapshot(doc(db, 'shopEmails', uid), (d) => { mailCfg = d.exists() ? d.data() : null; sendMailCode(); if (tab === 'settings') renderSettings(); }, () => {}),
@@ -1621,8 +1631,8 @@ $('p-settings').addEventListener('click', (e) => {
   if (e.target.closest('[data-mainttest]')) saveMaint({ sendNow: true }, 'A test goes out within half an hour.');
 });
 
-// Settings → Fleet mode (sysop only while it's a private beta): the switch, then its settings
-// Settings → What you use it for: Shop mode and Fleet mode (Fleet: sysop only while it's a private beta)
+// Settings → Fleet mode (private beta: sysop + accounts given Fleet): the switch, then its settings
+// Settings → What you use it for: Shop mode and Fleet mode (Fleet: private beta, sysop + accounts given Fleet)
 function modesSection() {
   if (shopOf) return '';
   const shop = custOn(), fleet = fleetFlag && fleetAllowed();

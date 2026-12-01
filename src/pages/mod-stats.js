@@ -95,7 +95,7 @@ export async function renderAccounts(body, goAccess) {
     count.textContent = `${rows.length} of ${accRows.length} account${accRows.length === 1 ? '' : 's'}`;
     list.replaceChildren(...rows.map((r) => {
       const tags = [];
-      if (r.grant) tags.push(el('span', { class: 'tag tag-ok' }, planLabel(r.grant.plan) + (r.grant.until ? ` · until ${r.grant.until}` : '')));
+      if (r.grant) tags.push(el('span', { class: 'tag tag-ok' }, grantLabel(r.grant) + (r.grant.until ? ` · until ${r.grant.until}` : '')));
       if (r.member) tags.push(el('span', { class: 'tag' }, `${ROLE_NAMES[r.member.role] || 'Employee'} at ${r.member.shop || 'a shop'}`));
       if (r.mode === 'shop') tags.push(el('span', { class: 'tag' }, r.ownsShop ? 'Shop · employees on' : 'Repair shop'));
       if (r.mode === 'home') tags.push(el('span', { class: 'tag' }, 'Home garage'));
@@ -149,7 +149,9 @@ export async function renderAccounts(body, goAccess) {
   draw();
 }
 
-const planLabel = (k) => (PLANS[k] ? (PLANS[k].special ? `${PLANS[k].name} (${ACCESS_NAMES[PLANS[k].access]})` : PLANS[k].name) : k);
+const planLabel = (k) => (k === 'none' ? 'No free plan' : PLANS[k] ? (PLANS[k].special ? `${PLANS[k].name} (${ACCESS_NAMES[PLANS[k].access]})` : PLANS[k].name) : k);
+// A grant's label: its plan, plus Fleet (private beta) when given; Fleet only when the plan is 'none'
+const grantLabel = (g) => (g.plan === 'none' ? (g.fleet ? 'Fleet (private beta)' : 'No free plan') : planLabel(g.plan) + (g.fleet ? ' + Fleet' : ''));
 const today = () => new Date().toISOString().slice(0, 10);
 
 export async function renderAccess(body, refresh) {
@@ -161,7 +163,10 @@ export async function renderAccess(body, refresh) {
   const pre = accessPrefill; accessPrefill = '';
   const plan = el('select', { class: 'field', id: 'acc-plan' },
     el('optgroup', { label: 'Memberships (never advertised)' }, el('option', { value: 'founding' }, planLabel('founding')), el('option', { value: 'tester' }, planLabel('tester'))),
-    el('optgroup', { label: 'Plans' }, ...['homePlus', 'pro', 'proEmployees'].map((v) => el('option', { value: v }, planLabel(v)))));
+    el('optgroup', { label: 'Plans' }, ...['homePlus', 'pro', 'proEmployees'].map((v) => el('option', { value: v }, planLabel(v)))),
+    el('option', { value: 'none' }, 'No free plan (Fleet only)'));
+  // Fleet mode is a private beta: only accounts given it here (and the sysop) can turn it on
+  const fleet = el('input', { type: 'checkbox', id: 'acc-fleet' });
   const forever = el('input', { type: 'checkbox', id: 'acc-forever', checked: true });
   const until = el('input', { class: 'field', type: 'date', id: 'acc-until', min: today(), disabled: true });
   forever.addEventListener('change', () => { until.disabled = forever.checked; if (!forever.checked) until.focus(); });
@@ -170,14 +175,15 @@ export async function renderAccess(body, refresh) {
     const e = email.value.trim().toLowerCase();
     if (!/^[^@/\s]+@[^@/\s]+\.[^@/\s]+$/.test(e)) { status.textContent = 'Type their whole email address.'; return; }
     if (!forever.checked && !until.value) { status.textContent = 'Pick an end date, or tick Forever.'; return; }
+    if (plan.value === 'none' && !fleet.checked) { status.textContent = 'Pick a plan, or tick Fleet.'; return; }
     status.textContent = 'saving…';
     try {
-      await setDoc(doc(db, 'access', e), { plan: plan.value, until: forever.checked ? '' : until.value, note: note.value.trim(), by: auth.currentUser.uid, at: serverTimestamp() });
+      await setDoc(doc(db, 'access', e), { plan: plan.value, fleet: fleet.checked, until: forever.checked ? '' : until.value, note: note.value.trim(), by: auth.currentUser.uid, at: serverTimestamp() });
       await refresh();
     } catch (err) { status.textContent = "Couldn't save: " + (err.code || err.message); }
   };
   const edit = (g) => {
-    email.value = g.email; plan.value = g.plan; forever.checked = !g.until; until.disabled = !g.until; until.value = g.until || ''; note.value = g.note || '';
+    email.value = g.email; plan.value = g.plan; fleet.checked = g.fleet === true; forever.checked = !g.until; until.disabled = !g.until; until.value = g.until || ''; note.value = g.note || '';
     email.focus();
   };
   const remove = async (g, b) => {
@@ -188,18 +194,20 @@ export async function renderAccess(body, refresh) {
 
   setTimeout(() => { if (!pre) return; const g = grants.find((x) => x.email === pre.toLowerCase()); if (g) edit(g); else { email.value = pre.toLowerCase(); plan.focus(); } }, 0);
   body.replaceChildren(
-    line('> Give someone a membership or a paid plan for free. Founding shop and Tester are never advertised; they show on the person’s account. Works before they’ve signed up (by the email they sign in with). Everything is free during the beta anyway; when paid plans start, anyone here never sees a payment screen for that plan.', 'mutedt'),
+    line('> Give someone a membership or a paid plan for free. Founding shop and Tester are never advertised; they show on the person’s account. Works before they’ve signed up (by the email they sign in with). Fleet mode (private beta) only shows for accounts given it here. Everything is free during the beta anyway; when paid plans start, anyone here never sees a payment screen for that plan.', 'mutedt'),
     el('div', { class: 'setting acc-form' },
       el('label', { class: 'field-label', for: 'acc-email' }, 'Email'), email,
       el('label', { class: 'field-label', for: 'acc-plan' }, 'Plan'), plan,
+      el('span', { class: 'field-label' }, 'Fleet mode'),
+      el('label', { class: 'switch', for: 'acc-fleet' }, fleet, el('span', {}, 'Give Fleet mode (private beta)')),
       el('span', { class: 'field-label' }, 'For how long'),
       el('div', { class: 'acc-until' }, el('label', { class: 'switch', for: 'acc-forever' }, forever, el('span', {}, 'Forever')), until),
       el('label', { class: 'field-label', for: 'acc-note' }, 'Note (only you see it)'), note,
-      el('button', { class: 'btn primary', type: 'button', onclick: save }, 'Give free plan'),
+      el('button', { class: 'btn primary', type: 'button', onclick: save }, 'Save'),
       status),
     el('h2', { class: 'mod-h' }, `Free plans (${grants.length})`),
     grants.length ? el('ol', { class: 'mod-list' }, ...grants.map((g) => el('li', { class: 'mod-item' },
-      el('p', { class: 'mod-meta' }, el('strong', {}, g.email), ' · ', planLabel(g.plan), ' · ',
+      el('p', { class: 'mod-meta' }, el('strong', {}, g.email), ' · ', grantLabel(g), ' · ',
         g.until ? (ended(g) ? el('span', { class: 'tag tag-hidden' }, `ENDED ${g.until}`) : `until ${g.until}`) : 'forever'),
       g.note ? el('p', { class: 'mod-note' }, g.note) : null,
       el('div', { class: 'post-actions' },
