@@ -28,8 +28,9 @@ header.top{display:flex;align-items:center;justify-content:space-between;gap:12p
 .eyebrow{font:500 12px var(--f-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--steel)}
 h1{margin:6px 0 10px;font:700 clamp(36px,7vw,56px)/1 var(--f-display);letter-spacing:.01em;text-wrap:balance}
 .hero p{max-width:640px;color:var(--muted);margin:0}
-nav.who{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;gap:8px;padding:12px 0;margin:16px 0 8px;border-bottom:1px solid var(--line)}
-nav.who a{flex:1;max-width:220px;display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none;font-weight:600}
+nav.who{position:sticky;top:0;z-index:5;background:var(--bg);display:grid;grid-template-columns:repeat(4,minmax(0,200px));gap:8px;padding:12px 0;margin:16px 0 8px;border-bottom:1px solid var(--line)}
+nav.who a{display:flex;align-items:center;justify-content:center;text-align:center;min-height:44px;padding:6px 10px;line-height:1.2;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:12px;color:var(--ink);text-decoration:none;font-weight:600}
+@media (max-width:600px){nav.who{grid-template-columns:repeat(2,minmax(0,1fr))}}
 nav.who a:hover{border-color:var(--accent)}
 h2{margin:40px 0 4px;font:700 34px/1.1 var(--f-display);letter-spacing:.01em}
 .lede{color:var(--muted);margin:0 0 20px;max-width:680px}
