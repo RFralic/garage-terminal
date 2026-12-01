@@ -22,6 +22,39 @@ const stat = (n, label, sub) => el('div', { class: 'stat' },
   el('span', { class: 'stat-num' }, String(n)), el('span', { class: 'stat-label' }, label), sub ? el('span', { class: 'stat-sub' }, sub) : null);
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
 const md = (k) => { const [, m, d] = k.split('-'); return `${+m}/${+d}`; };
+const SRC_NAMES = { facebook: 'Facebook / Messenger / Instagram', search: 'Google and other search', reddit: 'Reddit', site: 'garageterminal.com (home page, guide)', other: 'Other websites', direct: 'Direct (typed, bookmark, text or email app)' };
+const hourName = (h) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`);
+
+// Landing visitors: where they came from, phone or computer, and the hour (counted from Dec 1, 2026)
+function visitorsBlock(v) {
+  if (!v) return null;
+  const top = Math.max(1, ...v.sources.map((x) => x.views30), v.notTracked30);
+  const srcRow = (name, x, cls = '') => el('div', { class: `ssrc ${cls}`, role: 'row' },
+    el('span', { role: 'cell', class: 'ssrc-name' }, name),
+    el('span', { role: 'cell', class: 'ssrc-n' }, String(x.views30)),
+    el('span', { role: 'cell', class: 'ssrc-n' }, x.taps30 == null ? '' : String(x.taps30)),
+    el('span', { role: 'cell', class: 'ssrc-n' }, x.signups30 == null ? '' : String(x.signups30)),
+    el('span', { role: 'cell', class: 'ssrc-bar' }, el('span', { class: 'sbar v', style: `width:${Math.round((x.views30 / top) * 100)}%` })));
+  const rows = v.sources.filter((x) => x.views30 || x.taps30 || x.signups30);
+  const hmax = Math.max(1, ...v.hours7);
+  const dev = v.phone30 + v.computer30;
+  return [
+    el('h3', { class: 'mod-h3' }, 'Where visitors came from', el('span', { class: 'mutedt' }, ' · last 30 days')),
+    el('div', { class: 'ssrcs', role: 'table', 'aria-label': 'Where landing visitors came from, last 30 days' },
+      el('div', { class: 'ssrc head', role: 'row' }, el('span', { role: 'columnheader' }, 'From'), el('span', { role: 'columnheader', class: 'ssrc-n' }, 'Views'),
+        el('span', { role: 'columnheader', class: 'ssrc-n' }, 'Tapped sign in'), el('span', { role: 'columnheader', class: 'ssrc-n' }, 'New accounts'), el('span', { role: 'columnheader' }, '')),
+      ...(rows.length ? rows.map((x) => srcRow(SRC_NAMES[x.src] || x.src, x, x.src === 'facebook' ? 'fb' : '')) : [el('p', { class: 'mutedt small' }, 'No visitors counted by source yet.')]),
+      v.notTracked30 ? srcRow('Before Dec 1 (not sorted by source)', { views30: v.notTracked30 }, 'old') : null),
+    el('h3', { class: 'mod-h3' }, 'Phone or computer', el('span', { class: 'mutedt' }, ' · last 30 days')),
+    el('p', { class: 'mutedt' }, dev ? `${v.phone30} on a phone (${pct(v.phone30, dev)}) · ${v.computer30} on a computer (${pct(v.computer30, dev)})` : 'Nothing counted yet.'),
+    el('h3', { class: 'mod-h3' }, 'Time of day', el('span', { class: 'mutedt' }, ' · last 7 days, Eastern')),
+    el('div', { class: 'shours', role: 'img', 'aria-label': 'Landing views by hour, last 7 days: ' + v.hours7.map((n, h) => `${hourName(h)} ${n}`).join(', ') },
+      ...v.hours7.map((n, h) => el('span', { class: 'shour', title: `${hourName(h)}: ${n}` },
+        el('span', { class: 'shour-n' }, n ? String(n) : ''),
+        el('span', { class: 'shour-bar', style: `height:${n ? Math.max(6, Math.round((n / hmax) * 80)) : 0}%` }),
+        el('span', { class: 'shour-h' }, h % 3 === 0 ? hourName(h) : '')))),
+  ];
+}
 
 export async function renderStats(body) {
   const { data: s } = await httpsCallable(functions, 'modStats')();
@@ -41,9 +74,12 @@ export async function renderStats(body) {
       stat(s.shops.withEmployees, 'shops with employees', `${s.shops.members} employee${s.shops.members === 1 ? '' : 's'} joined`)),
     el('h2', { class: 'mod-h' }, 'Landing page'),
     el('div', { class: 'stats mstats' },
+      s.visitors ? stat(s.visitors.today, 'views today', 'garageterminal.com/shop, signed out') : null,
       stat(s.landing.views7, 'views this week', `${s.landing.views30} in the last 30 days`),
+      s.visitors ? stat(s.visitors.taps7, 'tapped Sign in / Start free', `this week · ${s.visitors.taps30} in 30 days (${pct(s.visitors.taps30, s.landing.views30)} of views)`) : null,
       stat(s.landing.signups7, 'sign-ups this week', `${s.landing.signups30} in the last 30 days`),
       stat(pct(s.landing.signups30, s.landing.views30), 'sign-ups per view', 'last 30 days')),
+    ...(visitorsBlock(s.visitors) || []),
     el('h2', { class: 'mod-h' }, 'Want to upgrade ("Notify me")'),
     el('div', { class: 'stats mstats' },
       stat((s.interest || {}).homePlus || 0, 'Home Garage Plus'),
@@ -56,14 +92,14 @@ export async function renderStats(body) {
       stat(s.emails.morningBrief, 'Morning Briefs')),
     el('h2', { class: 'mod-h' }, 'Last 14 days'),
     el('div', { class: 'sdays', role: 'table', 'aria-label': 'Last 14 days' },
-      el('div', { class: 'sday head', role: 'row' }, el('span', { role: 'columnheader' }, 'Day'), el('span', { role: 'columnheader' }, 'Landing views · sign-ups · active')),
+      el('div', { class: 'sday head', role: 'row' }, el('span', { role: 'columnheader' }, 'Day'), el('span', { role: 'columnheader' }, 'Landing views (from Facebook) · tapped sign in · sign-ups · active')),
       ...s.days.slice().reverse().map((d) => el('div', { class: 'sday', role: 'row' },
         el('span', { role: 'cell' }, md(d.day)),
         el('span', { role: 'cell', class: 'sday-bars' },
-          el('span', { class: 'sday-nums' }, `${d.views} · ${d.signups} · ${d.active}`),
+          el('span', { class: 'sday-nums' }, `${d.views}${d.facebook ? ` (${d.facebook} FB)` : ''} · ${d.taps || 0} · ${d.signups} · ${d.active}`),
           bar(d.views, 'v'), bar(d.signups, 's'), bar(d.active, 'a'))))),
     el('p', { class: 'mutedt small' }, el('span', { class: 'skey v' }), ' landing views  ', el('span', { class: 'skey s' }), ' sign-ups  ', el('span', { class: 'skey a' }), ' opened the app'),
-    line('> Totals only: nobody’s email, jobs or machines. Active = opened the shop app (it notes the day, once a day) or signed in. Installed = opened from the home screen at least once. Landing views count each browser once a day. Days are in UTC.', 'mutedt small'),
+    line('> Totals only: nobody’s email, jobs or machines. Active = opened the shop app (it notes the day, once a day) or signed in. Installed = opened from the home screen at least once. Landing views count each browser once a day; where it came from is the link it was opened from (Facebook’s app often hides that, so its in-app browser counts as Facebook too). New accounts by source = a new account made on a browser that came through the landing page in the last 3 days (one that signs in from an email link on another browser isn’t matched). Sources, devices and hours are counted from Dec 1, 2026. Days are in UTC.', 'mutedt small'),
   );
 }
 

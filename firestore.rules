@@ -851,13 +851,70 @@ service cloud.firestore {
     // (functions/signin.js). Server only: no rule here, so the app can't read or write it.
 
     // ---------- usage counts for /mod → Stats (totals only) ----------
-    // pageViews/{day}: landing page views. Anyone may add exactly one; only the sysop reads.
+    // pageViews/{day}: landing page counts, totals only (src/pages/shop.js countLanding). Each browser
+    // adds 1 to a few of these once a day: landing (a view), from_<where it came from>, dev_<phone or
+    // computer>, h<hour, Eastern>; cta / cta_<from> when it taps Sign in or Start free; su_<from> when a
+    // new account signs in on a browser that came through the landing page. Anyone may add exactly
+    // one to at most four of them per write; only the sysop reads.
+    function pvKeys() { return ['landing', 'cta', 'from_facebook', 'from_search', 'from_reddit', 'from_site', 'from_other', 'from_direct', 'cta_facebook', 'cta_search', 'cta_reddit', 'cta_site', 'cta_other', 'cta_direct', 'su_facebook', 'su_search', 'su_reddit', 'su_site', 'su_other', 'su_direct', 'dev_phone', 'dev_computer', 'h00', 'h01', 'h02', 'h03', 'h04', 'h05', 'h06', 'h07', 'h08', 'h09', 'h10', 'h11', 'h12', 'h13', 'h14', 'h15', 'h16', 'h17', 'h18', 'h19', 'h20', 'h21', 'h22', 'h23']; }
+    function pvStep(d, k) {
+      return !(k in d) || request.resource.data[k] == (resource == null ? 0 : resource.data.get(k, 0)) + 1;
+    }
+    function pvWrite() {
+      let d = resource == null ? request.resource.data.keys() : request.resource.data.diff(resource.data).affectedKeys();
+      return d.size() >= 1 && d.size() <= 4 && d.hasOnly(pvKeys())
+        && request.resource.data.keys().hasOnly(pvKeys())
+        && pvStep(d, 'landing')
+        && pvStep(d, 'cta')
+        && pvStep(d, 'from_facebook')
+        && pvStep(d, 'from_search')
+        && pvStep(d, 'from_reddit')
+        && pvStep(d, 'from_site')
+        && pvStep(d, 'from_other')
+        && pvStep(d, 'from_direct')
+        && pvStep(d, 'cta_facebook')
+        && pvStep(d, 'cta_search')
+        && pvStep(d, 'cta_reddit')
+        && pvStep(d, 'cta_site')
+        && pvStep(d, 'cta_other')
+        && pvStep(d, 'cta_direct')
+        && pvStep(d, 'su_facebook')
+        && pvStep(d, 'su_search')
+        && pvStep(d, 'su_reddit')
+        && pvStep(d, 'su_site')
+        && pvStep(d, 'su_other')
+        && pvStep(d, 'su_direct')
+        && pvStep(d, 'dev_phone')
+        && pvStep(d, 'dev_computer')
+        && pvStep(d, 'h00')
+        && pvStep(d, 'h01')
+        && pvStep(d, 'h02')
+        && pvStep(d, 'h03')
+        && pvStep(d, 'h04')
+        && pvStep(d, 'h05')
+        && pvStep(d, 'h06')
+        && pvStep(d, 'h07')
+        && pvStep(d, 'h08')
+        && pvStep(d, 'h09')
+        && pvStep(d, 'h10')
+        && pvStep(d, 'h11')
+        && pvStep(d, 'h12')
+        && pvStep(d, 'h13')
+        && pvStep(d, 'h14')
+        && pvStep(d, 'h15')
+        && pvStep(d, 'h16')
+        && pvStep(d, 'h17')
+        && pvStep(d, 'h18')
+        && pvStep(d, 'h19')
+        && pvStep(d, 'h20')
+        && pvStep(d, 'h21')
+        && pvStep(d, 'h22')
+        && pvStep(d, 'h23');
+    }
     match /pageViews/{day} {
       allow read: if isAdmin();
-      allow create: if day.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$')
-        && request.resource.data.keys().hasOnly(['landing']) && request.resource.data.landing == 1;
-      allow update: if request.resource.data.keys().hasOnly(['landing'])
-        && request.resource.data.landing == resource.data.get('landing', 0) + 1;
+      allow create: if day.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$') && pvWrite();
+      allow update: if pvWrite();
     }
     // seen/{uid}: the last day this account opened the shop app, how, and whether it's installed.
     match /seen/{uid} {

@@ -3,6 +3,8 @@
 
 export const DAY = 86400000;
 export const key = (ms) => new Date(ms).toISOString().slice(0, 10); // UTC day: close enough for counts
+// Where landing visitors came from (pageViews from_<src>, cta_<src>, su_<src>), in the order shown
+export const SOURCES = ['facebook', 'search', 'reddit', 'site', 'other', 'direct'];
 
 /** The numbers from plain lists. */
 export function summarize({ users = [], seen = {}, modes = {}, shops = [], members = 0, emails = {}, views = {}, interest = [], nowMs = Date.now() }) {
@@ -13,7 +15,11 @@ export function summarize({ users = [], seen = {}, modes = {}, shops = [], membe
   const activeOn = Object.fromEntries(days.map((d) => [d, 0]));
   for (const u of users) { const k = key(u.created || 0); if (k in signups) signups[k]++; }
   for (const s of Object.values(seen)) if (s && s.day in activeOn) activeOn[s.day]++;
-  const viewsIn = (n) => Object.entries(views).filter(([d]) => d >= key(since(n - 1))).reduce((a, [, v]) => a + v, 0);
+  // views: {day: {landing, from_*, dev_*, h00…h23, cta, cta_*, su_*}}, or {day: n} (views alone)
+  const vd = (d) => { const v = views[d]; return typeof v === 'number' ? { landing: v } : v || {}; };
+  const sumIn = (n, f) => Object.keys(views).filter((d) => d >= key(since(n - 1))).reduce((a, d) => a + (Number(vd(d)[f]) || 0), 0);
+  const viewsIn = (n) => sumIn(n, 'landing');
+  const tracked30 = SOURCES.reduce((a, s) => a + sumIn(30, 'from_' + s), 0);
   const newIn = (n) => users.filter((u) => (u.created || 0) >= since(n)).length;
   return {
     accounts: { total: users.length, new7: newIn(7), new30: newIn(30) },
@@ -28,7 +34,16 @@ export function summarize({ users = [], seen = {}, modes = {}, shops = [], membe
     emails,
     interest: { homePlus: interest.filter((p) => p === 'homePlus').length, pro: interest.filter((p) => p === 'pro').length, proEmployees: interest.filter((p) => p === 'proEmployees').length },
     landing: { views7: viewsIn(7), views30: viewsIn(30), signups7: newIn(7), signups30: newIn(30) },
-    days: days.map((d) => ({ day: d, signups: signups[d], views: views[d] || 0, active: activeOn[d] })),
+    // where they came from, phone or computer, and the hour (Eastern): counted from Dec 1, 2026
+    visitors: {
+      today: Number(vd(key(nowMs)).landing) || 0,
+      taps7: sumIn(7, 'cta'), taps30: sumIn(30, 'cta'),
+      sources: SOURCES.map((src) => ({ src, views7: sumIn(7, 'from_' + src), views30: sumIn(30, 'from_' + src), taps30: sumIn(30, 'cta_' + src), signups30: sumIn(30, 'su_' + src) })),
+      notTracked30: Math.max(0, viewsIn(30) - tracked30),
+      phone30: sumIn(30, 'dev_phone'), computer30: sumIn(30, 'dev_computer'),
+      hours7: Array.from({ length: 24 }, (_, h) => sumIn(7, 'h' + String(h).padStart(2, '0'))),
+    },
+    days: days.map((d) => ({ day: d, signups: signups[d], views: Number(vd(d).landing) || 0, facebook: Number(vd(d).from_facebook) || 0, taps: Number(vd(d).cta) || 0, active: activeOn[d] })),
   };
 }
 
