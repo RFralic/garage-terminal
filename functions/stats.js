@@ -8,7 +8,8 @@
 //   using it as  home garage / repair shop / not answered yet (trackerSettings/shop.appMode),
 //              shops with Employees on and how many people have joined them
 //   emails     daily shop emails, maintenance emails and Morning Briefs switched on
-//   landing    /shop landing page views (pageViews/{day}, one per browser per day), per day
+//   landing    /shop landing page views (pageViews/{day}, one per browser per day), per day, with where
+//              visitors came from, phone or computer, the hour (Eastern), Sign in taps and new accounts
 
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -56,7 +57,7 @@ export async function statsHandler(request) {
   }
   const onShops = new Set(shopsSnap.docs.map((d) => d.id));
   const members = membersSnap.docs.filter((d) => d.ref.parent.parent?.parent?.id === 'shops' && onShops.has(d.ref.parent.parent.id)).length;
-  const views = Object.fromEntries(viewsSnap.docs.map((d) => [d.id, Number(d.get('landing')) || 0]));
+  const views = Object.fromEntries(viewsSnap.docs.map((d) => [d.id, d.data()]));
 
   return summarize({
     users, seen, modes, shops: [...onShops], members, views, nowMs,

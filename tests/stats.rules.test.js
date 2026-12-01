@@ -27,6 +27,18 @@ describe('pageViews', () => {
     await assertFails(getDoc(doc(as('mia'), 'pageViews', '2026-11-29')));
     await assertSucceeds(getDoc(doc(as('boss'), 'pageViews', '2026-11-29')));
   });
+  test('where visitors came from: one each, a few at a time, only known counters', async () => {
+    const pv = (data) => setDoc(doc(guest(), 'pageViews', '2026-12-01'), data, { merge: true });
+    await assertSucceeds(pv({ landing: increment(1), from_facebook: increment(1), dev_phone: increment(1), h14: increment(1) }));
+    await assertSucceeds(pv({ landing: increment(1), from_facebook: increment(1), dev_computer: increment(1), h09: increment(1) }));
+    await assertSucceeds(pv({ cta: increment(1), cta_facebook: increment(1) }));
+    await assertSucceeds(pv({ su_facebook: increment(1) }));
+    await assertFails(pv({ from_facebook: increment(2) }));
+    await assertFails(pv({ from_myspace: increment(1) }));
+    await assertFails(pv({ landing: increment(1), from_direct: increment(1), dev_phone: increment(1), h10: increment(1), cta: increment(1) })); // five at once
+    await assertFails(pv({ h24: increment(1) }));
+    await assertFails(setDoc(doc(guest(), 'pageViews', '2026-12-02'), { landing: 1, from_reddit: 3 }));
+  });
 });
 
 describe('seen', () => {

@@ -34,6 +34,24 @@ describe('Stats', () => {
     assert.equal(s.emails.morningBrief, 3);
     assert.deepEqual(s.interest, { homePlus: 1, pro: 2, proEmployees: 0 });
   });
+  test('where landing visitors came from', () => {
+    const t = summarize({
+      nowMs: Date.parse('2026-12-01T18:00:00Z'),
+      views: {
+        '2026-12-01': { landing: 4, from_facebook: 3, from_direct: 1, dev_phone: 3, dev_computer: 1, h11: 2, h14: 2, cta: 2, cta_facebook: 2, su_facebook: 1 },
+        '2026-11-29': 5, // before sources were counted
+      },
+    });
+    assert.equal(t.visitors.today, 4);
+    assert.equal(t.visitors.taps30, 2);
+    const fb = t.visitors.sources.find((x) => x.src === 'facebook');
+    assert.deepEqual(fb, { src: 'facebook', views7: 3, views30: 3, taps30: 2, signups30: 1 });
+    assert.equal(t.visitors.notTracked30, 5);
+    assert.equal(t.visitors.phone30, 3);
+    assert.equal(t.visitors.hours7[11], 2);
+    assert.equal(t.days[13].facebook, 3);
+    assert.equal(t.days[13].views, 4);
+  });
   test('landing views and the last 14 days', () => {
     assert.deepEqual(s.landing, { views7: 9, views30: 19, signups7: 1, signups30: 2 });
     assert.equal(s.days.length, 14);

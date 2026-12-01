@@ -906,6 +906,7 @@ function renderHome() {
   const ask = modeAsked || needMode();
   modeAsked = ask;
   if (!ask) noteSeen();
+  countLandingSignup();
   document.querySelector('.sh-tabs').hidden = ask; // just the question until it's answered
   $('shGear').hidden = ask;
   eyebrow();
@@ -1946,14 +1947,56 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-mo
 
 // ---------- landing page for visitors who aren't signed in (shop/index.html #landing) ----------
 // ---------- usage counts for /mod → Stats (totals only; nothing about what anyone has in the app) ----------
-// pageViews/{YYYY-MM-DD}.landing: landing page views, one per browser per day.
+// pageViews/{YYYY-MM-DD}: landing page counts, once per browser per day: landing, from_<where from>,
+// dev_<phone|computer>, h<hour, Eastern>; cta / cta_<from> on tapping Sign in or Start free; su_<from>
+// when a new account signs in on a browser that came through the landing page (within 3 days).
 // seen/{uid}: once a day per device: { day, at, mode ('home' | 'shop' | 'member'), installed }.
 const installedNow = () => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch { return false; } };
 const once = (key, day) => { try { if (localStorage.getItem(key) === day) return false; localStorage.setItem(key, day); return true; } catch { return false; } };
+// Where a landing visitor came from: Facebook (its in-app browser often hides the link it came from,
+// so also its fbclid tag and its browser name), a search engine, Reddit, this site, another site, or
+// nothing (typed, bookmarked, a text message or an email app). utm_source=… in a link says it outright.
+function landingSource() {
+  try {
+    const q = new URLSearchParams(location.search);
+    const utm = (q.get('utm_source') || '').toLowerCase();
+    let host = '';
+    try { host = document.referrer ? new URL(document.referrer).hostname.toLowerCase() : ''; } catch { /* no referrer */ }
+    const ua = navigator.userAgent || '';
+    if (/facebook|^fb|instagram|messenger/.test(utm) || q.has('fbclid') || /(^|\.)(facebook\.com|fb\.com|fb\.me|messenger\.com|instagram\.com)$/.test(host) || /FBAN|FBAV|FB_IAB|Instagram/.test(ua)) return 'facebook';
+    if (/reddit/.test(utm) || /(^|\.)reddit\.com$/.test(host)) return 'reddit';
+    if (/google|bing|duckduckgo|yahoo/.test(utm) || /(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|yahoo\.com|ecosia\.org|search\.brave\.com)$/.test(host)) return 'search';
+    if (host && (host === location.hostname || /(^|\.)garageterminal\.com$/.test(host))) return 'site';
+    if (host || utm) return 'other';
+  } catch { /* fall through */ }
+  return 'direct';
+}
+const LSRC_KEY = 'gt-lsrc'; // {src, at}: this browser came through the landing page (for su_<src>)
 function countLanding() {
   const day = dayKey();
   if (!once('gt-lv', day)) return;
-  setDoc(doc(db, 'pageViews', day), { landing: increment(1) }, { merge: true }).catch(() => {});
+  const src = landingSource();
+  let phone = false;
+  try { phone = /Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches; } catch { /* computer */ }
+  let hr = '00';
+  try { hr = new Intl.DateTimeFormat('en-US', { hour: '2-digit', hourCycle: 'h23', timeZone: 'America/New_York' }).format(new Date()).padStart(2, '0'); } catch { /* midnight */ }
+  try { localStorage.setItem(LSRC_KEY, JSON.stringify({ src, at: Date.now() })); } catch { /* not kept */ }
+  setDoc(doc(db, 'pageViews', day), { landing: increment(1), ['from_' + src]: increment(1), ['dev_' + (phone ? 'phone' : 'computer')]: increment(1), ['h' + hr]: increment(1) }, { merge: true }).catch(() => {});
+}
+const landingSrc = () => { try { const v = JSON.parse(localStorage.getItem(LSRC_KEY) || 'null'); return v && Date.now() - v.at < 3 * 864e5 ? v.src : ''; } catch { return ''; } };
+// Tapped Sign in / Start free on the landing page (once a day per browser)
+function countLandingTap() {
+  if (!once('gt-lcta', dayKey())) return;
+  const src = landingSrc() || landingSource();
+  setDoc(doc(db, 'pageViews', dayKey()), { cta: increment(1), ['cta_' + src]: increment(1) }, { merge: true }).catch(() => {});
+}
+// A brand-new account (made in the last half hour) on a browser that came through the landing page
+function countLandingSignup() {
+  if (!user) return;
+  const src = landingSrc();
+  const made = Date.parse((user.metadata && user.metadata.creationTime) || '') || 0;
+  if (!src || Date.now() - made > 30 * 60000 || !once('gt-lsu-' + user.uid, 'y')) return;
+  setDoc(doc(db, 'pageViews', dayKey()), { ['su_' + src]: increment(1) }, { merge: true }).catch(() => {});
 }
 function noteSeen(installed = installedNow()) {
   if (!user || access !== 'ok') return;
@@ -1975,5 +2018,6 @@ function showLanding(on) {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('#landing [data-signin]');
   if (!b) return;
+  countLandingTap();
   signIn();
 });
