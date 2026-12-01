@@ -24,9 +24,12 @@ export function renderSignInEmail({ link, email, siteUrl = 'https://garagetermin
 <a href="${esc(link)}" style="display:inline-block;padding:15px 30px;${FONT}font-size:17px;font-weight:700;color:#1a0f06;text-decoration:none;border-radius:10px">Sign in</a>
 </td></tr></table>
 <p style="margin:18px 0 0;font-size:14px;line-height:1.5;color:#5a6360">The link works once. Open it on the phone or computer where you asked for it, and you'll stay signed in there.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:18px"><tr><td style="background:#f3f6f2;border-left:4px solid #17703d;border-radius:8px;padding:12px 14px;${FONT}font-size:14px;line-height:1.5;color:#15191c">
+<b>Rather use a password?</b> Once you're in, open <b>Settings (⚙) → Account → Set a password</b>. Next time, choose <b>Sign in with a password</b> instead of waiting for an email.
+</td></tr></table>
 </td></tr>
 <tr><td style="padding:18px 28px 24px;${FONT}font-size:13px;line-height:1.6;color:#5a6360">
-<div style="border-top:1px solid #e2e5e1;padding-top:16px">Didn't ask to sign in? You can ignore this email; nobody can sign in without this link.<br>
+<div style="border-top:1px solid #e2e5e1;padding-top:16px">Didn't ask to sign in? You can ignore this email. Don't forward it: the link signs in whoever opens it.<br>
 Questions? Reply to this email or write to <a href="mailto:support@garageterminal.com" style="color:#17703d">support@garageterminal.com</a>.</div>
 <div style="margin-top:12px;font-size:12px;color:#8a938d;word-break:break-all">Button not working? Copy this into your browser:<br>${esc(link)}</div>
 <div style="margin-top:12px;font-size:12px;color:#8a938d"><a href="${esc(siteUrl)}" style="color:#8a938d">garageterminal.com</a></div>
@@ -39,7 +42,9 @@ ${link}
 
 The link works once. Open it on the phone or computer where you asked for it, and you'll stay signed in there.
 
-Didn't ask to sign in? You can ignore this email; nobody can sign in without this link.
+Rather use a password? Once you're in, open Settings (gear) > Account > Set a password. Next time, choose "Sign in with a password" instead of waiting for an email.
+
+Didn't ask to sign in? You can ignore this email. Don't forward it: the link signs in whoever opens it.
 Questions? Reply to this email or write to support@garageterminal.com.
 
 garageterminal.com`;
