@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<!--
+  Compression Check, served at /apps/compression. A reference app styled like Fuel Mix and
+  Torque Chart. Rules in src/compression/check.js; page code in src/pages/compression.js.
+  PRIVATE while Ryan tests it: only the signed-in sysop sees it (the page checks); it isn't
+  listed for anyone else.
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Compression Check · Garage Terminal</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="What your small engine compression reading means: mowers, chainsaws, trimmers and more. How to test, wet test and leak-down.">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=IBM+Plex+Sans+Condensed:wght@400;600;700&display=swap">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<style>
+:root{
+  --bg:#eef1f3; --panel:#ffffff; --ink:#18222b; --muted:#5b6872; --line:#d3d9de;
+  --accent:#1d5ea8; --accent-soft:#e2ecf7; --hi:#fff3c4; --hi-ink:#6b4d00; --warn:#9a5b00; --warn-soft:#fdf1dc; --ok:#1f7a4a;
+  --f-display:"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12171c; --panel:#1a2128; --ink:#e4e9ed; --muted:#93a0aa; --line:#2c3640;
+  --accent:#6aa6ec; --accent-soft:#1e2d3e; --hi:#3a3216; --hi-ink:#f0cf6e; --warn:#e8b25c; --warn-soft:#2e2615; --ok:#6fcf97; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12171c; --panel:#1a2128; --ink:#e4e9ed; --muted:#93a0aa; --line:#2c3640;
+  --accent:#6aa6ec; --accent-soft:#1e2d3e; --hi:#3a3216; --hi-ink:#f0cf6e; --warn:#e8b25c; --warn-soft:#2e2615; --ok:#6fcf97; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-display);font-size:15px;line-height:1.4;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:960px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header h1{margin:0;font-size:1.9rem;font-weight:700;letter-spacing:-.01em}
+header p{margin:4px 0 0;color:var(--muted);max-width:62ch}
+.lbl{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+.gt-back{align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;font:600 .9rem var(--f-mono);color:var(--accent);text-decoration:none}
+.gt-back:hover{text-decoration:underline}
+
+/* inputs */
+.num{font:600 1.4rem var(--f-mono);padding:10px 12px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;min-width:0}
+.num.sm{font-size:1.15rem;padding:8px 10px}
+.num:focus{outline:none;border-color:var(--accent)}
+.inrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:600 .85rem var(--f-mono);border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:4px 10px;border-radius:999px;cursor:pointer;min-height:34px}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--panel)}
+.seg{display:flex;flex-wrap:wrap;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px;align-self:flex-start}
+.seg button{font:600 .9rem var(--f-display);border:0;background:transparent;color:var(--muted);padding:6px 12px;border-radius:5px;cursor:pointer;min-height:38px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--panel)}
+.opt{display:flex;flex-direction:column;gap:6px}
+.chip:focus-visible,.seg button:focus-visible,.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ratios .chip{min-width:52px}
+.other{display:flex;align-items:center;gap:6px;font:600 .9rem var(--f-mono);color:var(--muted)}
+.other input{width:84px;font:600 1rem var(--f-mono);padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);min-height:36px}
+.other input:focus{outline:none;border-color:var(--accent)}
+
+/* mixer */
+.mixer{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}
+.m-in{padding:16px;display:flex;flex-direction:column;gap:14px;border-right:1px solid var(--line);min-width:0}
+.m-out{min-width:0;display:flex;flex-direction:column}
+.res{padding:16px;display:flex;flex-direction:column;gap:4px;flex:1;justify-content:center}
+.big{font:700 2.6rem var(--f-mono);color:var(--accent);line-height:1.1;overflow-wrap:anywhere}
+.big small{font-size:1.1rem;font-weight:600}
+.alt{font:400 .95rem var(--f-mono);color:var(--muted)}
+.say{margin:8px 0 0;font-size:1rem}
+.say b{font-family:var(--f-mono)}
+.miss{padding:16px;color:var(--muted)}
+.tip{padding:10px 16px;background:var(--warn-soft);color:var(--warn);font-size:.9rem;border-top:1px solid var(--line);border-radius:0 0 10px 0}
+@media (max-width:640px){.mixer{grid-template-columns:1fr}.m-in{border-right:0;border-bottom:1px solid var(--line)}.tip{border-radius:0 0 10px 10px}}
+
+/* tabs and panels */
+.tabs{display:flex;flex-wrap:wrap;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px;align-self:flex-start}
+.tabs button{font:600 .95rem var(--f-display);border:0;background:transparent;color:var(--muted);padding:7px 12px;border-radius:5px;cursor:pointer;min-height:38px}
+.tabs button[aria-selected="true"]{background:var(--accent);color:var(--panel)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.card h2{margin:0;font-size:1.15rem}
+.card p{margin:0}
+.note{font-size:.9rem;color:var(--muted);margin:0}
+.answer{border-radius:8px;padding:12px 14px;background:var(--accent-soft);display:flex;flex-direction:column;gap:2px}
+.answer .big{font-size:1.9rem}
+.answer.warn{background:var(--warn-soft)}
+.answer .st{margin:0 0 4px;font-weight:600;color:var(--ink)}
+.answer .alt{font-family:var(--f-display);font-size:.95rem}
+.answer.warn .big{color:var(--warn)}
+.answer.ok{background:color-mix(in srgb,var(--ok) 14%,var(--panel))}
+.answer.ok .big{color:var(--ok);font-size:1.5rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:420px){.two{grid-template-columns:1fr}}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:520px}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;background:var(--panel)}
+thead th.cur{color:var(--accent)}
+td{font:.95rem var(--f-mono);font-variant-numeric:tabular-nums}
+td:first-child{font-weight:700;font-family:var(--f-display);font-size:1rem}
+th:first-child,td:first-child{position:sticky;left:0;background:var(--panel);z-index:1;box-shadow:1px 0 0 var(--line)}
+td.cur{background:var(--accent-soft);color:var(--accent);font-weight:700}
+tr.cur td{background:var(--hi)}
+tr.cur td.cur{background:var(--hi);color:var(--hi-ink);outline:2px solid var(--hi-ink);outline-offset:-2px}
+.legend{display:flex;flex-direction:column;gap:6px;font-size:.88rem;color:var(--muted)}
+.legend b{color:var(--ink)}
+</style>
+<style>
+.etypes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:640px){.etypes{grid-template-columns:1fr}}
+.etype{text-align:left;border:2px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:2px;font:inherit;min-height:44px}
+.etype b{font-size:1rem}
+.etype span{font-size:.85rem;color:var(--muted)}
+.etype[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.etype:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row2{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end}
+.row2 .opt{min-width:0}
+.cyls{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);gap:8px 10px;align-items:center}
+.cyls .lbl{white-space:nowrap}
+.cyls .cn{font:700 .95rem var(--f-mono);color:var(--muted)}
+.small-in{width:120px}
+.results{display:flex;flex-direction:column;gap:10px}
+.cylres{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:start;padding:12px 14px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}
+.pill{font:700 .8rem var(--f-mono);text-transform:uppercase;letter-spacing:.06em;border-radius:999px;padding:3px 10px;white-space:nowrap;border:1px solid currentColor}
+.pill.good{color:var(--ok)}
+.pill.worn{color:var(--warn)}
+.pill.low,.pill.bad{color:#c0392b}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .pill.low,:root:not([data-theme="light"]) .pill.bad{color:#ff8a7a}}
+:root[data-theme="dark"] .pill.low,:root[data-theme="dark"] .pill.bad{color:#ff8a7a}
+.cylres .num-big{font:700 1.5rem var(--f-mono)}
+.cylres p{margin:0}
+.steps{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:10px}
+.steps li{padding-left:4px}
+.steps b{display:block}
+.checks{display:flex;flex-direction:column;gap:6px}
+.checks label{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer;min-height:44px}
+.checks input{width:20px;height:20px;margin-top:1px;accent-color:var(--accent);flex:none}
+.checks small{display:block;color:var(--muted);font-size:.85rem}
+.gate{padding:40px 0;color:var(--muted)}
+</style>
+<script type="module" src="/src/pages/compression.js"></script>
+<!-- Inside the shop app (garageterminal.com/shop, ?shop=1): the app has its own way back, so hide the site link -->
+<script>if(/[?&]shop=1(&|$)/.test(location.search))document.documentElement.classList.add('shop')</script>
+<style>.shop .gt-back{display:none!important}</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="gt-back" href="/#apps">&lt; garage_terminal</a>
+  <p class="gate" id="gate">Loading…</p>
+
+  <div id="tool" hidden style="display:contents">
+  <header>
+    <h1>Compression Check</h1>
+    <p>Enter your gauge reading and see what it means for your engine. If you have the manual's compression spec, use it: it beats any rule of thumb.</p>
+  </header>
+
+  <section class="card" aria-labelledby="h-eng">
+    <h2 id="h-eng">The engine</h2>
+    <div class="etypes" id="etypes" role="group" aria-labelledby="h-eng"></div>
+    <div class="row2">
+      <div class="opt"><span class="lbl" id="ul">Gauge reads in</span><div class="seg" id="units" role="group" aria-labelledby="ul"></div></div>
+      <div class="opt"><span class="lbl" id="cl">Cylinders</span><div class="chips" id="ncyl" role="group" aria-labelledby="cl"></div></div>
+      <div class="opt"><label class="lbl" for="spec">Manual's spec (optional)</label><input id="spec" class="num sm small-in" type="text" inputmode="decimal" autocomplete="off" placeholder="—"></div>
+      <div class="opt"><label class="lbl" for="alt">Altitude, ft (optional)</label><input id="alt" class="num sm small-in" type="text" inputmode="numeric" autocomplete="off" placeholder="0"></div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-read">
+    <h2 id="h-read">Your readings</h2>
+    <div class="cyls" id="cyls"></div>
+    <p class="note">Wet: test again after a teaspoon of oil in the spark plug hole (see the Wet test tab). Leave it blank if you haven't.</p>
+    <div class="results" id="out" aria-live="polite"></div>
+  </section>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" data-t="how" aria-selected="true">How to test</button>
+    <button role="tab" data-t="wet" aria-selected="false">Wet test</button>
+    <button role="tab" data-t="leak" aria-selected="false">Leak-down</button>
+    <button role="tab" data-t="nogauge" aria-selected="false">No gauge?</button>
+  </div>
+
+  <section id="p-how" class="card" role="tabpanel" aria-label="How to test">
+    <h2>How to do a compression test</h2>
+    <ol class="steps">
+      <li><b>Warm it up.</b> If it runs, run it a few minutes, then shut it off. Warm rings seal better; a cold engine reads a little low.</li>
+      <li><b>Make it safe.</b> Pull the plug wire and keep it away from the plug hole, or switch it off. On a mower, keep hands and feet clear of the blade: it turns while you crank.</li>
+      <li><b>Take the plug out.</b> Blow the dirt away from around it first so nothing falls into the cylinder.</li>
+      <li><b>Thread the gauge in by hand.</b> Most small engines take a 14 mm adapter; some take 10 or 12 mm. Snug, with its O-ring or washer, no wrench.</li>
+      <li><b>Open it up.</b> Choke open (off) and throttle wide open so the engine can breathe. On a chainsaw, don't press the decompression button.</li>
+      <li><b>Crank it.</b> Pull the cord hard and fast 5 to 8 times, until the needle stops climbing. Electric start: crank 3 to 5 seconds on a charged battery. Use the same number of pulls every time.</li>
+      <li><b>Read it and write it down.</b> Let the pressure off and test again: the two should be within a few psi.</li>
+      <li><b>Low or uneven?</b> Do a wet test, then a leak-down test if you can.</li>
+    </ol>
+    <p class="note"><b>About compression releases:</b> most mower and generator engines have one. It holds a valve open a crack while you crank so the engine is easy to pull, so the gauge reads lower than the engine really makes, and how much lower changes with how fast you crank. A low reading on one of these isn't proof of a bad engine. Kohler recommends a leak-down test instead.</p>
+    <p class="note"><b>Gauges differ.</b> A gauge that threads in reads truer than a rubber cone you hold in the hole. Compare readings on the same gauge, and keep your numbers: a reading that drops over a season tells you more than one number.</p>
+  </section>
+
+  <section id="p-wet" class="card" role="tabpanel" aria-label="Wet test" hidden>
+    <h2>Wet test: rings or valves?</h2>
+    <ol class="steps">
+      <li><b>Do the dry test first</b> and write it down.</li>
+      <li><b>Add about a teaspoon (5 mL) of engine oil</b> through the plug hole. 2-strokes: 2-stroke oil. No more than that: too much can read falsely high.</li>
+      <li><b>Test again</b> with the same number of pulls, and enter it in the Wet column above.</li>
+      <li><b>Afterwards</b> crank a few times with the plug out to blow out the extra oil. Expect some smoke on the first start.</li>
+    </ol>
+    <p class="note"><b>Why it works:</b> the oil seals the gap around the rings for a moment. If the number jumps, the rings or cylinder were leaking. If it barely moves, the leak is somewhere oil can't seal: a valve, the head gasket, or a stuck compression release. 2-strokes have no valves, so little change points at the head gasket, a cracked head or a damaged piston.</p>
+  </section>
+
+  <section id="p-leak" class="card" role="tabpanel" aria-label="Leak-down" hidden>
+    <h2>Leak-down test</h2>
+    <p class="note">A leak-down tester fills the cylinder with shop air and shows what percentage leaks out. Bring the piston to top dead center on the compression stroke (both valves closed) and hold the crank: air pressure will try to turn it. Then listen for where the air comes out.</p>
+    <div class="row2">
+      <div class="opt"><label class="lbl" for="leakpct">Leakage, %</label><input id="leakpct" class="num sm small-in" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 15"></div>
+    </div>
+    <div id="leakOut" aria-live="polite"></div>
+    <span class="lbl" id="wl">Where do you hear or see air?</span>
+    <div class="checks" id="leaks" role="group" aria-labelledby="wl"></div>
+    <div id="leakWhere" aria-live="polite"></div>
+    <p class="note">Rule of thumb: under 10% is good, 10 to 20% is worn but usable, over 20% needs work. Testers differ, and Kohler's reads in green, yellow and red zones: go by your tester's scale when it has one.</p>
+  </section>
+
+  <section id="p-nogauge" class="card" role="tabpanel" aria-label="No gauge?" hidden>
+    <h2>Quick checks without a gauge</h2>
+    <ol class="steps">
+      <li><b>Briggs &amp; Stratton and other compression-release engines:</b> with the spark plug in, turn the flywheel backward (the opposite way it runs). A sharp rebound means good compression; little or no rebound means it's low. Turning it backward gets around the compression release.</li>
+      <li><b>2-strokes:</b> with the plug in and the decompression button off, pull the cord slowly. You should feel strong resistance once every turn. Then take the muffler off and look at the piston through the exhaust port: smooth and even is good; vertical scratches or smeared aluminum means it's scored and needs a piston and probably a cylinder.</li>
+      <li><b>Any engine:</b> a feel test only tells you good from very bad. For anything in between, borrow or buy a gauge: they're inexpensive.</li>
+    </ol>
+  </section>
+
+  <div class="legend">
+    <span><b>Rules of thumb, not specs.</b> Without the manual's number, it judges against typical ranges: about 80 psi or more is healthy for a 4-stroke with a compression release (60 to 80 worn), and 120 or more for a 2-stroke (90 to 120 worn). With the spec, 90% of it or more is healthy and under 75% is low.</span>
+    <span><b>Altitude:</b> engines read lower up high, roughly 3 to 4% less for every 1,000 ft. Enter yours and the ranges move down to match.</span>
+    <span><b>Before buying parts</b> on a 4-stroke that reads low, check the valve clearance: a valve adjusted too tight never fully closes.</span>
+  </div>
+  </div>
+</div>
+</body>
+</html>

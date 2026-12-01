@@ -1211,6 +1211,9 @@ const TOOLS = [
     icon: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"></path>' },
   { id: 'fuel', name: 'Fuel Mix', sub: '2-stroke oil for any can and ratio', href: '/apps/fuel-mix?shop=1',
     icon: '<path d="M6 8l3-4h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z"></path><path d="M10 11h5M10 15h5"></path>' },
+  // private while Ryan tests it: sysop only (apps/compression, src/pages/compression.js)
+  { id: 'compression', name: 'Compression Check', sub: 'What a compression reading means; wet test, leak-down', href: '/apps/compression?shop=1', sysop: true,
+    icon: '<circle cx="12" cy="11" r="7"></circle><path d="M12 11l4-3M10 21h4M12 18v3"></path>' },
   { id: 'plugs', name: 'Spark Plug Finder', sub: 'Cross-reference any plug to NGK; plug + gap by machine', href: '/apps/spark-plugs?shop=1',
     icon: '<path d="M10 2h4v3h-4zM9 5h6l-1 7h-4zM8 12h8v3H8zM10 15h4v4h-4zM12 19v3"></path>' },
   { id: 'tap', name: 'Tap Drill Chart', sub: 'Drill size for any tap', href: '/apps/tap-drill-chart?shop=1',
@@ -1221,7 +1224,7 @@ function renderTools() {
   const box = $('p-tools');
   box.className = 'sh-panel sh-scroll';
   box.innerHTML = `
-    ${TOOLS.map((t) => `<button type="button" class="sh-card sh-tool" data-tool="${t.id}">
+    ${TOOLS.filter((t) => !t.sysop || sysop).map((t) => `<button type="button" class="sh-card sh-tool" data-tool="${t.id}">
       <span class="sh-ticon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#eaf2fb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${t.icon}</svg></span>
       <span class="sh-tbody"><b>${t.name}</b><span class="sh-sub">${t.sub}</span></span><span class="sh-right" aria-hidden="true">&gt;</span></button>`).join('')}
     <p class="sh-foot">The charts work with no signal once they've been opened.</p>`;
