@@ -1,4 +1,4 @@
-// shop-fleet.js: Fleet mode in the shop app (private beta: only the sysop can turn it on, see shop.js
+// shop-fleet.js: Fleet mode in the shop app (private beta: the sysop and accounts given Fleet in /mod → Access, see shop.js
 // fleetAllowed). A third mode next to My own garage and Repair shop, for a farm's tractors or a company's
 // trucks: unit numbers, hours and miles read on a schedule, maintenance due across the fleet.
 //

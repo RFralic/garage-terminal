@@ -25,6 +25,15 @@ describe('access (free plans)', () => {
     await assertSucceeds(setDoc(doc(db, 'access', 'tester@example.com'), grant({ plan: 'tester', until: '2027-06-30' })));
     await assertSucceeds(deleteDoc(doc(db, 'access', 'shop@example.com')));
   });
+  test('Fleet (private beta): with a plan, or Fleet only', async () => {
+    const db = as('boss');
+    await assertSucceeds(setDoc(doc(db, 'access', 'farm@example.com'), grant({ plan: 'none', fleet: true })));
+    await assertSucceeds(setDoc(doc(db, 'access', 'farm2@example.com'), grant({ plan: 'founding', fleet: true })));
+    await assertSucceeds(setDoc(doc(db, 'access', 'farm3@example.com'), grant({ plan: 'pro', fleet: false })));
+    await assertFails(setDoc(doc(db, 'access', 'farm4@example.com'), grant({ plan: 'none' })));
+    await assertFails(setDoc(doc(db, 'access', 'farm4@example.com'), grant({ plan: 'none', fleet: false })));
+    await assertFails(setDoc(doc(db, 'access', 'farm4@example.com'), grant({ plan: 'pro', fleet: 'yes' })));
+  });
   test('bad values are refused', async () => {
     const db = as('boss');
     await assertFails(setDoc(doc(db, 'access', 'Shop@Example.com'), grant()));

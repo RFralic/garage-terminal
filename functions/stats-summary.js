@@ -43,7 +43,7 @@ export function accountRows({ users = [], seen = {}, modes = {}, access = {}, me
     const s = seen[u.uid] || {};
     const seenMs = s.day ? Date.parse(s.day + 'T12:00:00Z') : 0;
     const g = u.email ? access[u.email.toLowerCase()] : null;
-    const grant = g && g.plan && (!g.until || g.until >= today) ? { plan: g.plan, until: g.until || '' } : null;
+    const grant = g && g.plan && (!g.until || g.until >= today) ? { plan: g.plan, until: g.until || '', ...(g.fleet === true ? { fleet: true } : {}) } : null;
     const mem = memberOf[u.uid] || null;
     return {
       uid: u.uid, name: u.name || '', email: u.email || '', verified: !!u.verified, disabled: !!u.disabled,

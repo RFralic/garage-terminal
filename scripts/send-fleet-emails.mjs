@@ -7,7 +7,8 @@
 //   Late alert every day at the reading time, to the owner, when readings are late or missing or a
 //              unit has a "Don't run it" issue: when that list changes, and once a week while it stays.
 //   Test       Settings → Fleet → Send a test now (sendNow): both emails to the owner right away.
-// While Fleet is a private beta, only fleets owned by a sysop (admins/{uid}) get emails.
+// While Fleet is a private beta, only fleets owned by a sysop (admins/{uid}) or by an account given Fleet in
+// /mod → Access (access/{email}.fleet, not ended) get emails.
 // Status: fleetEmailStatus/{owner} (the owner reads it). Logs counts only.
 // Needs: GOOGLE_APPLICATION_CREDENTIALS (deploy service account), RESEND_API_KEY.
 
@@ -34,6 +35,17 @@ const tally = { fleets: 0, reminders: 0, late: 0, tests: 0, failed: 0 };
 const ALL = [0, 1, 2, 3, 4, 5, 6];
 const send = (to, mail, test) => sendMail({ apiKey, from: FROM, to, replyTo: REPLY_TO, subject: test ? `[Test] ${mail.subject}` : mail.subject, html: mail.html, text: mail.text, headers: { 'List-Unsubscribe': `<${SITE}/shop?tab=settings>` } });
 
+// access/{email}.fleet for the account's email, still in force
+const todayUtc = new Date().toISOString().slice(0, 10);
+async function fleetGrantOf(uid) {
+  try {
+    const u = await auth.getUser(uid);
+    if (!u.email) return false;
+    const g = (await db.doc(`access/${u.email.toLowerCase()}`).get()).data();
+    return !!g && g.fleet === true && (!g.until || g.until >= todayUtc);
+  } catch { return false; }
+}
+
 const fleetDocs = (await db.collectionGroup('trackerSettings').get()).docs.filter((d) => d.id === 'fleet' && d.ref.parent.parent && d.ref.parent.parent.parent.id === 'logbook');
 for (const snap of fleetDocs) {
   const uid = snap.ref.parent.parent.id;
@@ -41,7 +53,9 @@ for (const snap of fleetDocs) {
   const statusRef = db.doc(`fleetEmailStatus/${uid}`);
   try {
     const [shop, admin] = await Promise.all([db.doc(`logbook/${uid}/trackerSettings/shop`).get(), db.doc(`admins/${uid}`).get()]);
-    if (!shop.exists || shop.get('appMode') !== 'fleet' || !admin.exists) continue; // not a fleet (or not in the private beta)
+    // Fleet is on with the fleet switch (shop.fleet), or the older appMode 'fleet'
+    if (!shop.exists || !(shop.get('fleet') === true || shop.get('appMode') === 'fleet')) continue;
+    if (!admin.exists && !(await fleetGrantOf(uid))) continue; // not in the private beta
     tally.fleets++;
     const cfg = cfgOf(raw);
     const st = (await statusRef.get()).data() || {};
