@@ -1067,7 +1067,8 @@ function fleetTourSteps() {
   steps.push({ target: '#shGear', title: 'Settings', text: shopOf
     ? '<p>Your account, <b>Switch to my own garage</b> for your own machines, and Sign out.</p>'
     : '<p><b>Team</b>: add people, give them a role and the units they run. <b>Fleet: hours and miles</b>: reading days, the time and estimates. <b>Fleet: emails</b>: reminders and late alerts. Turn on <b>Shop mode</b> too and you get a Shop | Fleet switch.</p>' });
-  steps.push({ title: 'That\'s the tour', text: '<p>Take it again any time from <b>Settings → Help</b>. The step-by-step guide has pictures of each Fleet screen.</p>', link: { href: GUIDE + '#fleet', label: 'Open the guide ↗' } });
+  // (Fleet is a private beta, so the public guide has no Fleet pages yet: no guide link here)
+  steps.push({ title: 'That\'s the tour', text: '<p>Take it again any time from <b>Settings → Help</b>.</p>' });
   return steps;
 }
 // Shop + Fleet: the switch, the Fleet side, then the Shop side and what both share
@@ -1088,7 +1089,7 @@ function bothTourSteps() {
   steps.push({ target: '#shGear', title: 'Settings', text: emp
     ? '<p><b>Opens on</b>: Shop, Fleet or the side you used last. Also your account and Sign out.</p>'
     : '<p><b>What you use it for</b>: the Shop and Fleet switches and Opens on. <b>Team</b>: one team for both; each role shows (Shop), (Fleet) or (Shop + Fleet). The emails sit together at the bottom.</p>' });
-  steps.push({ title: 'That\'s the tour', text: '<p>Take it again any time from <b>Settings → Help</b>. The step-by-step guide has pictures of each screen.</p>', link: { href: GUIDE + '#both', label: 'Open the guide ↗' } });
+  steps.push({ title: 'That\'s the tour', text: '<p>Take it again any time from <b>Settings → Help</b>. The step-by-step guide has pictures of the Shop screens.</p>', link: { href: GUIDE, label: 'Open the guide ↗' } });
   return steps;
 }
 // switch sides for the tour (the step then opens its tab)
@@ -1142,8 +1143,8 @@ function maybeTour() {
 }
 function helpSection() {
   return `<section class="sh-set" aria-labelledby="h-help"><h2 class="sh-h2" id="h-help">Help</h2>
-    <div class="sh-help"><button type="button" class="sh-btn ghost" data-tour-start>Take the tour</button><a class="sh-btn ghost" href="${GUIDE}${bothSides() ? '#both' : fleetEnabled() ? '#fleet' : ''}" target="_blank" rel="noopener">Step-by-step guide</a></div>
-    <p class="sh-foot" style="margin:0">The tour points out each tab and button. The guide has pictures of each screen${shopOf ? '' : fleetEnabled() ? ', for you and your team' : ', for you and your employees'}.</p>
+    <div class="sh-help"><button type="button" class="sh-btn ghost" data-tour-start>Take the tour</button><a class="sh-btn ghost" href="${GUIDE}" target="_blank" rel="noopener">Step-by-step guide</a></div>
+    <p class="sh-foot" style="margin:0">The tour points out each tab and button. The guide has pictures of each screen${shopOf ? '' : ', for you and your employees'}.</p>
     ${signInHelp()}</section>`;
 }
 // Settings → Help → How signing in works (Google, email link, optional password; src/lib/signin.js)
