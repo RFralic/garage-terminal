@@ -277,6 +277,10 @@ let projects = null;
 let loadErr = '';
 let unsubs = [];
 let dayLimit = 0; // Job_Board shop info: warn when a day has this many drop-offs (0 = no limit)
+// Receipt printer paper width (trackerSettings/shop.receiptWidth, the same field as Job_Board's Shop info,
+// which sizes its Invoice receipt / Work report receipt to it: RCPT in tracker.html). Default 80 mm.
+const RCPT_WIDTHS = [['58', '58 mm (2 1/4 in)', 'small and handheld printers'], ['76', '76 mm (3 in)', 'kitchen and impact printers'], ['80', '80 mm (3 1/8 in)', 'most common'], ['112', '112 mm (4 3/8 in)', 'wide printers']];
+let receiptWidth = '80', rcptMsg = '';
 // Job_Board shop info: Pickup and delivery + Delivery fees (the same fields as tracker.html's Settings)
 let del = { delivery: false, delivFees: false, delRate: '', delMin: '', delFree: '', delRound: true };
 const delOn = () => del.delivery === true;
@@ -443,7 +447,7 @@ function listen(uid) {
       if (lastInvites === null && (team.on || team.members.length)) syncShop(); // first load: make sure the invites match the list
       if (tab === 'settings' && !teamEdit) renderSettings();
     }, () => {})] : []),
-    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; fleetFlag = v.fleet === true || v.appMode === 'fleet'; shopDocSeen = true; if (syncWaiting) { syncWaiting = false; syncShop(); } } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
+    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; receiptWidth = RCPT_WIDTHS.some(([k]) => k === String(v.receiptWidth)) ? String(v.receiptWidth) : '80'; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; fleetFlag = v.fleet === true || v.appMode === 'fleet'; shopDocSeen = true; if (syncWaiting) { syncWaiting = false; syncShop(); } } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
   ];
   listenFleet(fleetEnabled() || (user && uid === user.uid && fleetAllowed()) ? uid : '');
   if (user && uid === user.uid) {
@@ -1756,6 +1760,13 @@ function renderSettingsInner() {
         <div class="sh-limitrow"><input id="shLimit" type="number" min="1" max="99" step="1" inputmode="numeric" value="${dayLimit || ''}" placeholder="No limit"><button type="submit" class="sh-btn ghost">Save</button></div>
         <p class="sh-foot" id="shLimitMsg" role="status" style="margin:0"></p></form>
     </section>
+    <section class="sh-set" aria-labelledby="h-rcpt">
+      <h2 class="sh-h2" id="h-rcpt">Receipt printer</h2>
+      <label for="shRcpt" class="sh-foot" style="margin:0">Paper width for <b>Invoice receipt</b> and <b>Work report receipt</b> on a job. It's printed on the printer's box or in its manual; 80 mm is the most common.</label>
+      <select id="shRcpt" data-rcpt class="sh-select">${RCPT_WIDTHS.map(([k, l, d]) => `<option value="${k}" ${receiptWidth === k ? 'selected' : ''}>${esc(l)} · ${esc(d)}</option>`).join('')}</select>
+      <p class="sh-foot" id="shRcptMsg" role="status" style="margin:0">${esc(rcptMsg)}</p>
+      <p class="sh-foot" style="margin:0">In the print dialog, set margins to <b>None</b> and scale to <b>100%</b> if a receipt comes out shrunk or cut off.</p>
+    </section>
     <section class="sh-set" aria-labelledby="h-deliv">
       <div class="sh-setrow"><span style="flex:1;min-width:0"><b id="h-deliv" class="sh-h2" style="display:block">Pickup and delivery</b><span class="sh-sub">Jobs get "How it comes in" (they drop it off, or you pick it up) and "How it goes back" (they pick it up, or you deliver it). Shows on the Schedule.</span></span><button type="button" class="sh-switch${del.delivery ? ' on' : ''}" role="switch" aria-checked="${del.delivery}" aria-label="Pickup and delivery" data-delsw="delivery"><span></span></button></div>
       ${del.delivery ? `<div class="sh-setrow"><span style="flex:1;min-width:0"><b>Delivery fees</b><span class="sh-sub">Charge per mile for each pickup or delivery trip. It goes on the invoice as its own line.</span></span><button type="button" class="sh-switch${del.delivFees ? ' on' : ''}" role="switch" aria-checked="${del.delivFees}" aria-label="Delivery fees" data-delsw="delivFees"><span></span></button></div>` : ''}
@@ -1815,7 +1826,18 @@ $('p-settings').addEventListener('submit', async (e) => {
   } catch (err) { $('shLimitMsg').textContent = "Couldn't save: " + (err.message || err.code); }
 });
 
-$('p-settings').addEventListener('change', (e) => {
+$('p-settings').addEventListener('change', async (e) => {
+  const rc = e.target.closest('[data-rcpt]');
+  if (rc) {
+    const w = rc.value;
+    rcptMsg = `Saved: ${w} mm paper.`; // (the settings redraw as the save lands, so the message lives here)
+    receiptWidth = w;
+    try {
+      await setDoc(doc(db, 'logbook', shopOf ? shopOf.owner : user.uid, 'trackerSettings', 'shop'), { receiptWidth: w }, { merge: true }); // the shop's, like the daily job limit
+    } catch (err) { rcptMsg = "Couldn't save: " + (err.message || err.code); }
+    if ($('shRcptMsg')) $('shRcptMsg').textContent = rcptMsg;
+    return;
+  }
   const ot = e.target.closest('[data-othours]');
   if (ot) { const n = Math.round(+ot.value); team.options.otHours = n > 0 && n < 100 ? n : 40; saveTeam().catch(() => {}); return; }
   const o = e.target.closest('[data-teamopt]');

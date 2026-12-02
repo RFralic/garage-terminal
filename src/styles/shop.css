@@ -443,3 +443,4 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 .sh-set.sh-closed > :first-child > :not(:first-child):not(.sh-switch) { display: none; }
 .sh-set.sh-closed .sh-foldhide { display: none; }
 @media (prefers-reduced-motion: reduce) { .sh-foldarrow { transition: none; } }
+.sh-select { min-height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: 16px var(--f-body); min-width: 0; width: 100%; box-sizing: border-box; }
