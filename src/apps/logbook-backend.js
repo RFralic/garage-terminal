@@ -23,10 +23,10 @@
 // of firestore.rules). The pages turn on the offline cache
 // (window.__gtOfflineCache) so they keep working without a signal.
 
-import { onAuthStateChanged, signOut, signInWithRedirect, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { collection, deleteDoc, doc, getDoc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
-import { auth, db, isPreviewSite } from '../lib/firebase.js';
-import { finishRedirectSignIn, signIn as openSignIn, watchSession } from '../lib/session.js';
+import { auth, db } from '../lib/firebase.js';
+import { finishRedirectSignIn, signIn as openSignIn, signInWithGoogle, watchSession } from '../lib/session.js';
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const safeId = (id) => {
@@ -144,11 +144,9 @@ function settings(uid) {
 // Finish a phone sign-in that redirected to Google and back to this page.
 finishRedirectSignIn().catch((err) => console.error('Logbook: sign-in did not finish', err));
 
+// (named for the old phone redirect; now the same pop-up-first Google sign-in as everywhere, session.js)
 function signInRedirect() {
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  // previews: pop-up (see src/lib/firebase.js)
-  return isPreviewSite ? signInWithPopup(auth, provider) : signInWithRedirect(auth, provider);
+  return signInWithGoogle();
 }
 
 window.fbResolve({
