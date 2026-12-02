@@ -444,3 +444,7 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 .sh-set.sh-closed .sh-foldhide { display: none; }
 @media (prefers-reduced-motion: reduce) { .sh-foldarrow { transition: none; } }
 .sh-select { min-height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: 16px var(--f-body); min-width: 0; width: 100%; box-sizing: border-box; }
+/* Settings: a group heading over the settings of one mode (Shop, Fleet, Your garage) */
+.sh-group { display: flex; flex-direction: column; gap: 2px; margin: 18px 0 -4px; padding: 0 2px 6px; border-bottom: 2px solid var(--line); }
+.sh-group span { font: 700 13px var(--f-mono, monospace); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.sh-group small { font-size: 13px; color: var(--muted); }

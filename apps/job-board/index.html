@@ -868,7 +868,7 @@ function renderList(){
   const lateN=(()=>{const td=today();return all.reduce((n,[,p])=>n+allParts(p).filter(x=>x.status==='Ordered'&&x.expected&&x.expected<td).length,0)})();
   const CART='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3.5h2.6l2.4 11.2a1.6 1.6 0 0 0 1.6 1.3h8.6a1.6 1.6 0 0 0 1.6-1.2L21 7.5H6"/></svg>';
   let h=`<header class="app">
-    <div class="between" style="align-items:center"><a class="btn ghost sm" href="/apps/logbook" style="padding:0" data-shophide>← Logbook</a><button class="btn ghost sm" data-act="shopinfo" style="flex:none">⚙ Settings</button></div>
+    <div class="between" style="align-items:center"><a class="btn ghost sm" href="/apps/logbook" style="padding:0" data-shophide>← Logbook</a><button class="btn ghost sm" data-act="shopinfo" style="flex:none" data-shophide>⚙ Settings</button></div>
     <div class="between"><div style="min-width:0"><div class="eyebrow" data-shophide>Garage Terminal${offline?' · not syncing':' · saved to your account'}</div><h1 data-shophide>Job_Board</h1></div>
     <div class="row" style="flex:none"><button class="btn cartbtn" data-act="shop" data-job="all" aria-label="Shopping list${toOrder?`, ${toOrder} to order`:''}" title="Shopping list">${CART}<span class="cartlbl">Shopping list</span>${toOrder?`<span class="cbadge" aria-hidden="true">${toOrder}</span>`:''}</button><button class="btn primary" data-act="new">+ New</button></div></div>
     <label for="q" class="f" style="position:absolute;left:-9999px">Search projects</label>
@@ -1121,7 +1121,7 @@ function renderLabor(p){const l=p.labor||{};const lc=laborCost(p);const pc=parts
     <label class="f">Rate ($/hr)<input id="lab-rate" type="number" min="0" step="0.01" inputmode="decimal" class="mono" value="${esc(rate)}" placeholder="0.00" data-labor="rate"></label></div>
     ${(()=>{const ms=approveOn()?okMs(p):totalMs(p);return jobClocksOn()&&ms>=60000&&hrsQ(ms)!==+(l.hours||0)?`<button class="btn sm" data-act="usetime">Use ${approveOn()?'approved':'clocked'} time: ${numStr(hrsQ(ms))} hr${!approveOn()&&running(p)?' (so far)':''}</button>`:''})()}
     ${approveOn()&&waitMs(p)?`<span class="small" style="color:var(--warn)">${fmtDur(waitMs(p))} of clocked time is waiting for approval and isn't counted.</span>`:''}
-    <span class="small muted">${lc.has?`${numStr(lc.hours)} hr × ${money(lc.rate)}/hr. `:'Leave hours empty and labor won\'t show on the invoice. '}${shop.rate?'':'Set a default rate under Shop info.'}</span>
+    <span class="small muted">${lc.has?`${numStr(lc.hours)} hr × ${money(lc.rate)}/hr. `:'Leave hours empty and labor won\'t show on the invoice. '}${shop.rate?'':SHOP?'Set a default rate in Settings → Shop info.':'Set a default rate under Shop info.'}</span>
   </div>
   ${renderDelivery(p)}
   <div class="panel" style="flex-direction:row;justify-content:space-between;align-items:center;border-color:var(--tan)"><div style="display:flex;flex-direction:column;gap:2px"><span class="eyebrow">Job total</span><span class="mono" style="font-size:24px">${money(pc.total+lc.total+deliveryFee(p).total)}</span></div><span class="small muted" style="text-align:right">Parts ${money(pc.total)}${lc.has?`<br>Labor ${money(lc.total)}`:''}${deliveryFee(p).has?`<br>${deliveryFee(p).trips===2?'Pickup + delivery':delivers(p)?'Delivery':'Pickup'} ${money(deliveryFee(p).total)}`:''}</span></div>`}
@@ -1191,7 +1191,7 @@ async function importBackup(text){
   if(maxJob>counterLast){counterLast=maxJob;writes.push(db.doc('settings/counter').set({lastJobNo:maxJob}))}
   let shopNote='';
   if(s.shop&&typeof s.shop==='object'){
-    if(!shop.name){shop={name:String(s.shop.name||''),phone:String(s.shop.phone||''),email:String(s.shop.email||''),address:String(s.shop.address||''),footer:String(s.shop.footer||''),rate:s.shop.rate||''};writes.push(db.doc('settings/shop').set({...shop}));shopNote=' and your shop info'}
+    if(!shop.name){shop={name:String(s.shop.name||''),phone:String(s.shop.phone||''),email:String(s.shop.email||''),address:String(s.shop.address||''),footer:String(s.shop.footer||''),rate:s.shop.rate||''};writes.push(db.doc('settings/shop').set({...shop},{merge:true}));shopNote=' and your shop info'}
     else shopNote=' (kept your current shop info)'}
   render();
   toast(`Imported ${added} project${added===1?'':'s'}${shopNote}${skipped?` · ${skipped} already here`:''}${bad?` · ${bad} unreadable`:''}`);
@@ -1214,7 +1214,7 @@ function renderDocs(p){
       <button class="btn" data-act="receipt" data-kind="invoice">Invoice receipt</button>
       <button class="btn" data-act="receipt" data-kind="report">Work report receipt</button>
     </div>
-    <span class="small muted">Receipts are for a thermal receipt printer (${rcptW()} mm paper; change it in Shop info). In the print dialog, set margins to None and scale to 100% if it comes out shrunk or cut off.</span>
+    <span class="small muted">Receipts are for a thermal receipt printer (${rcptW()} mm paper; change it in ${SHOP?'Settings → Receipt printer':'Shop info'}). In the print dialog, set margins to None and scale to 100% if it comes out shrunk or cut off.</span>
     <span class="small muted">Invoice: parts${laborCost(p).has?', labor':''} and the total${pc.missing?` <span style="color:var(--warn)">(${pc.missing} part${pc.missing>1?'s':''} still without a price)</span>`:''}. Work report: the complaint, ${done} completed task${done===1?'':'s'} and parts used, no prices. Both end with your notes for the customer. Save the PDF to send it, or Print to print it straight away.</span>
     ${!shop.name?`<span class="small" style="color:var(--warn)">Add your shop info first so your name prints at the top.</span>`:''}
   </div></section>`;
@@ -1501,6 +1501,9 @@ app.addEventListener('click',async e=>{
   else if(a==='deltime-yes'){p.time={log:timeLog(p).filter(e=>e.id!==b.dataset.tid)};view.editTime=null;view.confirm=null;save(view.pid);toast('Time entry deleted');render()}
   else if(a==='usetime'){p.labor={...(p.labor||{}),hours:hrsQ(approveOn()?okMs(p):totalMs(p))};if(p.labor.rate===undefined&&shop.rate)p.labor.rate=+shop.rate;save(view.pid);toast('Labor hours updated');render()}
   else if(a==='custtoggle'){setCustOn(!custOn);render();toast(custOn?'Customer jobs on':'Customer jobs off on this device')}
+  /* In the Garage Terminal app (?shop=1) shop info, the receipt width and delivery fees live in the app's own
+     Settings (grouped under Shop); these buttons open it there at that field. */
+  else if(SHOP&&(a==='gosettings'||a==='shopinfo'||a==='editshop')){try{parent.postMessage({gt:'settings',focus:b.dataset.focus||'name'},location.origin)}catch(e){}}
   else if(a==='gosettings'){go({name:'shopinfo',back:view.pid||null});const el=document.querySelector(`form[data-form=shop] [name="${b.dataset.focus}"]`);if(el){el.scrollIntoView({block:'center'});el.focus()}}
   else if(a==='shopinfo'){go({name:'shopinfo',back:null});const el=document.getElementById('s-name');if(el)el.focus()}
   else if(a==='editshop'){view.editing=view.editing==='shop'?null:'shop';render();const el=document.getElementById('s-name');if(el&&view.editing==='shop')el.focus()}
@@ -1567,7 +1570,7 @@ app.addEventListener('submit',e=>{
     p.time={log:[...timeLog(p)]};view.editTime=null;save(view.pid);toast('Time saved');render()}
   else if(k==='cust'){const c=custById(view.cid);if(!c)return;Object.assign(c,{name:(d.name||'').trim(),phone:(d.phone||'').trim(),email:(d.email||'').trim(),address:(d.address||'').trim(),notes:(d.notes||'').trim()});saveCustomers();view.editing=null;toast('Customer saved');render()}
   else if(k==='shop'){shop={name:(d.name||'').trim(),phone:(d.phone||'').trim(),email:(d.email||'').trim(),address:(d.address||'').trim(),footer:(d.footer||'').trim(),rate:d.rate!==''&&isFinite(+d.rate)&&+d.rate>0?Math.round(+d.rate*100)/100:'',receiptWidth:RCPT[d.receiptWidth]?d.receiptWidth:'80',dayLimit:+d.dayLimit>0?Math.min(99,Math.round(+d.dayLimit)):'',...(custOn?{delivery:d.delivery==='on',delivFees:d.delivery==='on'&&d.delivFees==='on',delRate:+d.delRate>0?Math.round(+d.delRate*100)/100:'',delMin:+d.delMin>0?Math.round(+d.delMin*100)/100:'',delFree:+d.delFree>0?Math.round(+d.delFree*10)/10:'',delRound:d.delRound!=='one'}:{delivery:shop.delivery,delivFees:shop.delivFees,delRate:shop.delRate,delMin:shop.delMin,delFree:shop.delFree,delRound:shop.delRound})};
-    if(db)db.doc('settings/shop').set({...shop}).catch(()=>toast('Could not save shop info'));view.editing=null;toast('Shop info saved');if(view.name==='shopinfo')go(view.back&&projects[view.back]?{name:'project',pid:view.back,back:null}:{name:'list',back:null});else render()}
+    if(db)db.doc('settings/shop').set({...shop},{merge:true}).catch(()=>toast('Could not save shop info'));view.editing=null;toast('Shop info saved');if(view.name==='shopinfo')go(view.back&&projects[view.back]?{name:'project',pid:view.back,back:null}:{name:'list',back:null});else render()}
   else if(k==='editc'){p.customer={...(p.customer||{}),name:(d.cname||'').trim(),phone:(d.cphone||'').trim()};{const addr='caddr' in d?String(d.caddr||'').trim():null;let cu=custOfJob(p);if(cu){if(p.customer.name)cu.name=p.customer.name;cu.phone=p.customer.phone;if(addr!==null)cu.address=addr;saveCustomers()}else if(linkJob(p)){cu=custOfJob(p);if(cu&&addr!==null)cu.address=addr;saveCustomers()}}save(view.pid);view.editing=null;toast('Customer info saved');render()}
   else if(k==='addtask'){const t=(d.title||'').trim();if(!t)return;p.tasks.push({id:uid(),title:t,done:false,notes:'',parts:[],links:[]});save(view.pid);render();const el=document.getElementById('newtask');if(el)el.focus()}
   else if(k==='edittask'){const t=p.tasks.find(x=>x.id===view.tid);t.title=d.title.trim()||t.title;save(view.pid);view.editing=null;render()}
