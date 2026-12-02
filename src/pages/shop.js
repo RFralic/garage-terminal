@@ -1146,7 +1146,8 @@ function helpSection() {
   return `<section class="sh-set" aria-labelledby="h-help"><h2 class="sh-h2" id="h-help">Help</h2>
     <div class="sh-help"><button type="button" class="sh-btn ghost" data-tour-start>Take the tour</button><a class="sh-btn ghost" href="${GUIDE}" target="_blank" rel="noopener">Step-by-step guide</a></div>
     <p class="sh-foot" style="margin:0">The tour points out each tab and button. The guide has pictures of each screen${shopOf ? '' : ', for you and your employees'}.</p>
-    ${signInHelp()}</section>`;
+    ${signInHelp()}
+    ${installHelp()}</section>`;
 }
 // Settings → Help → How signing in works (Google, email link, optional password; src/lib/signin.js)
 function signInHelp() {
@@ -1166,6 +1167,33 @@ function signInHelp() {
       ${shopOf ? '<p><b>Employees.</b> Sign in with the email address your shop invited, so you land in the shop.</p>' : '<p><b>Employees.</b> They sign in with the email address you invited, any of these three ways. A password is up to each person.</p>'}
       <p><b>The email didn't come?</b> It's from Garage Terminal (noreply@garageterminal.com) and can take a minute. Check spam or promotions. A few links an hour can be sent to one address.</p>
       <p><b>Still stuck?</b> Write to <a href="mailto:support@garageterminal.com">support@garageterminal.com</a>.</p>
+      </div>
+    </details>`;
+}
+// Settings → Help: putting the app on a phone's home screen (it installs from the browser, no app store)
+function installHelp() {
+  let installed = false;
+  try { installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch { /* not known */ }
+  return `<details class="sh-more" id="shInstallHelp">
+      <summary>Install it on your phone</summary>
+      <div class="sh-setlist">
+      ${installed ? '<p><b>You\'re using the installed app now.</b> Nothing more to do on this phone.</p>' : ''}
+      <p>Garage Terminal installs straight from the browser: no app store, nothing to pay. You get an icon on your home screen that opens it full screen, and it works with no signal once you've opened it.</p>
+      <p><b>Android (Chrome)</b></p>
+      <ul>
+        <li>Open <b>garageterminal.com/shop</b> in Chrome.</li>
+        <li>Tap the <b>⋮</b> menu at the top right, then <b>Add to home screen</b> (or <b>Install app</b>), then <b>Install</b>.</li>
+        <li>The icon is called <b>GT Shop</b>. Samsung Internet: menu, then <b>Add page to</b>, then <b>Home screen</b>.</li>
+      </ul>
+      <p><b>iPhone or iPad (Safari)</b></p>
+      <ul>
+        <li>Open <b>garageterminal.com/shop</b> in Safari.</li>
+        <li>Tap the <b>Share</b> button (the square with an arrow; on newer iPhones it's in the <b>•••</b> menu), then <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+        <li>Chrome on an iPhone works too: its Share button, then <b>Add to Home Screen</b>.</li>
+      </ul>
+      <p><b>Computer (Chrome or Edge).</b> Open garageterminal.com/shop and click the install icon at the right end of the address bar.</p>
+      <p><b>Install it from garageterminal.com/shop</b>, not the site's home page, so you get the Garage Terminal app. If you also have a Garage Terminal icon that opens the home page's list of apps, remove it: on Android, two installed copies can make Google sign-in stop with an error.</p>
+      <p><b>Once it's installed,</b> open it once with a signal and tap through Jobs, Machines and Parts, so it works in the back of the shop with no signal.</p>
       </div>
     </details>`;
 }
