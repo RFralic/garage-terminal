@@ -2,7 +2,7 @@
 //
 // openSignIn() shows "Sign in to Garage Terminal" with two ways in, so nobody needs a Google
 // account:
-//   Continue with Google        session.js signInWithGoogle() (pop-up, or a redirect on phones)
+//   Continue with Google        session.js signInWithGoogle() (pop-up; a redirect only if pop-ups can't open)
 //   Sign in with your email     Firebase email-link sign-in: we email a one-tap link (no password),
 //                               sent by the signInLink function from noreply@garageterminal.com.
 //                               The address is kept in localStorage gt-signin-email so the link

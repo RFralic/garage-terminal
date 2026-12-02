@@ -76,23 +76,24 @@ export async function claimHandle(handle) {
 // ---------- sign in / out ----------------------------------------------------
 // signIn() opens the sign-in window (signin.js): Continue with Google, or an email link.
 
-// Phones and tablets use a full-page redirect to Google (pop-ups are unreliable
-// there); desktops use a pop-up so the page doesn't reload.
-// When the site runs as an installed app (opened from the home screen, see
-// public/manifest.webmanifest), pop-ups open outside the app and sign-in can't
-// finish, so installed apps always use the redirect too. Google's page opens
-// inside the app and returns to /join on this site.
-const usesTouch = window.matchMedia('(pointer: coarse)').matches;
-const isInstalledApp = () =>
-  window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; // (iOS)
-
+// Google sign-in uses a pop-up everywhere: on a phone, Google opens in a new tab (or over the
+// installed app) that closes itself when done. Phones used to go by a full-page redirect (away to
+// Google and back), but that needs the page's sessionStorage to survive the trip, and phones that
+// split the two (the installed app coming back in a browser tab, storage-partitioned browsers)
+// stopped on Firebase's "Unable to process request due to missing initial state" (Dec 1). The
+// redirect is now only the fallback when a pop-up can't open at all.
 export async function signInWithGoogle() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
-  if ((usesTouch || isInstalledApp()) && !isPreviewSite) {
-    await signInWithRedirect(auth, provider);
-  } else {
+  try {
     await signInWithPopup(auth, provider);
+  } catch (err) {
+    const c = err && err.code;
+    if (!isPreviewSite && (c === 'auth/popup-blocked' || c === 'auth/operation-not-supported-in-this-environment')) {
+      await signInWithRedirect(auth, provider);
+      return;
+    }
+    throw err;
   }
 }
 
