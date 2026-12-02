@@ -277,6 +277,13 @@ let projects = null;
 let loadErr = '';
 let unsubs = [];
 let dayLimit = 0; // Job_Board shop info: warn when a day has this many drop-offs (0 = no limit)
+// Receipt printer paper width (trackerSettings/shop.receiptWidth, the same field as Job_Board's Shop info,
+// which sizes its Invoice receipt / Work report receipt to it: RCPT in tracker.html). Default 80 mm.
+const RCPT_WIDTHS = [['58', '58 mm (2 1/4 in)', 'small and handheld printers'], ['76', '76 mm (3 in)', 'kitchen and impact printers'], ['80', '80 mm (3 1/8 in)', 'most common'], ['112', '112 mm (4 3/8 in)', 'wide printers']];
+let receiptWidth = '80', rcptMsg = '';
+// Shop info (trackerSettings/shop: name, phone, email, address, rate, footer): the top of invoices and
+// work reports. Edited in Settings → Shop (was Job_Board's own Shop info, which the app now hides).
+let shopInfo = { name: '', phone: '', email: '', address: '', rate: '', footer: '' }, shopInfoMsg = '';
 // Job_Board shop info: Pickup and delivery + Delivery fees (the same fields as tracker.html's Settings)
 let del = { delivery: false, delivFees: false, delRate: '', delMin: '', delFree: '', delRound: true };
 const delOn = () => del.delivery === true;
@@ -443,7 +450,7 @@ function listen(uid) {
       if (lastInvites === null && (team.on || team.members.length)) syncShop(); // first load: make sure the invites match the list
       if (tab === 'settings' && !teamEdit) renderSettings();
     }, () => {})] : []),
-    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; fleetFlag = v.fleet === true || v.appMode === 'fleet'; shopDocSeen = true; if (syncWaiting) { syncWaiting = false; syncShop(); } } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
+    onSnapshot(doc(db, 'logbook', uid, 'trackerSettings', 'shop'), (d) => { const v = d.exists() ? d.data() || {} : {}; dayLimit = +v.dayLimit > 0 ? Math.round(+v.dayLimit) : 0; receiptWidth = RCPT_WIDTHS.some(([k]) => k === String(v.receiptWidth)) ? String(v.receiptWidth) : '80'; shopInfo = { name: v.name || '', phone: v.phone || '', email: v.email || '', address: v.address || '', rate: +v.rate > 0 ? +v.rate : '', footer: v.footer || '' }; del = { delivery: v.delivery === true, delivFees: v.delivFees === true, delRate: +v.delRate > 0 ? +v.delRate : '', delMin: +v.delMin > 0 ? +v.delMin : '', delFree: +v.delFree > 0 ? +v.delFree : '', delRound: v.delRound !== false }; shopName = String(v.name || ''); if (!shopOf) { appMode = ['home', 'shop', 'fleet'].includes(v.appMode) ? v.appMode : ''; fleetFlag = v.fleet === true || v.appMode === 'fleet'; shopDocSeen = true; if (syncWaiting) { syncWaiting = false; syncShop(); } } if (tab === 'settings') renderSettings(); renderHome(); }, () => {}),
   ];
   listenFleet(fleetEnabled() || (user && uid === user.uid && fleetAllowed()) ? uid : '');
   if (user && uid === user.uid) {
@@ -623,6 +630,9 @@ window.addEventListener('message', (e) => {
   if (e.origin !== location.origin || !e.data) return;
   if (e.data.gt === 'go' && e.data.tab === 'home') { show('home'); return; }
   if (e.data.gt === 'go' && e.data.tab === 'upgrade') { openUpgrade(); return; }
+  // Job_Board's Shop info / Settings links (?shop=1): open Settings at that field (Shop info, delivery
+  // fees or the receipt printer), unfolding its section
+  if (e.data.gt === 'settings') { openSettingsAt(String(e.data.focus || 'name')); return; }
   if (e.data.gt === 'paid') { showPaid(String(e.data.feature || ''), +e.data.n || 0); return; }
   if (e.data.gt !== 'booked') return;
   if (/^\d{4}-\d{2}-\d{2}$/.test(e.data.day || '')) schedDay = e.data.day;
@@ -1742,19 +1752,60 @@ $('p-settings').addEventListener('click', (e) => {
   try { localStorage.setItem(FOLD_KEY, JSON.stringify([...set])); } catch { /* this visit only */ }
 });
 function renderSettings() { renderSettingsInner(); foldSections(); }
+function openSettingsAt(field) {
+  show('settings');
+  setTimeout(() => {
+    const el = field === 'receiptWidth' ? $('shRcpt')
+      : document.querySelector(`#p-settings [data-shopinfo] [name="${CSS.escape(field)}"], #p-settings [data-delfees] [name="${CSS.escape(field)}"]`)
+      || document.querySelector('#p-settings [data-shopinfo] [name="name"]');
+    if (!el) return; // (not allowed to change shop settings: Settings opens all the same)
+    const sec = el.closest('section.sh-set');
+    if (sec && sec.classList.contains('sh-closed')) { sec.classList.remove('sh-closed'); const fb = sec.querySelector('[data-fold]'); if (fb) fb.setAttribute('aria-expanded', 'true'); }
+    el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+  }, 60);
+}
+// Settings are grouped under the mode they belong to, and a group is left out while its mode is off
+const groupHead = (name, sub) => `<div class="sh-group" role="presentation"><span>${esc(name)}</span><small>${esc(sub)}</small></div>`;
+const mayShopSettings = () => !shopOf || !!(shopOf.perms && shopOf.perms.settings);
+function shopInfoSection() {
+  const i = shopInfo, v = (k) => esc(i[k] === undefined ? '' : String(i[k]));
+  return `<section class="sh-set" aria-labelledby="h-shopinfo">
+    <h2 class="sh-h2" id="h-shopinfo">Shop info</h2>
+    <form class="sh-delform" data-shopinfo>
+      <p class="sh-foot" style="margin:0;grid-column:1/-1">Printed at the top of every invoice and work report.</p>
+      <label style="grid-column:1/-1">Shop name<input name="name" maxlength="80" value="${v('name')}" placeholder="e.g. Ryan's Small Engine Repair" autocomplete="organization"></label>
+      <label>Phone<input name="phone" type="tel" maxlength="40" value="${v('phone')}" autocomplete="tel"></label>
+      <label>Email<input name="email" type="email" maxlength="80" value="${v('email')}" autocomplete="email"></label>
+      <label style="grid-column:1/-1">Address<input name="address" maxlength="160" value="${v('address')}" placeholder="Also where Maps starts for pickups and deliveries" autocomplete="street-address"></label>
+      <label>Default labor rate, $ per hour<input name="rate" type="number" min="0" step="0.01" inputmode="decimal" value="${v('rate')}" placeholder="e.g. 65.00"></label>
+      <label style="grid-column:1/-1">Note at the bottom of invoices<input name="footer" maxlength="200" value="${v('footer')}" placeholder="e.g. Thank you! Payment due on pickup."></label>
+      <button type="submit" class="sh-btn ghost">Save shop info</button>
+      <p class="sh-foot" id="shInfoMsg" role="status" style="margin:0;grid-column:1/-1">${esc(shopInfoMsg)}</p>
+    </form>
+  </section>`;
+}
 function renderSettingsInner() {
   const on = shopEnabled();
   const fleetMine = fleetFlag && fleetAllowed();
   $('p-settings').innerHTML = accountSection() + helpSection() + modesSection() + `
     ${teamShown() ? teamSection() : ''}
     ${opensOnSection()}
-    ${fleetMine ? fleetHoursHtml() : ''}
-    ${on ? clocksSection() : ''}
-    ${on && (!shopOf || shopOf.perms.settings) ? `<section class="sh-set" aria-labelledby="h-limit">
+    ${on ? groupHead('Shop', 'Customer jobs, invoices, the schedule. Hidden while Shop mode is off.') : ''}
+    ${on && mayShopSettings() ? shopInfoSection() : ''}
+    ${on && mayShopSettings() ? `<section class="sh-set" aria-labelledby="h-limit">
       <h2 class="sh-h2" id="h-limit">Daily job limit</h2>
       <form class="sh-limit" data-limit><label for="shLimit" class="sh-foot" style="margin:0">Scheduling warns when a day already has this many jobs coming in (drop-offs and pickups). It never blocks. Leave empty for no limit.</label>
         <div class="sh-limitrow"><input id="shLimit" type="number" min="1" max="99" step="1" inputmode="numeric" value="${dayLimit || ''}" placeholder="No limit"><button type="submit" class="sh-btn ghost">Save</button></div>
         <p class="sh-foot" id="shLimitMsg" role="status" style="margin:0"></p></form>
+    </section>` : ''}
+    ${on ? clocksSection() : ''}
+    ${on && mayShopSettings() ? `<section class="sh-set" aria-labelledby="h-rcpt">
+      <h2 class="sh-h2" id="h-rcpt">Receipt printer</h2>
+      <label for="shRcpt" class="sh-foot" style="margin:0">Paper width for <b>Invoice receipt</b> and <b>Work report receipt</b> on a job. It's printed on the printer's box or in its manual; 80 mm is the most common.</label>
+      <select id="shRcpt" data-rcpt class="sh-select">${RCPT_WIDTHS.map(([k, l, d]) => `<option value="${k}" ${receiptWidth === k ? 'selected' : ''}>${esc(l)} · ${esc(d)}</option>`).join('')}</select>
+      <p class="sh-foot" id="shRcptMsg" role="status" style="margin:0">${esc(rcptMsg)}</p>
+      <p class="sh-foot" style="margin:0">In the print dialog, set margins to <b>None</b> and scale to <b>100%</b> if a receipt comes out shrunk or cut off.</p>
     </section>
     <section class="sh-set" aria-labelledby="h-deliv">
       <div class="sh-setrow"><span style="flex:1;min-width:0"><b id="h-deliv" class="sh-h2" style="display:block">Pickup and delivery</b><span class="sh-sub">Jobs get "How it comes in" (they drop it off, or you pick it up) and "How it goes back" (they pick it up, or you deliver it). Shows on the Schedule.</span></span><button type="button" class="sh-switch${del.delivery ? ' on' : ''}" role="switch" aria-checked="${del.delivery}" aria-label="Pickup and delivery" data-delsw="delivery"><span></span></button></div>
@@ -1767,12 +1818,29 @@ function renderSettingsInner() {
         <button type="submit" class="sh-btn ghost">Save delivery fees</button>
         <p class="sh-foot" id="shDelMsg" role="status" style="margin:0;grid-column:1/-1">${esc(delMsg)}</p></form>` : ''}
     </section>` : ''}
-    ${mailSection()}
-    ${maintMailSection()}
-    ${fleetMine ? fleetEmailsHtml() : ''}`;
+    ${on ? mailSection() : ''}
+    ${fleetMine ? groupHead('Fleet', 'Your own units, readings and issues. Hidden while Fleet mode is off.') : ''}
+    ${fleetMine ? fleetHoursHtml() : ''}
+    ${fleetMine ? fleetEmailsHtml() : ''}
+    ${maintShown() ? groupHead('Your garage', 'Your own machines.') : ''}
+    ${maintMailSection()}`;
 }
 
 $('p-settings').addEventListener('submit', async (e) => {
+  const si = e.target.closest('[data-shopinfo]');
+  if (si) {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(si)), t = (k, n) => String(d[k] || '').trim().slice(0, n);
+    const rate = +d.rate > 0 ? Math.round(+d.rate * 100) / 100 : '';
+    const info = { name: t('name', 80), phone: t('phone', 40), email: t('email', 80), address: t('address', 160), rate, footer: t('footer', 200) };
+    shopInfo = info; shopInfoMsg = 'Saved.';
+    try {
+      // merge: the same doc holds the modes, the daily limit, delivery and the receipt width
+      await setDoc(doc(db, 'logbook', shopOf ? shopOf.owner : user.uid, 'trackerSettings', 'shop'), info, { merge: true });
+    } catch (err) { shopInfoMsg = "Couldn't save: " + (err.message || err.code); }
+    if ($('shInfoMsg')) $('shInfoMsg').textContent = shopInfoMsg;
+    return;
+  }
   const tf = e.target.closest('[data-teamform]');
   if (tf) {
     e.preventDefault();
@@ -1815,7 +1883,18 @@ $('p-settings').addEventListener('submit', async (e) => {
   } catch (err) { $('shLimitMsg').textContent = "Couldn't save: " + (err.message || err.code); }
 });
 
-$('p-settings').addEventListener('change', (e) => {
+$('p-settings').addEventListener('change', async (e) => {
+  const rc = e.target.closest('[data-rcpt]');
+  if (rc) {
+    const w = rc.value;
+    rcptMsg = `Saved: ${w} mm paper.`; // (the settings redraw as the save lands, so the message lives here)
+    receiptWidth = w;
+    try {
+      await setDoc(doc(db, 'logbook', shopOf ? shopOf.owner : user.uid, 'trackerSettings', 'shop'), { receiptWidth: w }, { merge: true }); // the shop's, like the daily job limit
+    } catch (err) { rcptMsg = "Couldn't save: " + (err.message || err.code); }
+    if ($('shRcptMsg')) $('shRcptMsg').textContent = rcptMsg;
+    return;
+  }
   const ot = e.target.closest('[data-othours]');
   if (ot) { const n = Math.round(+ot.value); team.options.otHours = n > 0 && n < 100 ? n : 40; saveTeam().catch(() => {}); return; }
   const o = e.target.closest('[data-teamopt]');

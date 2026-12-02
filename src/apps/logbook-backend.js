@@ -106,7 +106,7 @@ function forUser(uid) {
   const recs = userCol(uid, 'records');
   return {
     doc: (path) => ({
-      set: (data) => setDoc(ref(path), data),
+      set: (data, opts) => (opts ? setDoc(ref(path), data, opts) : setDoc(ref(path), data)), // opts: {merge: true}
       delete: () => deleteDoc(ref(path)),
       onSnapshot: (next, err) => onSnapshot(ref(path), (s) => next(snap(s)), err),
     }),
