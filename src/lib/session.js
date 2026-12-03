@@ -81,7 +81,8 @@ export async function claimHandle(handle) {
 // Google and back), but that needs the page's sessionStorage to survive the trip, and phones that
 // split the two (the installed app coming back in a browser tab, storage-partitioned browsers)
 // stopped on Firebase's "Unable to process request due to missing initial state" (Dec 1). The
-// redirect is now only the fallback when a pop-up can't open at all.
+// redirect is now only the fallback when a pop-up can't open at all (not on Android, where sign-in
+// goes through {project}.firebaseapp.com and only the pop-up works: firebase.js).
 export async function signInWithGoogle() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
@@ -89,7 +90,7 @@ export async function signInWithGoogle() {
     await signInWithPopup(auth, provider);
   } catch (err) {
     const c = err && err.code;
-    if (!isPreviewSite && (c === 'auth/popup-blocked' || c === 'auth/operation-not-supported-in-this-environment')) {
+    if (!isPreviewSite && !/Android/i.test(navigator.userAgent || '') && (c === 'auth/popup-blocked' || c === 'auth/operation-not-supported-in-this-environment')) {
       await signInWithRedirect(auth, provider);
       return;
     }
