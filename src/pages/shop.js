@@ -1249,6 +1249,8 @@ const TOOLS = [
     icon: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"></path>' },
   { id: 'fuel', name: 'Fuel Mix', sub: '2-stroke oil for any can and ratio', href: '/apps/fuel-mix?shop=1',
     icon: '<path d="M6 8l3-4h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z"></path><path d="M10 11h5M10 15h5"></path>' },
+  { id: 'oiladd', name: 'Oil Additive', sub: 'Oil and additive by % of your machine\'s oil capacity', href: '/apps/oil-additive?shop=1',
+    icon: '<path d="M4 14h11l4-4 2 1-5 7H4z"></path><path d="M7 14v-3h5v3M9 11V8"></path><path d="M19 15c0 0-1.5 2-1.5 3a1.5 1.5 0 0 0 3 0c0-1-1.5-3-1.5-3z"></path>' },
   // private while Ryan tests it: sysop only (apps/compression, src/pages/compression.js)
   { id: 'compression', name: 'Compression Check', sub: 'What a compression reading means; wet test, leak-down', href: '/apps/compression?shop=1', sysop: true,
     icon: '<circle cx="12" cy="11" r="7"></circle><path d="M12 11l4-3M10 21h4M12 18v3"></path>' },

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<!--
+  Oil Additive, served at /apps/oil-additive. A reference app styled like Fuel Mix.
+  Math in src/oiladd/calc.js; page code in src/pages/oiladd.js.
+  ?cap=<the Logbook's oil capacity text>&m=<machine id> opens with that machine's capacity;
+  the Logbook's "Additive mix" link next to Oil capacity uses it.
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Oil Additive · Garage Terminal</title>
+<meta name="description" content="How much oil and how much oil additive to put in when the additive is a percentage of the oil capacity, in quarts, gallons, liters, ounces or milliliters.">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=IBM+Plex+Sans+Condensed:wght@400;600;700&display=swap">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<style>
+:root{
+  --bg:#eef1f3; --panel:#ffffff; --ink:#18222b; --muted:#5b6872; --line:#d3d9de;
+  --accent:#1d5ea8; --accent-soft:#e2ecf7; --hi:#fff3c4; --hi-ink:#6b4d00; --warn:#9a5b00; --warn-soft:#fdf1dc; --ok:#1f7a4a;
+  --f-display:"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12171c; --panel:#1a2128; --ink:#e4e9ed; --muted:#93a0aa; --line:#2c3640;
+  --accent:#6aa6ec; --accent-soft:#1e2d3e; --hi:#3a3216; --hi-ink:#f0cf6e; --warn:#e8b25c; --warn-soft:#2e2615; --ok:#6fcf97; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12171c; --panel:#1a2128; --ink:#e4e9ed; --muted:#93a0aa; --line:#2c3640;
+  --accent:#6aa6ec; --accent-soft:#1e2d3e; --hi:#3a3216; --hi-ink:#f0cf6e; --warn:#e8b25c; --warn-soft:#2e2615; --ok:#6fcf97; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-display);font-size:15px;line-height:1.4;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:960px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header h1{margin:0;font-size:1.9rem;font-weight:700;letter-spacing:-.01em}
+header p{margin:4px 0 0;color:var(--muted);max-width:62ch}
+.lbl{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+.gt-back{align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;font:600 .9rem var(--f-mono);color:var(--accent);text-decoration:none}
+.gt-back:hover{text-decoration:underline}
+
+/* inputs */
+.num{font:600 1.4rem var(--f-mono);padding:10px 12px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;min-width:0}
+.num.sm{font-size:1.15rem;padding:8px 10px}
+.num:focus{outline:none;border-color:var(--accent)}
+.inrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:600 .85rem var(--f-mono);border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:4px 10px;border-radius:999px;cursor:pointer;min-height:34px}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--panel)}
+.seg{display:flex;flex-wrap:wrap;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px;align-self:flex-start}
+.seg button{font:600 .9rem var(--f-display);border:0;background:transparent;color:var(--muted);padding:6px 12px;border-radius:5px;cursor:pointer;min-height:38px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--panel)}
+.opt{display:flex;flex-direction:column;gap:6px}
+.chip:focus-visible,.seg button:focus-visible,.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ratios .chip{min-width:52px}
+.other{display:flex;align-items:center;gap:6px;font:600 .9rem var(--f-mono);color:var(--muted)}
+.other input{width:84px;font:600 1rem var(--f-mono);padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);min-height:36px}
+.other input:focus{outline:none;border-color:var(--accent)}
+
+/* mixer */
+.mixer{background:var(--panel);border:1px solid var(--line);border-radius:10px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.m-in{padding:16px;display:flex;flex-direction:column;gap:16px;border-right:1px solid var(--line);min-width:0}
+.m-out{min-width:0;display:flex;flex-direction:column}
+@media (max-width:640px){.mixer{grid-template-columns:1fr}.m-in{border-right:0;border-bottom:1px solid var(--line)}}
+.sel{font:600 1rem var(--f-display);padding:10px 12px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;min-width:0;min-height:48px}
+.sel:focus{outline:none;border-color:var(--accent)}
+.unitsel{width:auto;font-family:var(--f-mono)}
+.capnote{font-size:.88rem;color:var(--muted);margin:0}
+.capnote.warn{color:var(--warn)}
+.linkbtn{align-self:flex-start;font:600 .95rem var(--f-display);border:1px solid var(--accent);background:var(--panel);color:var(--accent);padding:8px 14px;border-radius:8px;cursor:pointer;min-height:44px}
+
+/* percentage wheel */
+.wheelrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center}
+.wheelwrap{position:relative;width:132px;height:200px;border:2px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
+.wheelwrap:focus-within{border-color:var(--accent)}
+.wheelwrap::before{content:"";position:absolute;left:6px;right:6px;top:80px;height:40px;border-radius:8px;background:var(--accent-soft);border:2px solid var(--accent);pointer-events:none}
+.wheelwrap::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(var(--bg),transparent 32%,transparent 68%,var(--bg))}
+.wheel{position:relative;height:100%;overflow-y:scroll;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior:contain;padding:80px 0;outline:none;touch-action:pan-y}
+.wheel::-webkit-scrollbar{display:none}
+.wi{height:40px;display:flex;align-items:center;justify-content:center;scroll-snap-align:center;font:600 1.15rem var(--f-mono);color:var(--muted);cursor:pointer;user-select:none}
+.wi.on{color:var(--accent);font-size:1.45rem;font-weight:700}
+.wheelside{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:.9rem}
+.wheelside b{font:700 2rem var(--f-mono);color:var(--accent)}
+.step{display:flex;gap:6px}
+.step button{font:700 1.1rem var(--f-mono);width:44px;height:40px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
+.step button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* result */
+.res{padding:16px;display:flex;flex-direction:column;gap:14px;flex:1}
+.pour{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pour div{border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.p-oil{background:var(--hi)}
+.p-add{background:var(--accent-soft)}
+.pour .big{font:700 2rem var(--f-mono);line-height:1.1;overflow-wrap:anywhere}
+.p-oil .big{color:var(--hi-ink)}
+.p-add .big{color:var(--accent)}
+.big small{font-size:1rem;font-weight:600}
+.alt{font:400 .88rem var(--f-mono);color:var(--muted)}
+.bar{display:flex;height:16px;border-radius:999px;overflow:hidden;border:1px solid var(--line)}
+.bar span:first-child{background:var(--hi-ink);opacity:.55}
+.bar span:last-child{background:var(--accent)}
+.say{margin:0;font-size:1rem}
+.say b{font-family:var(--f-mono)}
+.miss{padding:16px;color:var(--muted)}
+.tip{padding:10px 16px;background:var(--warn-soft);color:var(--warn);font-size:.9rem;border-top:1px solid var(--line);border-radius:0 0 10px 0}
+@media (max-width:640px){.tip{border-radius:0 0 10px 10px}}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.card h2{margin:0;font-size:1.15rem}
+.note{font-size:.9rem;color:var(--muted);margin:0}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+thead th{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+td{font:.95rem var(--f-mono);font-variant-numeric:tabular-nums}
+td:first-child{font-weight:700;font-family:var(--f-display);font-size:1rem}
+tr.cur td{background:var(--hi);color:var(--hi-ink);font-weight:700}
+.legend{display:flex;flex-direction:column;gap:6px;font-size:.88rem;color:var(--muted)}
+.legend b{color:var(--ink)}
+</style>
+<script type="module" src="/src/pages/oiladd.js"></script>
+<!-- Inside the shop app (garageterminal.com/shop, ?shop=1): the app has its own way back, so hide the site link -->
+<script>if(/[?&]shop=1(&|$)/.test(location.search))document.documentElement.classList.add('shop')</script>
+<style>.shop .gt-back{display:none!important}</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="gt-back" href="/#apps">&lt; garage_terminal</a>
+
+  <header>
+    <h1>Oil Additive</h1>
+    <p>How much oil and how much additive to pour in when the additive is a percentage of the oil capacity. Together they fill it to the capacity.</p>
+  </header>
+
+  <section class="mixer" aria-label="Oil and additive">
+    <div class="m-in">
+      <div class="opt" id="machineBox">
+        <label class="lbl" for="machine">Machine</label>
+        <div id="machineIn"><p class="capnote">Loading…</p></div>
+      </div>
+      <div class="opt">
+        <label class="lbl" for="cap">Oil capacity</label>
+        <div class="inrow">
+          <input id="cap" class="num" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 2">
+          <select id="unit" class="sel unitsel" aria-label="Unit"></select>
+        </div>
+        <p class="capnote" id="capNote" hidden></p>
+      </div>
+      <div class="opt">
+        <span class="lbl" id="pl">Additive (% of the oil capacity)</span>
+        <div class="wheelrow">
+          <div class="wheelwrap"><div class="wheel" id="wheel" tabindex="0" role="listbox" aria-labelledby="pl"></div></div>
+          <div class="wheelside">
+            <b id="pctNow">10%</b>
+            <span>Roll the wheel up or down</span>
+            <div class="step"><button type="button" id="pctDown" aria-label="Less additive">−</button><button type="button" id="pctUp" aria-label="More additive">+</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="m-out" id="out" aria-live="polite"></div>
+  </section>
+
+  <section class="card" id="table" aria-label="In every unit"></section>
+
+  <div class="legend">
+    <span><b>10%</b> of a 2 qt crankcase is 0.2 qt (6.4 fl oz) of additive and 1.8 qt of oil, 2 qt in all.</span>
+    <span><b>Check the additive's bottle:</b> it says how much to use, and some say not to go over a certain share of the oil. Its directions win.</span>
+    <span><b>How to add it:</b> with the engine off and level, pour in the oil, then the additive, and check the dipstick. Don't overfill.</span>
+  </div>
+</div>
+</body>
+</html>
