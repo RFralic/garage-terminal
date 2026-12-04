@@ -26,7 +26,7 @@ import {
 import { el, setMarkdown, timeEl } from '../lib/ui.js';
 import { getMember, watchRequests } from '../lib/bbs.js';
 import { renderBbs, setRequestCount } from './mod-bbs.js';
-import { renderAccess, renderAccounts, renderStats } from './mod-stats.js';
+import { renderAccess, renderAccounts, renderStats, renderVisits } from './mod-stats.js';
 
 mountHeader();
 
@@ -38,7 +38,7 @@ const GROUPS = [
   ['shop', 'Garage Terminal app', 'Accounts, free plans and visitors for garageterminal.com/shop'],
   ['forum', 'Forum', 'The open forum at /forum'],
   ['bbs', 'BBS', 'The private BBS'],
-  ['site', 'Whole site', ''],
+  ['site', 'garageterminal.com', 'The whole website'],
 ];
 const ALL_TABS = [
   ['stats', 'Stats', 'shop'],
@@ -50,6 +50,7 @@ const ALL_TABS = [
   ['members', 'Members', 'forum'],
   ['settings', 'Settings', 'forum'],
   ['bbs', 'Manage the BBS', 'bbs'],
+  ['visits', 'Visitors', 'site'],
   ['log', 'Mod log', 'site'],
 ];
 let TABS = ALL_TABS;
@@ -430,6 +431,7 @@ const RENDER = {
   log: renderLog,
   bbs: () => renderBbs(body, who, bbsRequests),
   stats: () => renderStats(body),
+  visits: () => renderVisits(body),
   accounts: () => renderAccounts(body, () => show('access')),
   access: () => renderAccess(body, () => show('access')),
 };
