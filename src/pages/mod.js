@@ -33,17 +33,24 @@ mountHeader();
 const $ = (id) => document.getElementById(id);
 const body = $('m-body');
 
+// Tabs grouped by what they look after: [id, label, group]. The page opens on the first one.
+const GROUPS = [
+  ['shop', 'Garage Terminal app', 'Accounts, free plans and visitors for garageterminal.com/shop'],
+  ['forum', 'Forum', 'The open forum at /forum'],
+  ['bbs', 'BBS', 'The private BBS'],
+  ['site', 'Whole site', ''],
+];
 const ALL_TABS = [
-  ['overview', 'Overview'],
-  ['stats', 'Stats'],
-  ['accounts', 'Accounts'],
-  ['access', 'Access'],
-  ['reports', 'Reports'],
-  ['held', 'Held'],
-  ['members', 'Members'],
-  ['settings', 'Settings'],
-  ['bbs', 'BBS'],
-  ['log', 'Mod log'],
+  ['stats', 'Stats', 'shop'],
+  ['accounts', 'Accounts', 'shop'],
+  ['access', 'Access', 'shop'],
+  ['overview', 'Overview', 'forum'],
+  ['reports', 'Reports', 'forum'],
+  ['held', 'Held', 'forum'],
+  ['members', 'Members', 'forum'],
+  ['settings', 'Settings', 'forum'],
+  ['bbs', 'Manage the BBS', 'bbs'],
+  ['log', 'Mod log', 'site'],
 ];
 let TABS = ALL_TABS;
 let who = { isSysop: false }; // co-sysops get only the BBS tab
@@ -110,11 +117,31 @@ window.addEventListener('hashchange', () => {
 });
 
 function renderTabs() {
-  $('m-tabs').replaceChildren(...TABS.map(([id, label]) =>
-    el('a', {
-      class: 'chip', href: `#${id}`, 'aria-current': id === tab ? 'true' : false,
-      onclick: (e) => { e.preventDefault(); show(id); },
-    }, label, id === 'bbs' && bbsRequests ? el('span', { class: 'tab-count' }, String(bbsRequests)) : null)));
+  const chip = ([id, label]) => el('a', {
+    class: 'chip', href: `#${id}`, 'aria-current': id === tab ? 'true' : false,
+    onclick: (e) => { e.preventDefault(); show(id); },
+  }, label, id === 'bbs' && bbsRequests ? el('span', { class: 'tab-count' }, String(bbsRequests)) : null);
+  // each section folds with the arrow by its name; remembered on this device (gt-mod-folded)
+  let folded = [];
+  try { folded = JSON.parse(localStorage.getItem('gt-mod-folded') || '[]'); } catch { /* none */ }
+  $('m-tabs').replaceChildren(...GROUPS.map(([g, name, sub]) => {
+    const tabs = TABS.filter((t) => t[2] === g);
+    if (!tabs.length) return null;
+    const shut = folded.includes(g);
+    const toggle = () => {
+      const now = folded.includes(g) ? folded.filter((x) => x !== g) : [...folded, g];
+      try { localStorage.setItem('gt-mod-folded', JSON.stringify(now)); } catch { /* fine */ }
+      renderTabs();
+    };
+    const here = tabs.find(([id]) => id === tab);
+    return el('section', { class: 'mod-group' + (here ? ' on' : '') + (shut ? ' shut' : '') },
+      el('button', { class: 'mod-ghead', type: 'button', 'aria-expanded': shut ? 'false' : 'true', onclick: toggle },
+        el('span', { class: 'mod-gtop' }, el('span', { class: 'mod-arrow', 'aria-hidden': 'true' }, '▾'), el('span', { class: 'mod-glabel' }, name),
+          shut && here ? el('span', { class: 'mod-ghere' }, here[1]) : null,
+          shut && g === 'bbs' && bbsRequests ? el('span', { class: 'tab-count' }, String(bbsRequests)) : null),
+        sub && !shut ? el('span', { class: 'mod-gsub' }, sub) : null),
+      shut ? null : el('div', { class: 'chips' }, ...tabs.map(chip)));
+  }).filter(Boolean));
 }
 
 async function show(id, arg) {
