@@ -33,17 +33,24 @@ mountHeader();
 const $ = (id) => document.getElementById(id);
 const body = $('m-body');
 
+// Tabs grouped by what they look after: [id, label, group]. The page opens on the first one.
+const GROUPS = [
+  ['shop', 'Garage Terminal app', 'Accounts, free plans and visitors for garageterminal.com/shop'],
+  ['forum', 'Forum', 'The open forum at /forum'],
+  ['bbs', 'BBS', 'The private BBS'],
+  ['site', 'Whole site', ''],
+];
 const ALL_TABS = [
-  ['overview', 'Overview'],
-  ['stats', 'Stats'],
-  ['accounts', 'Accounts'],
-  ['access', 'Access'],
-  ['reports', 'Reports'],
-  ['held', 'Held'],
-  ['members', 'Members'],
-  ['settings', 'Settings'],
-  ['bbs', 'BBS'],
-  ['log', 'Mod log'],
+  ['stats', 'Stats', 'shop'],
+  ['accounts', 'Accounts', 'shop'],
+  ['access', 'Access', 'shop'],
+  ['overview', 'Overview', 'forum'],
+  ['reports', 'Reports', 'forum'],
+  ['held', 'Held', 'forum'],
+  ['members', 'Members', 'forum'],
+  ['settings', 'Settings', 'forum'],
+  ['bbs', 'Manage the BBS', 'bbs'],
+  ['log', 'Mod log', 'site'],
 ];
 let TABS = ALL_TABS;
 let who = { isSysop: false }; // co-sysops get only the BBS tab
@@ -110,11 +117,17 @@ window.addEventListener('hashchange', () => {
 });
 
 function renderTabs() {
-  $('m-tabs').replaceChildren(...TABS.map(([id, label]) =>
-    el('a', {
-      class: 'chip', href: `#${id}`, 'aria-current': id === tab ? 'true' : false,
-      onclick: (e) => { e.preventDefault(); show(id); },
-    }, label, id === 'bbs' && bbsRequests ? el('span', { class: 'tab-count' }, String(bbsRequests)) : null)));
+  const chip = ([id, label]) => el('a', {
+    class: 'chip', href: `#${id}`, 'aria-current': id === tab ? 'true' : false,
+    onclick: (e) => { e.preventDefault(); show(id); },
+  }, label, id === 'bbs' && bbsRequests ? el('span', { class: 'tab-count' }, String(bbsRequests)) : null);
+  $('m-tabs').replaceChildren(...GROUPS.map(([g, name, sub]) => {
+    const tabs = TABS.filter((t) => t[2] === g);
+    if (!tabs.length) return null;
+    return el('section', { class: 'mod-group' + (tabs.some(([id]) => id === tab) ? ' on' : '') },
+      el('div', { class: 'mod-ghead' }, el('span', { class: 'mod-glabel' }, name), sub ? el('span', { class: 'mod-gsub' }, sub) : null),
+      el('div', { class: 'chips' }, ...tabs.map(chip)));
+  }).filter(Boolean));
 }
 
 async function show(id, arg) {

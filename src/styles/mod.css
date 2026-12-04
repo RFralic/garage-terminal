@@ -1,7 +1,13 @@
 /* mod.css: sysop dashboard (/mod) and sysop touches on forum pages. */
 
 .mod-sub{color:var(--amber)!important}
-.mod-tabs{margin-bottom:16px}
+.mod-tabs{margin-bottom:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px;align-items:start}
+.mod-group{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.mod-group.on{border-color:var(--amber)}
+.mod-ghead{display:flex;flex-direction:column;gap:2px}
+.mod-glabel{font:700 12px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--amber)}
+.mod-gsub{font-size:12px;color:var(--muted)}
+.mod-group .chips{display:flex;flex-wrap:wrap;gap:6px}
 .mod-tabs .chip[aria-current="true"]{border-color:var(--amber);color:var(--amber)}
 .mod-body{font-family:var(--sans);line-height:1.6;font-size:15px}
 .mod-body > p{margin:0}
