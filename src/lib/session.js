@@ -151,6 +151,9 @@ function start() {
     let isSysop = false;
     try {
       isSysop = (await getDoc(doc(db, 'admins', user.uid))).exists();
+      // the sysop's own devices are left out of /mod → Stats view counts from now on (src/lib/pageview.js,
+      // the shop landing counts); it stays set after signing out, so this browser never counts
+      if (isSysop) { try { localStorage.setItem('gt-nocount', '1'); } catch { /* not kept */ } }
     } catch {
       isSysop = false;
     }

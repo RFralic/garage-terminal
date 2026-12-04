@@ -7,7 +7,9 @@
 // site_v +1 the first page view of the day on this browser (visitors). Totals only: no address,
 // no page name, nothing about who. Firebase loads after the page is up, so it never slows a page.
 const framed = (() => { try { return window.top !== window; } catch { return true; } })();
-if (!framed && !/[?&]shop=1(&|$)/.test(location.search) && !/^\/mod(\/|$)/.test(location.pathname)) {
+// The sysop's own browsers never count: session.js sets gt-nocount once the sysop signs in there.
+const sysopDevice = (() => { try { return localStorage.getItem('gt-nocount') === '1'; } catch { return false; } })();
+if (!framed && !sysopDevice && !/[?&]shop=1(&|$)/.test(location.search) && !/^\/mod(\/|$)/.test(location.pathname)) {
   const go = async () => {
     try {
       const d = new Date();
