@@ -56,15 +56,15 @@ function visitorsBlock(v) {
   ];
 }
 
-export async function renderStats(body) {
+// /mod → garageterminal.com → Visitors: page views and visitors for every page on the site, each day
+// (src/lib/pageview.js; the sysop's own browsers aren't counted). Same modStats call as Stats.
+export async function renderVisits(body) {
   const { data: s } = await httpsCallable(functions, 'modStats')();
-  const max = Math.max(1, ...s.days.map((d) => Math.max(d.views, d.signups, d.active)));
-  const bar = (n, cls) => el('span', { class: `sbar ${cls}`, style: `width:${Math.round((n / max) * 100)}%` });
   // the whole site: page views and visitors each day (src/lib/pageview.js, counted from Dec 4, 2026)
   const site = s.site || null;
   const smax = Math.max(1, ...s.days.map((d) => d.site || 0));
   const siteBlock = site ? [
-    el('h2', { class: 'mod-h' }, 'Whole site', el('span', { class: 'mutedt' }, ' · every page on garageterminal.com')),
+    el('h2', { class: 'mod-h' }, 'Visitors to garageterminal.com', el('span', { class: 'mutedt' }, ' · every page on the site')),
     el('div', { class: 'stats mstats' },
       stat(site.today, 'page views today', `${site.visitorsToday} visitor${site.visitorsToday === 1 ? '' : 's'}`),
       stat(site.views7, 'page views this week', `${site.visitors7} visitors`),
@@ -77,9 +77,16 @@ export async function renderStats(body) {
           el('span', { class: 'sday-nums' }, `${d.site || 0} · ${d.siteVisitors || 0}`),
           el('span', { class: 'sbar v', style: `width:${Math.round(((d.site || 0) / smax) * 100)}%` }))))),
     el('p', { class: 'mutedt small' }, 'Page views = every page opened (pages inside the app count once, as the app). Visitors = browsers, once a day each. Not counted: /mod. Counted from Dec 4, 2026.'),
-  ] : [];
+  ] : [el('p', { class: 'mutedt' }, 'No visitor counts yet.')];
+  body.replaceChildren(...siteBlock,
+    el('p', { class: 'mutedt small' }, 'Landing page visitors (garageterminal.com/shop, where they came from, sign-ups) are under Garage Terminal app → Stats.'));
+}
+
+export async function renderStats(body) {
+  const { data: s } = await httpsCallable(functions, 'modStats')();
+  const max = Math.max(1, ...s.days.map((d) => Math.max(d.views, d.signups, d.active)));
+  const bar = (n, cls) => el('span', { class: `sbar ${cls}`, style: `width:${Math.round((n / max) * 100)}%` });
   body.replaceChildren(
-    ...siteBlock,
     el('h2', { class: 'mod-h' }, 'People'),
     el('div', { class: 'stats mstats' },
       stat(s.accounts.total, 'accounts', `${s.accounts.new7} new this week · ${s.accounts.new30} this month`),
