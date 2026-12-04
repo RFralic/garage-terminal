@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <!--
-  Oil Additive, served at /apps/oil-additive. A reference app styled like Fuel Mix.
+  Oil Additive Calculator, served at /apps/oil-additive. A reference app styled like Fuel Mix.
   Math in src/oiladd/calc.js; page code in src/pages/oiladd.js.
   ?cap=<the Logbook's oil capacity text>&m=<machine id> opens with that machine's capacity;
   the Logbook's "Additive mix" link next to Oil capacity uses it.
@@ -9,7 +9,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Oil Additive · Garage Terminal</title>
+<title>Oil Additive Calculator · Garage Terminal</title>
 <meta name="description" content="How much oil and how much oil additive to put in when the additive is a percentage of the oil capacity, in quarts, gallons, liters, ounces or milliliters.">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -120,6 +120,12 @@ thead th{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:va
 td{font:.95rem var(--f-mono);font-variant-numeric:tabular-nums}
 td:first-child{font-weight:700;font-family:var(--f-display);font-size:1rem}
 tr.cur td{background:var(--hi);color:var(--hi-ink);font-weight:700}
+.saveform{display:flex;flex-direction:column;gap:8px}
+.savebtns{gap:8px}
+.savebtn,.cancelbtn{width:auto!important;padding:0 16px;font:600 .95rem var(--f-display)!important;min-height:44px;height:auto!important}
+.savebtn{background:var(--accent)!important;color:var(--bg)!important;border-color:var(--accent)!important}
+.savebtn:disabled{opacity:.6}
+.okmsg{margin:0;color:var(--hi-ink);background:var(--hi);padding:8px 10px;border-radius:8px;font-size:.95rem}
 .legend{display:flex;flex-direction:column;gap:6px;font-size:.88rem;color:var(--muted)}
 .legend b{color:var(--ink)}
 </style>
@@ -133,7 +139,7 @@ tr.cur td{background:var(--hi);color:var(--hi-ink);font-weight:700}
   <a class="gt-back" href="/#apps">&lt; garage_terminal</a>
 
   <header>
-    <h1>Oil Additive</h1>
+    <h1>Oil Additive Calculator</h1>
     <p>How much oil and how much additive to pour in when the additive is a percentage of the oil capacity. Together they fill it to the capacity.</p>
   </header>
 
@@ -165,6 +171,8 @@ tr.cur td{background:var(--hi);color:var(--hi-ink);font-weight:700}
     </div>
     <div class="m-out" id="out" aria-live="polite"></div>
   </section>
+
+  <section class="card" id="saveBox" aria-label="Save to the machine" hidden></section>
 
   <section class="card" id="table" aria-label="In every unit"></section>
 
