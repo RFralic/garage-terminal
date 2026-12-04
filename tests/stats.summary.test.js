@@ -52,6 +52,16 @@ describe('Stats', () => {
     assert.equal(t.days[13].facebook, 3);
     assert.equal(t.days[13].views, 4);
   });
+  test('whole site views each day', () => {
+    const nowMs = Date.parse('2026-12-04T15:00:00Z');
+    const t = summarize({ nowMs, views: { '2026-12-04': { site: 40, site_v: 12, landing: 3 }, '2026-12-03': { site: 25, site_v: 9 }, '2026-11-01': { site: 7, site_v: 2 } } });
+    assert.deepEqual(t.site, { today: 40, visitorsToday: 12, views7: 65, views30: 65, visitors7: 21, visitors30: 21 });
+    assert.equal(t.days[13].site, 40);
+    assert.equal(t.days[13].siteVisitors, 12);
+    assert.equal(t.days[12].site, 25);
+    assert.equal(t.days[0].site, 0);
+  });
+
   test('landing views and the last 14 days', () => {
     assert.deepEqual(s.landing, { views7: 9, views30: 19, signups7: 1, signups30: 2 });
     assert.equal(s.days.length, 14);

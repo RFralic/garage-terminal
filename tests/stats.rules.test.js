@@ -39,6 +39,15 @@ describe('pageViews', () => {
     await assertFails(pv({ h24: increment(1) }));
     await assertFails(setDoc(doc(guest(), 'pageViews', '2026-12-02'), { landing: 1, from_reddit: 3 }));
   });
+
+  test('whole-site views: +1 each', async () => {
+    const pv = (data) => setDoc(doc(guest(), 'pageViews', '2026-12-04'), data, { merge: true });
+    await assertSucceeds(pv({ site: increment(1), site_v: increment(1) }));
+    await assertSucceeds(pv({ site: increment(1) }));
+    await assertFails(pv({ site: increment(3) }));
+    await assertFails(pv({ site_v: increment(2) }));
+    await assertFails(pv({ site_x: increment(1) }));
+  });
 });
 
 describe('seen', () => {

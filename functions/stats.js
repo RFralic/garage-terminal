@@ -22,12 +22,15 @@ export async function statsHandler(request) {
   const db = getFirestore();
   if (!uid || !(await db.doc(`admins/${uid}`).get()).exists) throw new HttpsError('permission-denied', 'Sysop only');
   const nowMs = Date.now();
+  // sysop accounts (admins/) are left out of every count
+  const admins = new Set((await db.collection('admins').get()).docs.map((d) => d.id));
 
   const users = [];
   let page;
   do {
     page = await getAuth().listUsers(1000, page && page.pageToken);
     for (const u of page.users) {
+      if (admins.has(u.uid)) continue;
       const m = u.metadata || {};
       users.push({
         uid: u.uid,
@@ -48,12 +51,12 @@ export async function statsHandler(request) {
     db.collection('pageViews').where('__name__', '>=', db.doc(`pageViews/${key(nowMs - 30 * DAY)}`)).get(),
     db.collection('upgradeInterest').get(),
   ]);
-  const seen = Object.fromEntries(seenSnap.docs.map((d) => [d.id, d.data()]));
+  const seen = Object.fromEntries(seenSnap.docs.filter((d) => !admins.has(d.id)).map((d) => [d.id, d.data()]));
   const modes = {};
   for (const d of settingsSnap.docs) {
     if (d.id !== 'shop' || d.ref.parent.parent?.parent?.id !== 'logbook') continue;
     const m = d.get('appMode');
-    if (m === 'home' || m === 'shop') modes[d.ref.parent.parent.id] = m;
+    if ((m === 'home' || m === 'shop') && !admins.has(d.ref.parent.parent.id)) modes[d.ref.parent.parent.id] = m;
   }
   const onShops = new Set(shopsSnap.docs.map((d) => d.id));
   const members = membersSnap.docs.filter((d) => d.ref.parent.parent?.parent?.id === 'shops' && onShops.has(d.ref.parent.parent.id)).length;
@@ -61,7 +64,7 @@ export async function statsHandler(request) {
 
   return summarize({
     users, seen, modes, shops: [...onShops], members, views, nowMs,
-    interest: interestSnap.docs.map((d) => d.get('plan')),
+    interest: interestSnap.docs.filter((d) => !admins.has(d.id)).map((d) => d.get('plan')),
     emails: { shop: shopMail.data().count, maintenance: maintMail.data().count, morningBrief: briefs.data().count },
   });
 }

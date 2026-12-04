@@ -2064,6 +2064,8 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-mo
 // when a new account signs in on a browser that came through the landing page (within 3 days).
 // seen/{uid}: once a day per device: { day, at, mode ('home' | 'shop' | 'member'), installed }.
 const installedNow = () => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch { return false; } };
+// the sysop's own browsers aren't counted (gt-nocount, set by session.js when the sysop signs in)
+const noCount = () => { try { return localStorage.getItem('gt-nocount') === '1'; } catch { return false; } };
 const once = (key, day) => { try { if (localStorage.getItem(key) === day) return false; localStorage.setItem(key, day); return true; } catch { return false; } };
 // Where a landing visitor came from: Facebook (its in-app browser often hides the link it came from,
 // so also its fbclid tag and its browser name), a search engine, Reddit, this site, another site, or
@@ -2086,7 +2088,7 @@ function landingSource() {
 const LSRC_KEY = 'gt-lsrc'; // {src, at}: this browser came through the landing page (for su_<src>)
 function countLanding() {
   const day = dayKey();
-  if (!once('gt-lv', day)) return;
+  if (noCount() || !once('gt-lv', day)) return;
   const src = landingSource();
   let phone = false;
   try { phone = /Mobi|Android|iPhone|iPad/.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches; } catch { /* computer */ }
@@ -2098,13 +2100,13 @@ function countLanding() {
 const landingSrc = () => { try { const v = JSON.parse(localStorage.getItem(LSRC_KEY) || 'null'); return v && Date.now() - v.at < 3 * 864e5 ? v.src : ''; } catch { return ''; } };
 // Tapped Sign in / Start free on the landing page (once a day per browser)
 function countLandingTap() {
-  if (!once('gt-lcta', dayKey())) return;
+  if (noCount() || !once('gt-lcta', dayKey())) return;
   const src = landingSrc() || landingSource();
   setDoc(doc(db, 'pageViews', dayKey()), { cta: increment(1), ['cta_' + src]: increment(1) }, { merge: true }).catch(() => {});
 }
 // A brand-new account (made in the last half hour) on a browser that came through the landing page
 function countLandingSignup() {
-  if (!user) return;
+  if (!user || noCount()) return;
   const src = landingSrc();
   const made = Date.parse((user.metadata && user.metadata.creationTime) || '') || 0;
   if (!src || Date.now() - made > 30 * 60000 || !once('gt-lsu-' + user.uid, 'y')) return;
