@@ -1,10 +1,13 @@
-// Oil Additive page (apps/oil-additive). Works signed out (type the capacity); signed in, a
+// Oil Additive Calculator page (apps/oil-additive). Works signed out (type the capacity); signed in, a
 // Machine dropdown lists your Logbook engines and vehicles and fills in each one's Oil capacity.
 // Choices are remembered on this device (localStorage gt-oiladd).
 //
 // The percentage is a scroll wheel (1-30% by 1, then 35-50%), starting at 10%.
 // ?cap=<oil capacity text>&m=<machine id> (the Logbook's "Additive mix" link) opens with that machine.
-import { collection, getDocs } from 'firebase/firestore';
+// With a machine picked, "Add to <machine>'s spec sheet" asks which additive was used and saves the mix
+// on the Logbook record as `oilAdditive` {name, pct, cap, unit, oil, add, at, src: 'oiladd'} (one per
+// machine; adding again replaces it). The Logbook shows it under Oil capacity and on the print record.
+import { collection, getDocs, doc, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase.js';
 import { watchSession, signIn } from '../lib/session.js';
 import { UNITS, PCTS, DEFAULT_PCT, ML, split, convert, fmt, parseCapacity, unitLabel } from '../oiladd/calc.js';
@@ -79,6 +82,7 @@ function render() {
   const r = split(num(capIn.value), u, S.pct);
   if (!r) {
     $('out').innerHTML = '<div class="miss">Pick a machine or type its oil capacity.</div>';
+    drawSave(null);
     $('table').hidden = true;
     return;
   }
@@ -95,6 +99,7 @@ function render() {
       <p class="alt">Additive: ${esc(others(r.add))}</p>
     </div>
     ${S.pct > 20 ? '<div class="tip">That\'s a lot of additive. Check the bottle: many say not to go over 20% of the oil.</div>' : ''}`;
+  drawSave(r);
   $('table').hidden = false;
   $('table').innerHTML = `<h2>In every unit</h2>
     <p class="note">${S.pct}% additive for ${fmt(r.total, u)} ${U} of capacity.</p>
@@ -120,7 +125,66 @@ function dname(e) {
   const mm = (kindOf(e) === 'vehicle' ? [e.year, e.make, e.model] : [e.make, e.model]).map((x) => String(x || '').trim()).filter(Boolean).join(' ');
   return mm || (e.equipment && kindOf(e) !== 'vehicle' ? e.equipment : '') || (kindOf(e) === 'vehicle' ? 'Unnamed vehicle' : 'Unnamed engine');
 }
-let machines = [];
+let machines = [], lbUid = '';
+
+// ---------- add it to the machine's spec sheet ----------------------------------------------
+
+const SV = { open: false, name: '', msg: '', err: '', busy: false };
+const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const fmtDay = (iso) => { const [y, m, d] = String(iso || '').slice(0, 10).split('-'); return y ? `${+m}/${+d}/${y}` : ''; };
+const mixText = (a) => `${a.pct}% · ${a.add} ${unitLabel(a.unit)} additive + ${a.oil} ${unitLabel(a.unit)} oil (${a.cap} ${unitLabel(a.unit)})`;
+
+function drawSave(r) {
+  const box = $('saveBox');
+  const m = machines.find((x) => x.id === S.m);
+  if (!r || !m || !lbUid) { box.hidden = true; return; }
+  box.hidden = false;
+  const name = esc(dname(m)), u = S.unit;
+  const now = m.oilAdditive && m.oilAdditive.name ? m.oilAdditive : null;
+  const sum = `${S.pct}% · ${fmt(r.add, u)} ${unitLabel(u)} additive + ${fmt(r.oil, u)} ${unitLabel(u)} oil (${fmt(r.total, u)} ${unitLabel(u)})`;
+  const had = document.activeElement && document.activeElement.id === 'oaName';
+  if (!SV.open) {
+    box.innerHTML = `<h2>Save it to ${name}</h2>
+      ${now ? `<p class="note">On its spec sheet now: <b>${esc(now.name)}</b>, ${esc(mixText(now))}${now.at ? ', added ' + fmtDay(now.at) : ''}.</p>` : ''}
+      ${SV.msg ? `<p class="okmsg">${esc(SV.msg)}${qs.get('shop') === '1' ? '' : ` <a href="/apps/logbook?m=${encodeURIComponent(m.id)}">Open its spec sheet</a>`}</p>` : ''}
+      <button type="button" class="linkbtn" id="oaAdd">${now ? 'Replace it on' : '+ Add to'} ${name}'s spec sheet</button>`;
+    $('oaAdd').onclick = () => { SV.open = true; SV.msg = ''; SV.err = ''; SV.name = SV.name || S.lastAdditive || ''; render(); setTimeout(() => $('oaName') && $('oaName').focus(), 0); };
+    return;
+  }
+  box.innerHTML = `<h2>Add to ${name}'s spec sheet</h2>
+    <form id="oaForm" class="saveform">
+      <label class="lbl" for="oaName">What additive did you use?</label>
+      <input id="oaName" class="sel" type="text" maxlength="120" autocomplete="off" placeholder="e.g. Lucas Oil Stabilizer" value="${esc(SV.name)}">
+      <p class="note" id="oaSum">At this mix: <b>${esc(sum)}</b></p>
+      ${now ? `<p class="note">This replaces ${esc(now.name)} (${esc(now.pct + '%')}) on its spec sheet.</p>` : ''}
+      ${SV.err ? `<p class="capnote warn" id="oaErr">${esc(SV.err)}</p>` : ''}
+      <div class="step savebtns"><button type="submit" class="savebtn" ${SV.busy ? 'disabled' : ''}>${SV.busy ? 'Saving…' : 'Save to spec sheet'}</button><button type="button" class="cancelbtn" id="oaCancel">Cancel</button></div>
+    </form>`;
+  const inp = $('oaName');
+  inp.addEventListener('input', () => { SV.name = inp.value; if (SV.err && inp.value.trim()) { SV.err = ''; const er = $('oaErr'); if (er) er.remove(); } });
+  if (had) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+  $('oaCancel').onclick = () => { SV.open = false; SV.err = ''; render(); };
+  $('oaForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const additive = inp.value.trim();
+    if (!additive) { SV.err = 'Type the additive you used (brand and name).'; render(); return; }
+    const rr = split(num(capIn.value), S.unit, S.pct);
+    if (!rr) return;
+    const n = (v) => +fmt(v, S.unit);
+    const entry = { name: additive, pct: S.pct, cap: n(rr.total), unit: S.unit, oil: n(rr.oil), add: n(rr.add), at: localDay(), src: 'oiladd' };
+    SV.busy = true; SV.err = ''; render();
+    try {
+      const at = new Date().toISOString();
+      await updateDoc(doc(db, 'logbook', lbUid, 'records', m.id), { oilAdditive: entry, updatedAt: at });
+      m.oilAdditive = entry; m.updatedAt = at;
+      S.lastAdditive = additive; save();
+      SV.open = false; SV.busy = false; SV.name = additive; SV.msg = `Added to ${dname(m)}'s spec sheet.`;
+    } catch (err) {
+      SV.busy = false; SV.err = `Couldn't save it (${err.code || err.message}). Try again.`;
+    }
+    render();
+  };
+}
 
 function capNote(text, warn) {
   const n = $('capNote');
@@ -128,11 +192,12 @@ function capNote(text, warn) {
 }
 
 function pickMachine(id) {
+  if (id !== S.m) { SV.open = false; SV.msg = ''; SV.err = ''; }
   S.m = id; save();
   const m = machines.find((x) => x.id === id);
-  if (!m) { capNote(''); return; }
+  if (!m) { capNote(''); render(); return; }
   const p = parseCapacity(m.oilCapacity);
-  if (!p) { capNote(m.oilCapacity ? `Its oil capacity says "${m.oilCapacity}". Type the amount above.` : 'No oil capacity on this machine yet. Type it above, and add it to the machine in the Logbook.', true); return; }
+  if (!p) { capNote(m.oilCapacity ? `Its oil capacity says "${m.oilCapacity}". Type the amount above.` : 'No oil capacity on this machine yet. Type it above, and add it to the machine in the Logbook.', true); render(); return; }
   capIn.value = String(p.amount);
   if (p.unit) unitSel.value = p.unit;
   S.cap = capIn.value; S.unit = unitSel.value; save();
@@ -172,6 +237,7 @@ watchSession(async (s) => {
   try { custOn = localStorage.getItem('jb-customers') !== 'off'; } catch { /* on */ }
   try {
     const snap = await getDocs(collection(db, 'logbook', uid, 'records'));
+    lbUid = uid;
     machines = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .filter((e) => kindOf(e) !== 'part' && (custOn || !(e.owner && (e.owner.id || e.owner.name))));
     drawMachines();
