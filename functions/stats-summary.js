@@ -43,7 +43,12 @@ export function summarize({ users = [], seen = {}, modes = {}, shops = [], membe
       phone30: sumIn(30, 'dev_phone'), computer30: sumIn(30, 'dev_computer'),
       hours7: Array.from({ length: 24 }, (_, h) => sumIn(7, 'h' + String(h).padStart(2, '0'))),
     },
-    days: days.map((d) => ({ day: d, signups: signups[d], views: Number(vd(d).landing) || 0, facebook: Number(vd(d).from_facebook) || 0, taps: Number(vd(d).cta) || 0, active: activeOn[d] })),
+    // every page on the site (src/lib/pageview.js): page views and visitors (browsers, once a day each)
+    site: {
+      today: Number(vd(key(nowMs)).site) || 0, visitorsToday: Number(vd(key(nowMs)).site_v) || 0,
+      views7: sumIn(7, 'site'), views30: sumIn(30, 'site'), visitors7: sumIn(7, 'site_v'), visitors30: sumIn(30, 'site_v'),
+    },
+    days: days.map((d) => ({ day: d, site: Number(vd(d).site) || 0, siteVisitors: Number(vd(d).site_v) || 0, signups: signups[d], views: Number(vd(d).landing) || 0, facebook: Number(vd(d).from_facebook) || 0, taps: Number(vd(d).cta) || 0, active: activeOn[d] })),
   };
 }
 

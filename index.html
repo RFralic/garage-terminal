@@ -38,6 +38,7 @@
 <script type="module" src="/src/lib/door.js"></script>
 <!-- keeps this page for no signal (public/sw.js); /shop and /apps/ have their own -->
 <script>if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{}));</script>
+<script type="module" src="/src/lib/pageview.js"></script>
 </head>
 <body>
 <header>

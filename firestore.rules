@@ -856,7 +856,8 @@ service cloud.firestore {
     // computer>, h<hour, Eastern>; cta / cta_<from> when it taps Sign in or Start free; su_<from> when a
     // new account signs in on a browser that came through the landing page. Anyone may add exactly
     // one to at most four of them per write; only the sysop reads.
-    function pvKeys() { return ['landing', 'cta', 'from_facebook', 'from_search', 'from_reddit', 'from_site', 'from_other', 'from_direct', 'cta_facebook', 'cta_search', 'cta_reddit', 'cta_site', 'cta_other', 'cta_direct', 'su_facebook', 'su_search', 'su_reddit', 'su_site', 'su_other', 'su_direct', 'dev_phone', 'dev_computer', 'h00', 'h01', 'h02', 'h03', 'h04', 'h05', 'h06', 'h07', 'h08', 'h09', 'h10', 'h11', 'h12', 'h13', 'h14', 'h15', 'h16', 'h17', 'h18', 'h19', 'h20', 'h21', 'h22', 'h23']; }
+    // Whole site (src/lib/pageview.js): site +1 on every page view, site_v +1 once a day per browser.
+    function pvKeys() { return ['site', 'site_v', 'landing', 'cta', 'from_facebook', 'from_search', 'from_reddit', 'from_site', 'from_other', 'from_direct', 'cta_facebook', 'cta_search', 'cta_reddit', 'cta_site', 'cta_other', 'cta_direct', 'su_facebook', 'su_search', 'su_reddit', 'su_site', 'su_other', 'su_direct', 'dev_phone', 'dev_computer', 'h00', 'h01', 'h02', 'h03', 'h04', 'h05', 'h06', 'h07', 'h08', 'h09', 'h10', 'h11', 'h12', 'h13', 'h14', 'h15', 'h16', 'h17', 'h18', 'h19', 'h20', 'h21', 'h22', 'h23']; }
     function pvStep(d, k) {
       return !(k in d) || request.resource.data[k] == (resource == null ? 0 : resource.data.get(k, 0)) + 1;
     }
@@ -864,6 +865,8 @@ service cloud.firestore {
       let d = resource == null ? request.resource.data.keys() : request.resource.data.diff(resource.data).affectedKeys();
       return d.size() >= 1 && d.size() <= 4 && d.hasOnly(pvKeys())
         && request.resource.data.keys().hasOnly(pvKeys())
+        && pvStep(d, 'site')
+        && pvStep(d, 'site_v')
         && pvStep(d, 'landing')
         && pvStep(d, 'cta')
         && pvStep(d, 'from_facebook')
