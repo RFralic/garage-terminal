@@ -1336,6 +1336,11 @@ function renderHousehold() {
     parts.push(field('Pantry name', nm), el('span', { class: 'field-label' }, 'Homemade "use by" defaults'), grid, el('div', { class: 'pt-btns', style: 'margin-top:10px' }, save));
   }
 
+  parts.push(el('h2', { class: 'pt-h2' }, 'Alexa'));
+  const alexaBox = el('div', { class: 'pt-note', id: 'pt-alexa' }, el('span', { class: 'mutedt' }, 'Checking…'));
+  parts.push(alexaBox);
+  drawAlexa(alexaBox, p);
+
   parts.push(el('h2', { class: 'pt-h2' }, 'More'));
   const more = [btn('Start or join another pantry', () => showStart())];
   if (!owner) {
@@ -1355,6 +1360,34 @@ function renderHousehold() {
 
   T.house.replaceChildren(...parts);
   renderActivity();
+}
+
+/** Household → Alexa: is this person's Garage Pantry skill linked, and to which pantry. */
+async function drawAlexa(box, p) {
+  const say = el('span', {}, 'Say "Alexa, tell Garage Pantry to add eggs," "Alexa, ask Garage Pantry what\'s on the list," or "…what\'s expiring."');
+  let link = null;
+  try { link = await St.getAlexaLink(S.me.uid); } catch { /* shown as not linked */ }
+  if (!box.isConnected) return;
+  if (!link) {
+    box.replaceChildren(
+      el('span', {}, 'Use this pantry from an Echo with the Garage Pantry Alexa skill. In the Alexa app, open Garage Pantry and tap Link account.'),
+      say);
+    return;
+  }
+  const here = link.pantryId === p.id;
+  const when = link.linkedAt && link.linkedAt.toDate ? link.linkedAt.toDate().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const used = link.lastUsedAt ? ` · last used ${timeAgo(link.lastUsedAt)}` : '';
+  let sure = false;
+  const unlink = btn('Unlink Alexa', async () => {
+    if (!sure) { sure = true; unlink.textContent = 'Tap again to unlink'; return; }
+    try { await St.unlinkAlexa(S.me.uid); toast('Alexa is unlinked.'); drawAlexa(box, p); } catch (e) { toast(`Couldn't unlink: ${errText(e)}`); }
+  }, 'danger');
+  box.replaceChildren(
+    el('span', {}, here
+      ? `✓ Your Alexa is linked to this pantry${when ? ` (since ${when})` : ''}${used}.`
+      : `Your Alexa is linked to another pantry: ${link.pantryName || 'one you\'re in'}. To use this one, link again in the Alexa app and pick it.`),
+    here ? say : null,
+    el('div', { class: 'pt-btns' }, unlink));
 }
 
 async function newCode() {

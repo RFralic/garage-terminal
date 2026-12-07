@@ -2,6 +2,10 @@
 // homemade batch codes. No Firebase and no page here, so it runs the same in
 // the browser and in the tests (tests/pantry.logic.test.js).
 //
+// functions/pantry-logic.js is an exact copy for the Alexa skill (Cloud
+// Functions can only use files in functions/). After changing this file:
+//   cp src/pantry/logic.js functions/pantry-logic.js   (tests/alexa.test.js checks)
+//
 // An item's count is kept in "lots": [{ qty, expires: "YYYY-MM-DD" | "" }].
 // Two cans that expire in March and four that expire in June are two lots.
 // "Used 1" always takes from the lot that expires first.

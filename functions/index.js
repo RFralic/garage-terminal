@@ -8,6 +8,7 @@
 //   modStats: /mod → Stats, usage totals for the sysop (stats.js)
 //   modAccounts: /mod → Accounts, every account's details for the sysop (stats.js)
 //   modDeleteAccount: /mod → Accounts → Delete account, removes an account completely (account-delete.js)
+//   alexa, alexaToken, alexaLinkCode: the Garage Pantry Alexa skill and its account linking (alexa.js)
 //
 // These run on Google's servers (not in the browser) with full access, so they
 // can update numbers that members are never allowed to touch directly:
@@ -25,7 +26,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { onDocumentCreated, onDocumentDeleted } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
-import { onCall } from 'firebase-functions/v2/https';
+import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { setGlobalOptions, logger } from 'firebase-functions/v2';
 import { moderateHandler } from './moderate.js';
 import { deleteAccountHandler } from './account-delete.js';
@@ -34,6 +35,7 @@ import { postCreated, postDeleted, threadDeleted, fileDeleted, chatDeleted, dmDe
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { accountsHandler, statsHandler } from './stats.js';
 import { signInLinkHandler } from './signin.js';
+import { alexaHttp, alexaLinkCodeCall, alexaTokenHttp } from './alexa.js';
 
 initializeApp();
 const db = getFirestore();
@@ -131,3 +133,10 @@ export const modDeleteAccount = onCall({ maxInstances: 1, memory: '512MiB', time
 // sign-in window calls it. Anyone may call it (they're signing in), so it limits how often.
 export const signInLink = onCall({ maxInstances: 5, secrets: [RESEND_API_KEY] },
   (request) => signInLinkHandler(request, RESEND_API_KEY.value()));
+
+// The Garage Pantry Alexa skill (alexa.js). The two web addresses are public on
+// purpose: Amazon calls them. `alexa` only answers requests signed by Amazon for
+// our skill; `alexaToken` only answers with the client secret set on /alexa-setup.
+export const alexa = onRequest({ invoker: 'public', maxInstances: 3, timeoutSeconds: 10 }, alexaHttp);
+export const alexaToken = onRequest({ invoker: 'public', maxInstances: 2, timeoutSeconds: 10 }, alexaTokenHttp);
+export const alexaLinkCode = onCall({ maxInstances: 2 }, alexaLinkCodeCall);

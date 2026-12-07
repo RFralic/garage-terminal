@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<!-- /alexa-link: Link the Garage Pantry Alexa skill to your Garage Terminal account and pantry. Logic: src/pages/alexa-link.js -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Link Alexa · Garage Terminal</title>
+<meta name="description" content="Link the Garage Pantry Alexa skill to your Garage Terminal account and pantry.">
+<meta name="theme-color" content="#0B0E12">
+<!-- Site icons: SVG for modern browsers, .ico/.png fallbacks, home-screen icon, web manifest -->
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/src/styles/base.css">
+<link rel="stylesheet" href="/src/styles/forms.css">
+<style>
+.al{display:flex;flex-direction:column;gap:14px}
+.al .pick{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 12px;border:1px solid var(--line-2);border-radius:8px;cursor:pointer}
+.al .pick input{width:22px;height:22px;accent-color:var(--green);flex:none}
+.al .pick small{display:block;color:var(--muted);font-size:13px}
+.al .btns{display:flex;flex-wrap:wrap;gap:10px}
+.al .mono{font-family:var(--mono);overflow-wrap:anywhere}
+.al dl{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:8px 14px;margin:0}
+.al dt{color:var(--soft);font-size:14px}
+.al dd{margin:0;display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap}
+.al dd code{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere;flex:1;min-width:0}
+.al .secret{font-family:var(--mono);font-size:15px;color:var(--green);overflow-wrap:anywhere;padding:10px 12px;border:1px dashed var(--green);border-radius:8px}
+@media (max-width:560px){.al dl{grid-template-columns:1fr}.al dt{margin-top:6px}}
+</style>
+<script type="module" src="/src/pages/alexa-link.js"></script>
+<script type="module" src="/src/lib/pageview.js"></script>
+</head>
+<body>
+<header>
+  <nav class="wrap" aria-label="Main">
+    <a class="logo" href="/"><img class="logo-mark" src="/logo.svg" alt="" width="28" height="28">GARAGE_TERMINAL<span class="cursor" aria-hidden="true">_</span></a>
+    <div class="links">
+      <a href="/#apps">/apps</a>
+      <a href="/forum">/forum</a>
+      <a href="/wiki">/wiki</a>
+    </div>
+  </nav>
+  <div class="wrap session" id="session" aria-live="polite"></div>
+</header>
+
+<main class="wrap page">
+  <section class="block narrow">
+    <div class="shead"><h1>&gt; alexa_link</h1><span>Garage Pantry</span></div>
+    <div class="term">
+      <div class="tbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span>link.cfg</span></div>
+      <div class="tbody al">
+        <p>Link the <b>Garage Pantry</b> Alexa skill to your pantry, so you can say "Alexa, tell Garage Pantry to add eggs" or "Alexa, ask Garage Pantry what's expiring."</p>
+        <div id="al-loading"><p class="mutedt">connecting…</p></div>
+        <div id="al-bad" hidden><p>This page only works when the Alexa app opens it. In the Alexa app, open the Garage Pantry skill and tap <b>Link account</b>.</p></div>
+        <div id="al-guest" hidden class="al">
+          <p class="mutedt">Sign in with the account you use for Garage Terminal (Google or your email).</p>
+          <div class="btns"><a class="btn primary" id="al-signin" href="/join">Sign in &gt;</a></div>
+        </div>
+        <form id="al-form" class="al" hidden novalidate>
+          <fieldset style="border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px">
+            <legend class="field-label">Which pantry should Alexa use?</legend>
+            <div id="al-pantries" class="al" style="gap:8px"></div>
+          </fieldset>
+          <p class="mutedt small" id="al-who"></p>
+          <div class="btns"><button class="btn primary" type="submit" id="al-go">Link Garage Pantry</button></div>
+          <p class="mutedt small">Alexa can add things to the shopping list, cross them off, and read you the list and what's expiring. Nothing else. Unlink any time in the Pantry (Household tab) or by turning the skill off in the Alexa app.</p>
+        </form>
+        <div id="al-none" hidden><p>You're not in a pantry yet. <a href="/apps/pantry">Start one or join one</a>, then come back to the Alexa app and tap Link account again.</p></div>
+        <p class="field-status" id="al-msg" role="status"></p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap"><span>© Garage Terminal</span><a class="footer-mail" href="mailto:support@garageterminal.com">support@garageterminal.com</a><span>NO CARRIER</span></div>
+</footer>
+</body>
+</html>
