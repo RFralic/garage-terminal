@@ -32,8 +32,48 @@ export function cfgOf(v) {
     remind: c.remind !== false,
     lateEmail: c.lateEmail !== false,
     tz: typeof c.tz === 'string' && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(c.tz) ? c.tz : DEFAULT_CFG.tz,
+    qrNext: Number.isInteger(+c.qrNext) && +c.qrNext >= 1 ? +c.qrNext : 1,
   };
 }
+
+// ---------- QR codes on units ----------------------------------------------------------------
+// A unit's QR label: r.qr = the code's key. Weatherproof labels are ordered from a print shop, so
+// codes are made ahead and linked by scanning one from the unit's page. Any QR or barcode works;
+// ours are links (https://garageterminal.com/shop?qr=GT-U0001) so the phone's own camera opens the
+// unit too. The key is the qr= part of our links, or the whole text of anything else.
+
+export const QR_PREFIX = 'GT-U';
+const OUR_HOSTS = /(^|\.)garageterminal\.com$|^garage-terminal-15499\.(web|firebaseapp)\.app$|^localhost$/;
+
+/** The key a scanned code is saved and looked up by. */
+export function qrKey(text) {
+  const t = String(text ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim();
+  try {
+    const u = new URL(t);
+    const q = u.searchParams.get('qr');
+    if (q && OUR_HOSTS.test(u.hostname)) return q.trim().slice(0, 120);
+  } catch { /* not a link */ }
+  return t.slice(0, 300);
+}
+/** The link printed in one of our codes. */
+export const qrLink = (code, origin = 'https://garageterminal.com') => `${origin}/shop?qr=${encodeURIComponent(code)}`;
+/** GT-U0001 … : `count` codes from number `start`. */
+export function qrRun(start, count) {
+  const a = Math.max(1, Math.floor(+start) || 1), n = Math.min(500, Math.max(1, Math.floor(+count) || 1));
+  return Array.from({ length: n }, (_, i) => QR_PREFIX + String(a + i).padStart(4, '0'));
+}
+/** The next number after every GT-U code already used (on units or handed out before). */
+export function nextQrNumber(keys, floor = 1) {
+  let max = 0;
+  for (const k of keys) { const m = /^GT-U(\d+)$/.exec(String(k || '')); if (m) max = Math.max(max, +m[1]); }
+  return Math.max(floor, max + 1);
+}
+/** The print shop's list: one row per code, the text printed under it and the link inside it. */
+export function qrCsv(codes, origin) {
+  return 'Code,QR link\r\n' + codes.map((c) => `${c},${qrLink(c, origin)}`).join('\r\n') + '\r\n';
+}
+/** The unit a key belongs to (or undefined). */
+export const unitByQr = (list, key) => (key ? list.find((r) => r && r.qr && r.qr === key) : undefined);
 
 const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dayMs = (key) => new Date(key + 'T12:00:00').getTime();

@@ -26,7 +26,7 @@ import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, fleetGranted, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
-import { fleetAttention, fleetEmailsHtml, fleetHomeHtml, fleetHoursHtml, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
+import { fleetAttention, fleetBack, fleetEmailsHtml, fleetHomeHtml, fleetHoursHtml, fleetQrHtml, fleetQrLink, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -175,6 +175,9 @@ function applyLink() {
   try { sessionStorage.removeItem(LINK_KEY); } catch { /* fine */ }
   const code = q.get('confirmemail');
   if (code) { mailCode = code.slice(0, 64); sendMailCode(); show('settings'); return; }
+  // a fleet unit's QR label scanned with the phone's camera (src/pages/shop-fleet.js)
+  const qr = q.get('qr');
+  if (qr) { if (fleetEnabled()) fleetQrLink(qr); else show('home'); return; }
   const from = q.get('from');
   const t = q.get('tab');
   for (const k of ['from', 'tab', 'shop', 'standalone']) q.delete(k);
@@ -229,9 +232,48 @@ function frameBar() {
   }
 }
 document.addEventListener('click', (e) => { if (e.target.closest('[data-frameback]') && frameBack) { const t = frameBack.tab; frameBack = null; frameBar(); show(t); } });
+// ---------- the phone's back button ----------------------------------------------------------
+// While anything is open past Home (another tab, Settings, a fleet unit, a job opened from Fleet),
+// one extra history entry sits on top; pressing back pops it and we step back inside the app instead
+// of leaving it: close the scanner / tour / pop-up, then a unit back to its list (or the screen it was
+// opened from), then the tab before. Only on Home with nothing open does back leave the app.
+// (Job_Board and the Logbook inside their frames keep their own back steps.)
+const navStack = [];       // tabs visited, most recent last (not counting the one showing)
+let navArmed = false, navBacking = false;
+const atRoot = () => tab === 'home' && !navStack.length && !frameBack && !fleetOpenUnitNow();
+function fleetOpenUnitNow() { try { return tab === 'units' && !!fleetBack('peek'); } catch { return false; } }
+function armBack() {
+  if (navArmed || atRoot()) return;
+  try { history.pushState({ gtBack: 1 }, '', location.href); navArmed = true; } catch { /* fine */ }
+}
+function goBack() {
+  if (window.GTScan && GTScan.isOpen) { GTScan.close(); return true; }
+  if (tourOpen()) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; }
+  if (!$('shPaid').hidden) { closePaid(); return true; }
+  if (frameBack) { const t = frameBack.tab; frameBack = null; frameBar(); showBack(t); return true; }
+  if (tab === 'units') {
+    const r = fleetBack('close'); // 'list': unit closed, the list shows; 'away': it was opened from another screen
+    if (r === 'list') return true;
+    if (r === 'away' && navStack.length) { showBack(navStack.pop()); return true; }
+  }
+  if (navStack.length) { showBack(navStack.pop()); return true; }
+  if (tab !== 'home') { showBack('home'); return true; }
+  return false;
+}
+function showBack(t) { navBacking = true; try { show(t); } finally { navBacking = false; } }
+addEventListener('popstate', () => {
+  navArmed = false;
+  goBack();
+  armBack();
+});
+
 function show(name, { again = false } = {}) {
   if (frameBack && name !== frameBack.name) { frameBack = null; frameBar(); }
   if (!TITLES[name] || access !== 'ok') name = 'home';
+  if (!navBacking && name !== tab && tab) {
+    if (name === 'home') navStack.length = 0; // Home is the root: back from it leaves
+    else { const i = navStack.lastIndexOf(name); if (i >= 0) navStack.length = i; navStack.push(tab); if (navStack.length > 20) navStack.shift(); }
+  }
   if (again && name === tab) {
     // Tapping the tab you're on goes back to its start
     if (FRAMES[name]) frameFor(name).src = FRAMES[name];
@@ -259,7 +301,8 @@ function show(name, { again = false } = {}) {
   if (name === 'units') renderUnits();
   if (name === 'readings') renderReadings();
   if (name === 'maint') renderMaint();
-  try { history.replaceState(null, '', name === 'home' ? location.pathname : '#' + name); } catch { /* fine */ }
+  try { history.replaceState(history.state, '', name === 'home' ? location.pathname : '#' + name); } catch { /* fine */ }
+  armBack();
 }
 
 document.querySelector('.sh-tabs').addEventListener('click', (e) => {
@@ -1823,6 +1866,7 @@ function renderSettingsInner() {
     ${on ? mailSection() : ''}
     ${fleetMine ? groupHead('Fleet', 'Your own units, readings and issues. Hidden while Fleet mode is off.') : ''}
     ${fleetMine ? fleetHoursHtml() : ''}
+    ${fleetMine ? fleetQrHtml() : ''}
     ${fleetMine ? fleetEmailsHtml() : ''}
     ${maintShown() ? groupHead('Your garage', 'Your own machines.') : ''}
     ${maintMailSection()}`;

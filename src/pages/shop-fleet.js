@@ -13,7 +13,7 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase.js';
 import { dueList } from '../brief/brief.js';
-import { DEFAULT_CFG, SEV, addIssue, addReading, fixIssue, fixedIssues, openIssues, cfgOf, hasMeter, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare } from '../fleet/fleet.js';
+import { DEFAULT_CFG, SEV, nextQrNumber, qrCsv, qrKey, qrLink, qrRun, unitByQr, addIssue, addReading, fixIssue, fixedIssues, openIssues, cfgOf, hasMeter, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare } from '../fleet/fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -44,6 +44,13 @@ let unitMsg = '';
 let issueOpen = false;     // "+ Log an issue" form open on the unit page
 let fixSure = '';         // the issue whose Fixed button was tapped once
 let addOpen = '';         // the issue whose "Add to a job" list is open
+let qrMsg = '';            // unit page: what happened with its QR label
+let qrSure = '';           // the unit whose Unlink was tapped once
+let qrPick = '';           // a scanned code nobody has yet: Units shows "Which unit is it on?"
+let scanMsg = '';          // Units list: what a scan found (or didn't)
+let pendingQr = '';        // /shop?qr=… waiting for the units to load
+let runMsg = '';
+let fromList = false;      // the open unit was opened from the Units list (back returns there)           // Settings → Fleet: QR labels
 let focusAfter = '';      // Readings tab: the unit whose box gets the cursor after a save
 
 export const fleetCfg = () => cfg;
@@ -126,7 +133,125 @@ export function initFleet(c) {
     if (e.target.closest('[data-freadings]')) ctx.show('readings');
     if (e.target.closest('[data-fmaint]')) ctx.show('maint');
     if (e.target.closest('[data-funits]')) { openId = ''; ctx.show('units'); }
+    if (e.target.closest('[data-fqrscan]')) scanQr('open');
   });
+}
+
+// ---------- QR labels ---------------------------------------------------------------------------
+// Scan a unit's label to open it (Home and Units), or link a label from the unit's page. A code nobody
+// has yet: a manager picks the unit it's on. /shop?qr=GT-U0001 (our labels, scanned with the phone's
+// camera) opens the unit once the units are loaded.
+
+const unitLabel = (r) => (r.unit ? r.unit + ' · ' : '') + nameOf(r);
+function scanQr(mode) {
+  if (!window.GTScan) { scanMsg = "The scanner didn't load. Check the signal and try again."; openId = ''; ctx.show('units'); renderUnits(); return; }
+  GTScan.open({
+    title: mode === 'link' ? 'Scan the QR label on this unit' : "Scan a unit's QR label",
+    onCode: ({ text }) => { setTimeout(() => qrFound(qrKey(text), mode), 0); },
+  });
+}
+function qrFound(key, mode) {
+  if (!key) return;
+  if (mode === 'link') { linkQr(openId, key); return; }
+  const r = unitByQr(units(), key);
+  if (r && visible().some((x) => x.id === r.id)) { qrPick = ''; scanMsg = ''; openUnit(r.id); return; }
+  openId = ''; qrPick = '';
+  if (r) scanMsg = `That's ${unitLabel(r)}, which isn't one of your units.`;
+  else if (canManage()) { qrPick = key; scanMsg = ''; }
+  else scanMsg = "That label isn't linked to a unit yet. Ask your fleet manager to link it.";
+  ctx.show('units'); renderUnits();
+}
+async function linkQr(id, key) {
+  const r = units().find((x) => x.id === id); if (!r) return;
+  const other = unitByQr(units(), key);
+  if (other && other.id !== id) { qrMsg = `That label is already on ${unitLabel(other)}. Unlink it there first.`; renderUnits(); return; }
+  try {
+    await saveUnit(id, { qr: key });
+    qrMsg = `Linked. Scanning this label opens ${r.unit || nameOf(r)}.`;
+    // our numbered codes: the next run starts after the highest one used
+    const next = nextQrNumber(units().map((x) => (x.id === id ? key : x.qr)), cfg.qrNext);
+    if (next !== cfg.qrNext) saveCfg({ qrNext: next });
+  } catch (err) { qrMsg = "Couldn't link it: " + (err.code || err.message); }
+  renderUnits();
+}
+function qrHtml(r) {
+  if (!canManage()) return '';
+  const k = r.qr ? String(r.qr) : '';
+  const shown = k.length > 40 ? k.slice(0, 37) + '…' : k;
+  return `<section class="fl-sec" aria-labelledby="h-fqr"><h2 class="sh-h2" id="h-fqr">QR label</h2>
+    ${k ? `<p class="sh-foot" style="margin:0">Linked: <b>${esc(shown)}</b>. Scanning it opens this unit.</p>
+      <div class="fl-inrow"><button type="button" class="sh-btn ghost" data-fqrlink>Scan a new label</button><button type="button" class="sh-btn ghost" data-fqrunlink>${qrSure === r.id ? 'Tap again to unlink' : 'Unlink'}</button></div>`
+    : `<button type="button" class="sh-btn ghost fl-wide" data-fqrlink>Link a QR label</button>
+      <p class="sh-foot" style="margin:0">Stick the label on it, then scan it here. Any QR code or barcode works: your print shop's labels, an asset tag or a sticker already on it.</p>`}
+    ${qrMsg ? `<p class="sh-foot fl-msg" role="status" style="margin:0">${esc(qrMsg)}</p>` : ''}</section>`;
+}
+function qrPickHtml() {
+  const free = visible().filter((r) => !r.qr).sort((a, b) => unitCompare(a.unit, b.unit));
+  const shown = qrPick.length > 40 ? qrPick.slice(0, 37) + '…' : qrPick;
+  return `<div class="sh-card fl-qrpick" style="cursor:default;flex-direction:column;align-items:stretch">
+    <span><b>New label: ${esc(shown)}</b><span class="sh-sub">It isn't linked to a unit yet. Which unit is it on?</span></span>
+    ${free.length ? free.map((r) => `<button type="button" class="sh-card fl-card" data-fqrpick="${esc(r.id)}">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b></span><span class="sh-pill steel">Link</span></button>`).join('')
+      : '<span class="sh-sub">Every unit already has a label. Open a unit and use Scan a new label to replace one.</span>'}
+    <button type="button" class="sh-linkbtn" data-fqrpickcancel>Cancel</button></div>`;
+}
+/** /shop?qr=…: open that unit once the units are loaded. */
+export function fleetQrLink(text) { pendingQr = qrKey(text); tryPendingQr(); }
+function tryPendingQr() {
+  if (!pendingQr || !ctx || !ctx.records()) return;
+  const k = pendingQr; pendingQr = '';
+  setTimeout(() => qrFound(k, 'open'), 0);
+}
+
+// Settings → Fleet: QR labels: a numbered run of codes as a list for a print shop
+export function fleetQrHtml() {
+  if (!canManage()) return '';
+  const linked = units().filter((r) => r.qr).length;
+  const start = nextQrNumber(units().map((r) => r.qr), cfg.qrNext);
+  return `<section class="sh-set" aria-labelledby="h-fqrs"><h2 class="sh-h2" id="h-fqrs">Fleet: QR labels</h2>
+    <p class="sh-setnow" style="margin:0">${linked} of ${units().length} unit${units().length === 1 ? ' has' : 's have'} a label. Scan one on Home or Units to open the unit.</p>
+    <span class="sh-sub">Order weatherproof labels: download a numbered list and send it to a vinyl print shop. Each row is the code to print under the QR and the link to put in it. Then stick one on each unit and scan it from the unit's page.</span>
+    <div class="fl-two"><label><span class="sh-sub">Start at</span><input data-fqrstart inputmode="numeric" value="${start}" aria-label="Start at number"></label>
+      <label><span class="sh-sub">How many</span><select data-fqrcount>${[10, 25, 50, 100].map((n) => `<option value="${n}"${n === 25 ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>
+    <button type="button" class="sh-btn ghost" data-fqrcsv>Download the list (CSV)</button>
+    <p class="sh-foot" role="status" style="margin:0">${esc(runMsg || `Next label: ${qrRun(start, 1)[0]}. Scanning one with the phone's camera opens the unit too.`)}</p>
+    ${qrGuideHtml(start)}</section>`;
+}
+
+/** What to tell a print shop, with the next number filled in (after every label linked or listed before). */
+function qrOrderText(start, count = 25) {
+  const codes = qrRun(start, count);
+  return `QR label order for ${location.host || 'garageterminal.com'} fleet units
+- Weatherproof outdoor vinyl (UV and water resistant), about 2 x 2 in, one QR code per label
+- ${count} labels, numbered ${codes[0]} through ${codes[codes.length - 1]} (GT-U, then 4 digits; start at ${codes[0]})
+- Print the number (for example ${codes[0]}) under each QR code
+- Inside each QR code put the link from the attached list, for example: ${qrLink(codes[0], location.origin.includes('localhost') ? undefined : location.origin)}
+  (the attached CSV has one row per label: Code, QR link)
+- Every label must be different; please don't repeat or skip numbers`;
+}
+function qrGuideHtml(start) {
+  const first = qrRun(start, 1)[0];
+  return `<details class="sh-more fl-qrguide"><summary>How to order QR labels</summary>
+    <ol class="fl-steps">
+      <li><b>Number them GT-U and 4 digits.</b> Your next label is <b>${esc(first)}</b>: that's one past the highest number already linked to a machine or put on a list you downloaded, so no two labels ever match. Change <i>Start at</i> above only if you know those numbers were never printed.</li>
+      <li><b>Download the list</b> (above) and send it to the print shop. Each row is the number to print under the QR and the link to put inside it. Our links let the phone's own camera open the machine too.</li>
+      <li><b>Ask for weatherproof labels:</b> outdoor vinyl, UV and water resistant, about 2 × 2 in. Big enough to scan from a step away.</li>
+      <li><b>Stick one on each machine</b> somewhere clean and flat that doesn't get scraped (a cab post, the dash, a fender).</li>
+      <li><b>Link it:</b> open the machine in Units → <b>Link a QR label</b> → scan it. From then on, Scan on Home or Units (or the phone's camera) opens that machine.</li>
+    </ol>
+    <p class="sh-foot" style="margin:0">Already have labels with other codes on them (the print shop's own numbers, an asset tag)? Those work too: link them the same way. They open the machine from the app's Scan button, not the phone's camera.</p>
+    <button type="button" class="sh-btn ghost" data-fqrcopy>Copy the order to send</button>
+    <p class="sh-foot" role="status" id="flQrCopyMsg" style="margin:0"></p></details>`;
+}
+function downloadRun() {
+  const st = document.querySelector('[data-fqrstart]'), ct = document.querySelector('[data-fqrcount]');
+  const start = Math.max(1, Math.floor(num(st && st.value) || 1)), count = +(ct && ct.value) || 25;
+  const codes = qrRun(start, count);
+  const blob = new Blob([qrCsv(codes, location.origin.includes('localhost') ? undefined : location.origin)], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `fleet-qr-labels-${codes[0]}-to-${codes[codes.length - 1]}.csv`;
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  runMsg = `Downloaded ${codes[0]} to ${codes[codes.length - 1]}. The next list starts at ${start + count}.`;
+  saveCfg({ qrNext: Math.max(cfg.qrNext, start + count) });
 }
 
 /** Follow the account's fleet settings (call with '' to stop). */
@@ -140,7 +265,7 @@ export function listenFleet(uid) {
   if (me().role === 'owner') statusUnsub = onSnapshot(doc(db, 'fleetEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; ctx.changed(); }, () => {});
 }
 
-function openUnit(id) { if (ctx.toFleetSide) ctx.toFleetSide(); openId = id; downOpen = false; issueOpen = false; fixSure = ''; unitMsg = ''; ctx.show('units'); }
+function openUnit(id) { fromList = false; if (ctx.toFleetSide) ctx.toFleetSide(); if (id !== openId) { qrMsg = ''; qrSure = ''; } openId = id; downOpen = false; issueOpen = false; fixSure = ''; unitMsg = ''; scanMsg = ''; ctx.show('units'); }
 const focusIssue = () => { const i = $('p-units').querySelector('[data-fissueform] input[name="text"]'); if (i) i.focus(); };
 
 // Everything due across the fleet (worst first), and every open issue (Don't run it first)
@@ -308,8 +433,10 @@ export function fleetHomeHtml() {
 
   const downHtml = down.length ? `<section aria-labelledby="h-fdown"><h2 class="sh-h2" id="h-fdown">Out of service <small>${down.length}</small></h2>${down.map(({ r }) => downCard(r)).join('')}</section>` : '';
 
+  tryPendingQr();
+  const scanBtn = window.GTScan && (canManage() || list.some((r) => r.qr)) ? '<button type="button" class="sh-btn ghost fl-wide fl-scan" data-fqrscan>Scan a unit\'s QR label</button>' : '';
   const mine = isOperator() ? `<p class="sh-foot" style="margin:0">Your units: ${list.map((r) => esc(r.unit || nameOf(r))).join(', ')}</p>` : '';
-  return mine + stats + dueHtml + inShopHtml() + readHtml + downHtml + (me().role === 'owner' ? '<p class="sh-foot">Fleet mode is a private beta: only you and your team can see it. Units are your Logbook machines, so services you log there count here.</p>' : '');
+  return mine + stats + scanBtn + dueHtml + inShopHtml() + readHtml + downHtml + (me().role === 'owner' ? '<p class="sh-foot">Fleet mode is a private beta: only you and your team can see it. Units are your Logbook machines, so services you log there count here.</p>' : '');
 }
 
 // ---------- Units -------------------------------------------------------------------------------
@@ -326,6 +453,7 @@ export function renderUnits() {
   else {
     box.innerHTML = `<div class="fl-bar"><label class="fl-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
         <input type="search" id="flSearch" placeholder="Unit #, make, model" aria-label="Search units" value="${esc(q)}"></label>
+        ${window.GTScan ? '<button type="button" class="sh-btn ghost fl-scanbtn" data-fqrscan aria-label="Scan a unit\'s QR label"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"></path></svg>Scan</button>' : ''}
         ${isOperator() ? '' : '<button type="button" class="sh-btn" data-fadd>+ Add a unit</button>'}</div>
       <div class="fl-seg" role="group" aria-label="Show">${[['all', isOperator() ? 'My units' : 'All'], ...(!isOperator() && units().some(isMine) ? [['mine', 'Mine']] : []), ['vehicle', 'Vehicles'], ['engine', 'Engines & equipment']].map(([k, l]) => `<button type="button" data-fkind="${k}" aria-pressed="${kindPick === k}">${l}</button>`).join('')}</div>
       <div id="flList"></div>`;
@@ -336,6 +464,8 @@ export function renderUnits() {
 
 function drawList() {
   const el = $('flList'); if (!el) return;
+  tryPendingQr();
+  const top = qrPick ? qrPickHtml() : scanMsg ? `<p class="sh-foot fl-note" role="status">${esc(scanMsg)}</p>` : '';
   const today = dayKey();
   const rank = { down: 0, over: 1, soon: 2, ok: 3 };
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -345,7 +475,7 @@ function drawList() {
     .map((r) => ({ r, ...statusOf(r, today) }))
     .sort((a, b) => rank[a.worst] - rank[b.worst] || unitCompare(a.r.unit, b.r.unit));
   const noNum = canManage() ? all.filter((r) => !r.unit).length : 0;
-  el.innerHTML = (noNum ? `<p class="sh-foot fl-note">${noNum} unit${noNum === 1 ? ' has' : 's have'} no unit number yet. Open one to give it a number.</p>` : '')
+  el.innerHTML = top + (noNum ? `<p class="sh-foot fl-note">${noNum} unit${noNum === 1 ? ' has' : 's have'} no unit number yet. Open one to give it a number.</p>` : '')
     + (rows.length ? rows.map(({ r, m, worst, due }) => { const p = PILL[worst]; const d = due.find((x) => x.state === worst);
       const who = peopleNames(r);
       return `<button type="button" class="sh-card fl-row" data-funit="${esc(r.id)}">${unitChip(r, true)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${esc(meterText(r, m))}${d && worst !== 'ok' ? ' · ' + esc(d.task) : ''}${who.length && !isOperator() ? ' · ' + esc(who.join(', ')) : ''}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></button>`; }).join('')
@@ -386,6 +516,8 @@ function unitHtml(r) {
       <button type="button" class="sh-btn ghost fl-wide" data-flogbook>Maintenance log: log a service</button></section>
 
     ${assignHtml(r)}
+
+    ${qrHtml(r)}
 
     ${canManage() ? `<section class="fl-sec" aria-labelledby="h-fnum"><h2 class="sh-h2" id="h-fnum">Unit number</h2>
       <form class="fl-inrow" data-funitnum><input name="u" maxlength="12" autocomplete="off" value="${esc(r.unit || '')}" placeholder="${esc(nextUnit(units().map((x) => x.unit).filter(Boolean)))}" aria-label="Unit number"><button type="submit" class="sh-btn ghost">Save</button></form>
@@ -464,7 +596,17 @@ function onJobClick(e) {
 function onUnitsClick(e) {
   if (onJobClick(e)) return;
   const t = (s) => e.target.closest(s);
-  if (t('[data-funit]')) { openUnit(t('[data-funit]').dataset.funit); return; }
+  if (t('[data-fqrscan]')) { scanQr('open'); return; }
+  if (t('[data-fqrlink]')) { qrMsg = ''; scanQr('link'); return; }
+  if (t('[data-fqrunlink]')) {
+    if (qrSure !== openId) { qrSure = openId; renderUnits(); return; }
+    qrSure = '';
+    saveUnit(openId, { qr: '' }).then(() => { qrMsg = 'Unlinked. Scan a new label to link one.'; renderUnits(); }).catch((err) => { qrMsg = "Couldn't unlink: " + (err.code || err.message); renderUnits(); });
+    return;
+  }
+  if (t('[data-fqrpick]')) { const id = t('[data-fqrpick]').dataset.fqrpick; const k = qrPick; qrPick = ''; openUnit(id); linkQr(id, k); return; }
+  if (t('[data-fqrpickcancel]')) { qrPick = ''; renderUnits(); return; }
+  if (t('[data-funit]')) { openUnit(t('[data-funit]').dataset.funit); fromList = true; return; }
   if (t('[data-fback]')) { openId = ''; renderUnits(); return; }
   if (t('[data-fkind]')) { kindPick = t('[data-fkind]').dataset.fkind; renderUnits(); return; }
   if (t('[data-fadd]')) { ctx.openMachine(''); return; }
@@ -605,6 +747,16 @@ const mailLine = () => {
   return parts.join(' · ');
 };
 export function onFleetSettingsClick(e) {
+  if (e.target.closest('[data-fqrcsv]')) { downloadRun(); return true; }
+  if (e.target.closest('[data-fqrcopy]')) {
+    const st = document.querySelector('[data-fqrstart]'), ct = document.querySelector('[data-fqrcount]');
+    const start = Math.max(1, Math.floor(num(st && st.value) || 1)), count = +(ct && ct.value) || 25;
+    const text = qrOrderText(start, count), m = $('flQrCopyMsg');
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard')))
+      .then(() => { if (m) m.textContent = `Copied. Paste it into your email to the print shop and attach the list (Download the list above).`; })
+      .catch(() => { if (m) m.textContent = text; });
+    return true;
+  }
   if (e.target.closest('[data-fremind]')) { saveCfg({ remind: !cfg.remind }); return true; }
   if (e.target.closest('[data-flatemail]')) { saveCfg({ lateEmail: !cfg.lateEmail }); return true; }
   if (e.target.closest('[data-ftest]')) {
@@ -633,4 +785,15 @@ function saveCfg(patch) {
 }
 
 export const fleetOpenUnit = () => openId;
-export function resetFleetView() { openId = ''; q = ''; kindPick = 'all'; flash = {}; issueOpen = false; fixSure = ''; addOpen = ''; }
+/** The phone's back button on Units: 'peek' says whether a unit is open; 'close' closes it and says
+ *  'list' (back on the list it was opened from) or 'away' (opened from Home, Maintenance, a scan… :
+ *  go back there). '' when no unit is open. */
+export function fleetBack(mode) {
+  if (!openId) return '';
+  if (mode === 'peek') return 'open';
+  const back = fromList ? 'list' : 'away';
+  openId = ''; fromList = false; issueOpen = false; downOpen = false; qrMsg = ''; qrSure = '';
+  renderUnits();
+  return back;
+}
+export function resetFleetView() { openId = ''; q = ''; kindPick = 'all'; flash = {}; issueOpen = false; fixSure = ''; addOpen = ''; qrMsg = ''; qrSure = ''; qrPick = ''; scanMsg = ''; }
