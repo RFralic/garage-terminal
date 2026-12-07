@@ -14,7 +14,7 @@ const cleanUrls = {
     server.middlewares.use((req, _res, next) => {
       const [path, query = ''] = req.url.split('?');
       const q = query ? '?' + query : '';
-      if (/^\/(forum|wiki|join|mod|bbs|shop|shop\/guide)$/.test(path)) req.url = `${path}/${q}`;
+      if (/^\/(forum|wiki|join|mod|bbs|shop|shop\/guide|alexa-link|alexa-setup)$/.test(path)) req.url = `${path}/${q}`;
       else if (path === '/forum/new') req.url = `/forum/new.html${q}`;
       else if (path.startsWith('/forum/t/')) req.url = `/forum/thread.html${q}`; // same as firebase.json rewrite
       else if (['/apps/tap-drill-chart', '/apps/torque-chart', '/apps/fuel-mix', '/apps/oil-additive', '/apps/compression', '/apps/spark-plugs', '/apps/repclock', '/apps/home-projects', '/apps/logbook', '/apps/job-board', '/apps/morning-brief', '/apps/pantry'].includes(path)) req.url = `${path}/${q}`;
@@ -59,6 +59,8 @@ export default defineConfig({
         jobBoard: page('apps/job-board/index.html'),
         morningBrief: page('apps/morning-brief/index.html'),
         pantry: page('apps/pantry/index.html'),
+        alexaLink: page('alexa-link/index.html'),
+        alexaSetup: page('alexa-setup/index.html'),
         notFound: page('404.html'),
       },
     },

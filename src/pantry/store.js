@@ -261,6 +261,19 @@ export function joinPantry(pantryId, code, me) {
 const without = (uid) => ({ [`members.${uid}`]: deleteField(), memberIds: arrayRemove(uid), [`memberNames.${uid}`]: deleteField() });
 
 /** Leave a pantry (anyone but the owner). */
+// ---------- Alexa (the Garage Pantry skill, functions/alexa*.js) ---------------------
+
+/** Which pantry this person's Alexa is linked to: { pantryId, pantryName, linkedAt, lastUsedAt } or null. */
+export async function getAlexaLink(uid) {
+  const s = await getDoc(doc(db, 'alexaLinks', uid));
+  return s.exists() ? s.data() : null;
+}
+
+/** Unlink Alexa: its keys stop working at once. */
+export function unlinkAlexa(uid) {
+  return deleteDoc(doc(db, 'alexaLinks', uid));
+}
+
 export function leavePantry(pid, uid) {
   return updateDoc(pantryRef(pid), without(uid));
 }

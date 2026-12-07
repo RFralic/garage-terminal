@@ -1,0 +1,78 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "garage pantry",
+      "intents": [
+        {
+          "name": "AddItemIntent",
+          "slots": [{ "name": "item", "type": "AMAZON.SearchQuery" }],
+          "samples": [
+            "add {item}",
+            "to add {item}",
+            "add {item} to the list",
+            "add {item} to the shopping list",
+            "add {item} to my list",
+            "put {item} on the list",
+            "put {item} on the shopping list",
+            "we need {item}",
+            "we're out of {item}",
+            "we are out of {item}",
+            "I need {item}"
+          ]
+        },
+        {
+          "name": "CrossOffIntent",
+          "slots": [{ "name": "item", "type": "AMAZON.SearchQuery" }],
+          "samples": [
+            "cross off {item}",
+            "to cross off {item}",
+            "check off {item}",
+            "remove {item}",
+            "take {item} off the list",
+            "take off {item}",
+            "I got {item}",
+            "we got {item}"
+          ]
+        },
+        {
+          "name": "ReadListIntent",
+          "slots": [],
+          "samples": [
+            "what's on the list",
+            "what is on the list",
+            "what's on the shopping list",
+            "what is on the shopping list",
+            "what do we need",
+            "what do I need",
+            "what do I need to buy",
+            "read the list",
+            "read the shopping list",
+            "read me the list",
+            "the shopping list"
+          ]
+        },
+        {
+          "name": "ExpiringIntent",
+          "slots": [],
+          "samples": [
+            "what's expiring",
+            "what is expiring",
+            "what's expiring soon",
+            "what's expiring this week",
+            "what expires soon",
+            "what's about to expire",
+            "what's going bad",
+            "what is going bad",
+            "what should we eat first"
+          ]
+        },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] }
+      ],
+      "types": []
+    }
+  }
+}

@@ -771,6 +771,32 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
     }
 
+    // ---------- Garage Pantry on Alexa (functions/alexa*.js) -----------------
+    // alexaConfig/main: the skill's client id, the SHA-256 of its client secret
+    // and its skill id. Set by the sysop on /alexa-setup (the secret itself is
+    // shown once there and never stored).
+    match /alexaConfig/{id} {
+      allow read: if isAdmin();
+      allow write: if isAdmin() && id == 'main'
+        && request.resource.data.keys().hasOnly(['clientId', 'secretHash', 'skillId', 'updatedAt'])
+        && request.resource.data.clientId is string && request.resource.data.clientId.matches('^[a-z0-9-]{3,60}$')
+        && request.resource.data.secretHash is string && request.resource.data.secretHash.matches('^[0-9a-f]{64}$')
+        && request.resource.data.skillId is string && request.resource.data.skillId.size() <= 120;
+    }
+    // alexaLinks/{uid}: which pantry the member's Alexa is linked to. Made by the
+    // alexaLinkCode function; the member can see it and delete it (= unlink,
+    // which turns that link's tokens off).
+    match /alexaLinks/{uid} {
+      allow read, delete: if isSelf(uid);
+    }
+    // One-time codes and tokens (hashes only): functions only.
+    match /alexaCodes/{h} {
+      allow read, write: if false;
+    }
+    match /alexaTokens/{h} {
+      allow read, write: if false;
+    }
+
     // =========================================================================
     // MORNING BRIEF (apps/morning-brief): each member's daily email settings
     // =========================================================================

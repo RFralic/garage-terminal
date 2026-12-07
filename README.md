@@ -211,6 +211,30 @@ Places: Pantry, Fridge, Freezer, Supplies and Basement (`LOCATIONS` in `src/pant
   They're saved as images to print from the printer's app (made for the Katasymbol / Supvan T50M, which
   has no open protocol to print to directly). The 30×20 label was printed and scanned on Nov 16, 2026.
 
+## Garage Pantry on Alexa
+
+A private Alexa skill for the Pantry's shopping list (Amazon closed third-party access to Alexa's own
+shopping list on July 1, 2024, so this is a skill you talk to by name):
+"Alexa, tell Garage Pantry to add eggs and milk" · "…ask Garage Pantry what's on the list" ·
+"…what's expiring" · "…cross off eggs".
+
+- `alexa/interaction-model.en-US.json`: the voice commands (paste into the console's JSON Editor).
+- `functions/alexa.js`: three functions. `alexa` (the skill's endpoint), `alexaToken` (account linking's
+  token endpoint), `alexaLinkCode` (callable for `/alexa-link`).
+- `functions/alexa-verify.js`: Amazon's required checks on every request (certificate chain from
+  s3.amazonaws.com/echo.api, signature of the body, timestamp within 150 s); `alexa-skill.js` also
+  refuses any skill id but ours.
+- `functions/alexa-skill.js`: what it says; uses `functions/pantry-logic.js`, an exact copy of
+  `src/pantry/logic.js` (a test fails until they match).
+- `functions/alexa-link.js`: OAuth "auth code" linking. `/alexa-link` (sign in, pick a pantry) → one-time
+  code (5 min) → access token (1 h) + refresh token. Only SHA-256 hashes are stored (`alexaCodes`,
+  `alexaTokens`, functions only). `alexaLinks/{uid}` says which pantry; deleting it (Pantry → Household →
+  Unlink Alexa) turns that link's tokens off.
+- `/alexa-setup` (sysop): the values to paste into the Alexa developer console, a client secret (shown
+  once; only its hash is kept in `alexaConfig/main`) and the skill ID.
+- Tests: `tests/alexa.test.js` (pure, with test-only certificates in `tests/fixtures/alexa`),
+  `tests/alexa.rules.test.js`.
+
 ## Adding an app to the home page
 
 In `index.html`, copy one `<article class="app" data-category="…">` card inside `#apps-list`, change the
