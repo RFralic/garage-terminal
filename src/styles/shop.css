@@ -455,3 +455,5 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 .fl-qrpick { gap: 8px; margin-bottom: 12px; border-color: var(--accent); }
 .fl-qrpick .fl-card { margin: 0; }
 @media (max-width: 420px) { .fl-bar { flex-wrap: wrap; } .fl-search { flex-basis: 100%; } .fl-bar .sh-btn { flex: 1; justify-content: center; } }
+.fl-qrguide .fl-steps { margin: 8px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; }
+.fl-qrguide[open] { display: flex; flex-direction: column; gap: 8px; }

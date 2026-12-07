@@ -13,7 +13,7 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase.js';
 import { dueList } from '../brief/brief.js';
-import { DEFAULT_CFG, SEV, nextQrNumber, qrCsv, qrKey, qrRun, unitByQr, addIssue, addReading, fixIssue, fixedIssues, openIssues, cfgOf, hasMeter, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare } from '../fleet/fleet.js';
+import { DEFAULT_CFG, SEV, nextQrNumber, qrCsv, qrKey, qrLink, qrRun, unitByQr, addIssue, addReading, fixIssue, fixedIssues, openIssues, cfgOf, hasMeter, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare } from '../fleet/fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -212,7 +212,34 @@ export function fleetQrHtml() {
     <div class="fl-two"><label><span class="sh-sub">Start at</span><input data-fqrstart inputmode="numeric" value="${start}" aria-label="Start at number"></label>
       <label><span class="sh-sub">How many</span><select data-fqrcount>${[10, 25, 50, 100].map((n) => `<option value="${n}"${n === 25 ? ' selected' : ''}>${n}</option>`).join('')}</select></label></div>
     <button type="button" class="sh-btn ghost" data-fqrcsv>Download the list (CSV)</button>
-    <p class="sh-foot" role="status" style="margin:0">${esc(runMsg || `Next label: ${qrRun(start, 1)[0]}. Scanning one with the phone's camera opens the unit too.`)}</p></section>`;
+    <p class="sh-foot" role="status" style="margin:0">${esc(runMsg || `Next label: ${qrRun(start, 1)[0]}. Scanning one with the phone's camera opens the unit too.`)}</p>
+    ${qrGuideHtml(start)}</section>`;
+}
+
+/** What to tell a print shop, with the next number filled in (after every label linked or listed before). */
+function qrOrderText(start, count = 25) {
+  const codes = qrRun(start, count);
+  return `QR label order for ${location.host || 'garageterminal.com'} fleet units
+- Weatherproof outdoor vinyl (UV and water resistant), about 2 x 2 in, one QR code per label
+- ${count} labels, numbered ${codes[0]} through ${codes[codes.length - 1]} (GT-U, then 4 digits; start at ${codes[0]})
+- Print the number (for example ${codes[0]}) under each QR code
+- Inside each QR code put the link from the attached list, for example: ${qrLink(codes[0], location.origin.includes('localhost') ? undefined : location.origin)}
+  (the attached CSV has one row per label: Code, QR link)
+- Every label must be different; please don't repeat or skip numbers`;
+}
+function qrGuideHtml(start) {
+  const first = qrRun(start, 1)[0];
+  return `<details class="sh-more fl-qrguide"><summary>How to order QR labels</summary>
+    <ol class="fl-steps">
+      <li><b>Number them GT-U and 4 digits.</b> Your next label is <b>${esc(first)}</b>: that's one past the highest number already linked to a machine or put on a list you downloaded, so no two labels ever match. Change <i>Start at</i> above only if you know those numbers were never printed.</li>
+      <li><b>Download the list</b> (above) and send it to the print shop. Each row is the number to print under the QR and the link to put inside it. Our links let the phone's own camera open the machine too.</li>
+      <li><b>Ask for weatherproof labels:</b> outdoor vinyl, UV and water resistant, about 2 × 2 in. Big enough to scan from a step away.</li>
+      <li><b>Stick one on each machine</b> somewhere clean and flat that doesn't get scraped (a cab post, the dash, a fender).</li>
+      <li><b>Link it:</b> open the machine in Units → <b>Link a QR label</b> → scan it. From then on, Scan on Home or Units (or the phone's camera) opens that machine.</li>
+    </ol>
+    <p class="sh-foot" style="margin:0">Already have labels with other codes on them (the print shop's own numbers, an asset tag)? Those work too: link them the same way. They open the machine from the app's Scan button, not the phone's camera.</p>
+    <button type="button" class="sh-btn ghost" data-fqrcopy>Copy the order to send</button>
+    <p class="sh-foot" role="status" id="flQrCopyMsg" style="margin:0"></p></details>`;
 }
 function downloadRun() {
   const st = document.querySelector('[data-fqrstart]'), ct = document.querySelector('[data-fqrcount]');
@@ -720,6 +747,15 @@ const mailLine = () => {
 };
 export function onFleetSettingsClick(e) {
   if (e.target.closest('[data-fqrcsv]')) { downloadRun(); return true; }
+  if (e.target.closest('[data-fqrcopy]')) {
+    const st = document.querySelector('[data-fqrstart]'), ct = document.querySelector('[data-fqrcount]');
+    const start = Math.max(1, Math.floor(num(st && st.value) || 1)), count = +(ct && ct.value) || 25;
+    const text = qrOrderText(start, count), m = $('flQrCopyMsg');
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error('no clipboard')))
+      .then(() => { if (m) m.textContent = `Copied. Paste it into your email to the print shop and attach the list (Download the list above).`; })
+      .catch(() => { if (m) m.textContent = text; });
+    return true;
+  }
   if (e.target.closest('[data-fremind]')) { saveCfg({ remind: !cfg.remind }); return true; }
   if (e.target.closest('[data-flatemail]')) { saveCfg({ lateEmail: !cfg.lateEmail }); return true; }
   if (e.target.closest('[data-ftest]')) {
