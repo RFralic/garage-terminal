@@ -49,7 +49,8 @@ let qrSure = '';           // the unit whose Unlink was tapped once
 let qrPick = '';           // a scanned code nobody has yet: Units shows "Which unit is it on?"
 let scanMsg = '';          // Units list: what a scan found (or didn't)
 let pendingQr = '';        // /shop?qr=… waiting for the units to load
-let runMsg = '';           // Settings → Fleet: QR labels
+let runMsg = '';
+let fromList = false;      // the open unit was opened from the Units list (back returns there)           // Settings → Fleet: QR labels
 let focusAfter = '';      // Readings tab: the unit whose box gets the cursor after a save
 
 export const fleetCfg = () => cfg;
@@ -264,7 +265,7 @@ export function listenFleet(uid) {
   if (me().role === 'owner') statusUnsub = onSnapshot(doc(db, 'fleetEmailStatus', uid), (d) => { mailStatus = d.exists() ? d.data() || {} : {}; ctx.changed(); }, () => {});
 }
 
-function openUnit(id) { if (ctx.toFleetSide) ctx.toFleetSide(); if (id !== openId) { qrMsg = ''; qrSure = ''; } openId = id; downOpen = false; issueOpen = false; fixSure = ''; unitMsg = ''; scanMsg = ''; ctx.show('units'); }
+function openUnit(id) { fromList = false; if (ctx.toFleetSide) ctx.toFleetSide(); if (id !== openId) { qrMsg = ''; qrSure = ''; } openId = id; downOpen = false; issueOpen = false; fixSure = ''; unitMsg = ''; scanMsg = ''; ctx.show('units'); }
 const focusIssue = () => { const i = $('p-units').querySelector('[data-fissueform] input[name="text"]'); if (i) i.focus(); };
 
 // Everything due across the fleet (worst first), and every open issue (Don't run it first)
@@ -605,7 +606,7 @@ function onUnitsClick(e) {
   }
   if (t('[data-fqrpick]')) { const id = t('[data-fqrpick]').dataset.fqrpick; const k = qrPick; qrPick = ''; openUnit(id); linkQr(id, k); return; }
   if (t('[data-fqrpickcancel]')) { qrPick = ''; renderUnits(); return; }
-  if (t('[data-funit]')) { openUnit(t('[data-funit]').dataset.funit); return; }
+  if (t('[data-funit]')) { openUnit(t('[data-funit]').dataset.funit); fromList = true; return; }
   if (t('[data-fback]')) { openId = ''; renderUnits(); return; }
   if (t('[data-fkind]')) { kindPick = t('[data-fkind]').dataset.fkind; renderUnits(); return; }
   if (t('[data-fadd]')) { ctx.openMachine(''); return; }
@@ -784,4 +785,15 @@ function saveCfg(patch) {
 }
 
 export const fleetOpenUnit = () => openId;
+/** The phone's back button on Units: 'peek' says whether a unit is open; 'close' closes it and says
+ *  'list' (back on the list it was opened from) or 'away' (opened from Home, Maintenance, a scan… :
+ *  go back there). '' when no unit is open. */
+export function fleetBack(mode) {
+  if (!openId) return '';
+  if (mode === 'peek') return 'open';
+  const back = fromList ? 'list' : 'away';
+  openId = ''; fromList = false; issueOpen = false; downOpen = false; qrMsg = ''; qrSure = '';
+  renderUnits();
+  return back;
+}
 export function resetFleetView() { openId = ''; q = ''; kindPick = 'all'; flash = {}; issueOpen = false; fixSure = ''; addOpen = ''; qrMsg = ''; qrSure = ''; qrPick = ''; scanMsg = ''; }
