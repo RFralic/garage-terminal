@@ -4,7 +4,8 @@
 //
 //   Label printer (Katasymbol T50M and the like): one image per label at the label's size in printer
 //   dots (8 per mm, 203 dpi), pure black and white, saved to the phone and printed from the printer's
-//   app, like the Pantry labels. 40 x 30 mm (QR left, text right) or 50 x 50 mm (QR over the text).
+//   app, like the Pantry labels: the Pantry's 30 x 20, 40 x 30 and 50 x 80 mm, or 50 x 50 mm.
+//   Wide labels have the QR on the left and the words on the right; square and tall ones the QR over the words.
 //   Sheet: Letter pages of 2 x 2 in squares with cut lines, for any printer (Print).
 //
 // Each label: the QR (our link, so the phone's camera opens the unit too), the code (GT-U0001), the
@@ -12,8 +13,11 @@
 import { qrMatrix } from '../lib/qr.js';
 import { labelBlob, saveToPhone } from '../pantry/label.js';
 
+// The first three are the Pantry's Katasymbol label sizes (src/pantry/label.js).
 export const QR_LABEL_SIZES = {
+  '30x20': { w: 30, h: 20, name: '30 × 20 mm label' },
   '40x30': { w: 40, h: 30, name: '40 × 30 mm label' },
+  '50x80': { w: 50, h: 80, name: '50 × 80 mm label' },
   '50x50': { w: 50, h: 50, name: '50 × 50 mm label' },
   sheet: { w: 50.8, h: 50.8, name: '2 × 2 in squares on Letter paper', sheet: true },
 };
@@ -47,29 +51,44 @@ export function drawQrLabel(lab, sizeKey, scale = 8) {
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#000'; ctx.textBaseline = 'alphabetic';
-  const pad = Math.round(1.5 * scale);
+  const mm = (n) => Math.round(n * scale);
+  const pad = mm(sz.h <= 20 ? 1 : 1.5);
   const title = lab.unit || lab.code;
   const sub = lab.unit ? lab.name : lab.name || 'Scan to link it to a unit';
-  if (sizeKey === '40x30') {
-    const box = Math.min(H - pad, Math.round(23 * scale)); // QR on the left; the rest is for the words
+  if (sz.w > sz.h) {
+    // wide (30 x 20, 40 x 30): QR on the left, the words on the right
+    const small = sz.h <= 20;
+    const box = Math.min(H - pad, mm(23));
     drawQr(ctx, lab.link, 0, Math.floor((H - box) / 2), box);
-    const tx = box + Math.round(0.5 * scale), tw = W - tx - pad / 2;
+    const tx = box + mm(0.5), tw = W - tx - pad / 2;
     let y = pad + 2;
-    const tpx = fit(ctx, '700', SANS, title, tw, Math.round(6 * scale), Math.round(2.6 * scale)); ctx.fillText(clip(ctx, title, tw), tx, y + tpx); y += tpx + Math.round(0.8 * scale);
-    ctx.font = `400 ${Math.round(2.6 * scale)}px ${SANS}`;
-    for (const line of wrap2(ctx, sub, tw)) { ctx.fillText(line, tx, y + Math.round(2.6 * scale)); y += Math.round(3.2 * scale); }
-    if (lab.unit) { fit(ctx, '400', MONO, lab.code, tw, Math.round(2.6 * scale), Math.round(1.6 * scale)); ctx.fillText(clip(ctx, lab.code, tw), tx, H - pad - Math.round(3 * scale)); }
-    fit(ctx, '700', MONO, '>_ GARAGE TERMINAL', tw, Math.round(2.2 * scale), Math.round(1.4 * scale)); ctx.fillText(clip(ctx, '>_ GARAGE TERMINAL', tw), tx, H - pad + 2);
+    const tpx = fit(ctx, '700', SANS, title, tw, mm(small ? 4.5 : 6), mm(small ? 2.2 : 2.6)); ctx.fillText(clip(ctx, title, tw), tx, y + tpx); y += tpx + mm(small ? 0.5 : 0.8);
+    const spx = mm(small ? 2.2 : 2.6);
+    ctx.font = `400 ${spx}px ${SANS}`;
+    const lines = small ? (sub ? [clip(ctx, sub, tw)] : []) : wrap2(ctx, sub, tw).slice(0, 2);
+    for (const line of lines) { ctx.fillText(line, tx, y + spx); y += spx + mm(0.6); }
+    if (lab.unit) { fit(ctx, '400', MONO, lab.code, tw, mm(small ? 2 : 2.6), mm(1.4)); ctx.fillText(clip(ctx, lab.code, tw), tx, H - pad - (small ? 2 : mm(3))); }
+    if (!small) { fit(ctx, '700', MONO, '>_ GARAGE TERMINAL', tw, mm(2.2), mm(1.4)); ctx.fillText(clip(ctx, '>_ GARAGE TERMINAL', tw), tx, H - pad + 2); }
   } else {
-    // square: brand line, the QR, then the unit and code under it
-    const brandPx = Math.round((sz.sheet ? 2.6 : 2.4) * scale);
+    // square or tall (50 x 50, 50 x 80, the 2 in squares): brand line, the QR, then the words under it
+    const tall = sz.h > sz.w * 1.2;
+    const brandPx = mm(sz.sheet ? 2.6 : 2.4);
     ctx.font = `700 ${brandPx}px ${MONO}`; ctx.textAlign = 'center'; ctx.fillText('>_ GARAGE TERMINAL', W / 2, pad + brandPx);
-    const textH = Math.round(11 * scale);
-    const box = H - pad * 2 - brandPx - textH;
-    drawQr(ctx, lab.link, Math.floor((W - box) / 2), pad + brandPx + Math.round(0.6 * scale), box);
-    let y = H - textH + Math.round(1 * scale);
-    const tpx = fit(ctx, '700', SANS, title, W - pad * 2, Math.round(5.5 * scale), Math.round(3 * scale)); ctx.fillText(clip(ctx, title, W - pad * 2), W / 2, y + tpx); y += tpx + Math.round(0.6 * scale);
-    ctx.font = `400 ${Math.round(2.8 * scale)}px ${SANS}`; ctx.fillText(clip(ctx, lab.unit ? `${lab.name || ''}${lab.name ? ' · ' : ''}${lab.code}` : sub, W - pad * 2), W / 2, y + Math.round(2.8 * scale));
+    const minText = mm(tall ? 22 : 11);
+    const box = Math.min(W - pad * 2, H - pad * 2 - brandPx - minText);
+    const qy = pad + brandPx + mm(0.6);
+    drawQr(ctx, lab.link, Math.floor((W - box) / 2), qy, box);
+    let y = qy + box + mm(tall ? 2 : 0.5);
+    const tw = W - pad * 2;
+    const tpx = fit(ctx, '700', SANS, title, tw, mm(tall ? 9 : 5.5), mm(3)); ctx.fillText(clip(ctx, title, tw), W / 2, y + tpx); y += tpx + mm(tall ? 1.2 : 0.6);
+    const spx = mm(tall ? 3.6 : 2.8);
+    ctx.font = `400 ${spx}px ${SANS}`;
+    if (tall) {
+      for (const line of wrap2(ctx, sub, tw)) { ctx.fillText(line, W / 2, y + spx); y += spx + mm(0.8); }
+      if (lab.unit) { ctx.font = `400 ${mm(3)}px ${MONO}`; ctx.fillText(clip(ctx, lab.code, tw), W / 2, H - pad); }
+    } else {
+      ctx.fillText(clip(ctx, lab.unit ? `${lab.name || ''}${lab.name ? ' · ' : ''}${lab.code}` : sub, tw), W / 2, y + spx);
+    }
     ctx.textAlign = 'left';
   }
   // pure black and white so a thermal printer prints it sharp
