@@ -26,7 +26,7 @@ import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, fleetGranted, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
-import { fleetAttention, fleetEmailsHtml, fleetHomeHtml, fleetHoursHtml, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
+import { fleetAttention, fleetEmailsHtml, fleetHomeHtml, fleetHoursHtml, fleetQrHtml, fleetQrLink, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -175,6 +175,9 @@ function applyLink() {
   try { sessionStorage.removeItem(LINK_KEY); } catch { /* fine */ }
   const code = q.get('confirmemail');
   if (code) { mailCode = code.slice(0, 64); sendMailCode(); show('settings'); return; }
+  // a fleet unit's QR label scanned with the phone's camera (src/pages/shop-fleet.js)
+  const qr = q.get('qr');
+  if (qr) { if (fleetEnabled()) fleetQrLink(qr); else show('home'); return; }
   const from = q.get('from');
   const t = q.get('tab');
   for (const k of ['from', 'tab', 'shop', 'standalone']) q.delete(k);
@@ -1823,6 +1826,7 @@ function renderSettingsInner() {
     ${on ? mailSection() : ''}
     ${fleetMine ? groupHead('Fleet', 'Your own units, readings and issues. Hidden while Fleet mode is off.') : ''}
     ${fleetMine ? fleetHoursHtml() : ''}
+    ${fleetMine ? fleetQrHtml() : ''}
     ${fleetMine ? fleetEmailsHtml() : ''}
     ${maintShown() ? groupHead('Your garage', 'Your own machines.') : ''}
     ${maintMailSection()}`;

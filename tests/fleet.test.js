@@ -8,8 +8,8 @@ const ms = (key, h = 12) => Date.parse(at(key, h));
 
 describe('settings', () => {
   test('defaults and bad values', () => {
-    assert.deepEqual(cfgOf(null), { days: [1, 4], hour: 7, estimate: true, lateDays: 2, remind: true, lateEmail: true, tz: 'America/New_York' });
-    assert.deepEqual(cfgOf({ days: [4, 1, 9, 4], hour: 30, estimate: false, lateDays: -1, remind: false, tz: 'Evil<script>' }), { days: [1, 4], hour: 7, estimate: false, lateDays: 2, remind: false, lateEmail: true, tz: 'America/New_York' });
+    assert.deepEqual(cfgOf(null), { days: [1, 4], hour: 7, estimate: true, lateDays: 2, remind: true, lateEmail: true, tz: 'America/New_York', qrNext: 1 });
+    assert.deepEqual(cfgOf({ days: [4, 1, 9, 4], hour: 30, estimate: false, lateDays: -1, remind: false, tz: 'Evil<script>' }), { days: [1, 4], hour: 7, estimate: false, lateDays: 2, remind: false, lateEmail: true, tz: 'America/New_York', qrNext: 1 });
     assert.equal(cfgOf({ tz: 'America/Chicago' }).tz, 'America/Chicago');
   });
   test('reading days (Mon + Thu)', () => {
@@ -88,5 +88,31 @@ describe('issues', () => {
     r = { ...r, ...addIssue(r, { text: 'Open one', id: 'o' }) };
     assert.equal(openIssues(r).length, 1);
     assert.equal(fixedIssues(r).length, 30);
+  });
+});
+
+describe('fleet QR codes', async () => {
+  const { qrKey, qrLink, qrRun, nextQrNumber, qrCsv, unitByQr, cfgOf: cfg2 } = await import('../src/fleet/fleet.js');
+  test('our links and plain codes', () => {
+    assert.equal(qrKey('https://garageterminal.com/shop?qr=GT-U0007'), 'GT-U0007');
+    assert.equal(qrKey(' https://www.garageterminal.com/shop?qr=GT-U0012\n'), 'GT-U0012');
+    assert.equal(qrKey('https://example.com/x?qr=GT-U0001'), 'https://example.com/x?qr=GT-U0001'); // someone else's link: the whole thing
+    assert.equal(qrKey('ASSET-4471'), 'ASSET-4471');
+    assert.equal(qrLink('GT-U0001'), 'https://garageterminal.com/shop?qr=GT-U0001');
+  });
+  test('numbered runs for the print shop', () => {
+    assert.deepEqual(qrRun(9, 3), ['GT-U0009', 'GT-U0010', 'GT-U0011']);
+    assert.equal(qrRun(1, 9999).length, 500);
+    assert.equal(nextQrNumber(['GT-U0004', 'ASSET-1', 'GT-U0010']), 11);
+    assert.equal(nextQrNumber([], 26), 26);
+    assert.equal(qrCsv(['GT-U0001']), 'Code,QR link\r\nGT-U0001,https://garageterminal.com/shop?qr=GT-U0001\r\n');
+    assert.equal(cfg2({ qrNext: 26 }).qrNext, 26);
+    assert.equal(cfg2({}).qrNext, 1);
+  });
+  test('find the unit', () => {
+    const list = [{ id: 'a', qr: 'GT-U0001' }, { id: 'b' }];
+    assert.equal(unitByQr(list, 'GT-U0001').id, 'a');
+    assert.equal(unitByQr(list, ''), undefined);
+    assert.equal(unitByQr(list, 'GT-U0002'), undefined);
   });
 });
