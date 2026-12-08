@@ -1,4 +1,4 @@
-// The Garage Pantry Alexa skill (functions/alexa-*.js): Amazon's request checks,
+// The Garage Terminal Alexa skill (functions/alexa-*.js): Amazon's request checks,
 // what the skill says, and account linking. Pure logic with test-only
 // certificates (tests/fixtures/alexa), no emulator needed; runs with:  npm test
 
@@ -111,7 +111,7 @@ const req = (type, intent, slots = {}, token = 'good', app = SKILL) => ({
 });
 const speech = (out) => out.json.response.outputSpeech.text;
 
-describe('Garage Pantry: what it says', () => {
+describe('Garage Terminal: what it says', () => {
   test('requests for another skill, or not from Alexa at all, are refused', async () => {
     const { deps } = fakeDeps();
     assert.equal((await handleAlexa(req('LaunchRequest', null, {}, 'good', 'amzn1.ask.skill.other'), deps)).status, 400);
@@ -130,7 +130,7 @@ describe('Garage Pantry: what it says', () => {
   test('opening it says what you can do and keeps listening', async () => {
     const { deps } = fakeDeps();
     const out = await handleAlexa(req('LaunchRequest'), deps);
-    assert.match(speech(out), /Garage Pantry, for Fralic household/);
+    assert.match(speech(out), /Garage Terminal, for Fralic household/);
     assert.equal(out.json.response.shouldEndSession, false);
   });
 
@@ -280,7 +280,7 @@ describe('Account linking', () => {
   test('the link page refuses other apps, other return addresses and other people\'s pantries', async () => {
     const store = memStore();
     const go = (uid, data) => linkCodeHandler({ uid, data: { clientId: 'garage-terminal-alexa', redirectUri: AMAZON, state: 's', pantryId: 'p1', ...data }, nowMs: NOW }, store);
-    await assert.rejects(go('bob', { clientId: 'someone-else' }), /didn't come from the Garage Pantry skill/);
+    await assert.rejects(go('bob', { clientId: 'someone-else' }), /didn't come from the Garage Terminal skill/);
     await assert.rejects(go('bob', { redirectUri: 'https://evil.com/api/skill/link/X' }), /didn't come from the Alexa app/);
     await assert.rejects(go('carol', {}), /Pick a pantry you're in/);
     await assert.rejects(go('', {}), /Sign in first/);

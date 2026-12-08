@@ -1362,15 +1362,15 @@ function renderHousehold() {
   renderActivity();
 }
 
-/** Household → Alexa: is this person's Garage Pantry skill linked, and to which pantry. */
+/** Household → Alexa: is this person's Garage Terminal skill linked, and to which pantry. */
 async function drawAlexa(box, p) {
-  const say = el('span', {}, 'Say "Alexa, tell Garage Pantry to add eggs," "Alexa, ask Garage Pantry what\'s on the list," or "…what\'s expiring."');
+  const say = el('span', {}, 'Say "Alexa, tell Garage Terminal to add eggs," "Alexa, ask Garage Terminal what\'s on the list," or "…what\'s expiring."');
   let link = null;
   try { link = await St.getAlexaLink(S.me.uid); } catch { /* shown as not linked */ }
   if (!box.isConnected) return;
   if (!link) {
     box.replaceChildren(
-      el('span', {}, 'Use this pantry from an Echo with the Garage Pantry Alexa skill. In the Alexa app, open Garage Pantry and tap Link account.'),
+      el('span', {}, 'Use this pantry from an Echo with the Garage Terminal Alexa skill. In the Alexa app, open Garage Terminal and tap Link account.'),
       say);
     return;
   }

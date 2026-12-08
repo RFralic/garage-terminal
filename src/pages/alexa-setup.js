@@ -1,5 +1,5 @@
 // alexa-setup.js: the /alexa-setup page (sysop only). Shows what to paste into
-// the Alexa developer console for the Garage Pantry skill, makes the account-
+// the Alexa developer console for the Garage Terminal skill, makes the account-
 // linking client secret, and saves the skill ID. Only the secret's SHA-256 is
 // stored (alexaConfig/main); the secret itself is shown here once, in the
 // sysop's browser, and never saved anywhere.

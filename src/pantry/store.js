@@ -261,7 +261,7 @@ export function joinPantry(pantryId, code, me) {
 const without = (uid) => ({ [`members.${uid}`]: deleteField(), memberIds: arrayRemove(uid), [`memberNames.${uid}`]: deleteField() });
 
 /** Leave a pantry (anyone but the owner). */
-// ---------- Alexa (the Garage Pantry skill, functions/alexa*.js) ---------------------
+// ---------- Alexa (the Garage Terminal skill, functions/alexa*.js) ---------------------
 
 /** Which pantry this person's Alexa is linked to: { pantryId, pantryName, linkedAt, lastUsedAt } or null. */
 export async function getAlexaLink(uid) {

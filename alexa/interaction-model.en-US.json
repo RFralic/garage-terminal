@@ -1,7 +1,7 @@
 {
   "interactionModel": {
     "languageModel": {
-      "invocationName": "garage pantry",
+      "invocationName": "garage terminal",
       "intents": [
         {
           "name": "AddItemIntent",

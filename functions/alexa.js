@@ -1,4 +1,4 @@
-// alexa.js: the Garage Pantry Alexa skill's three Cloud Functions, wired to Firestore.
+// alexa.js: the Garage Terminal Alexa skill's three Cloud Functions, wired to Firestore.
 //
 //   alexa          https://us-east1-garage-terminal-15499.cloudfunctions.net/alexa
 //                  the skill's endpoint: checks Amazon's signature (alexa-verify.js),
