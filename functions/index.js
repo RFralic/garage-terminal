@@ -8,7 +8,7 @@
 //   modStats: /mod → Stats, usage totals for the sysop (stats.js)
 //   modAccounts: /mod → Accounts, every account's details for the sysop (stats.js)
 //   modDeleteAccount: /mod → Accounts → Delete account, removes an account completely (account-delete.js)
-//   alexa, alexaToken, alexaLinkCode: the Garage Pantry Alexa skill and its account linking (alexa.js)
+//   alexa, alexaToken, alexaLinkCode: the Garage Terminal Alexa skill and its account linking (alexa.js)
 //
 // These run on Google's servers (not in the browser) with full access, so they
 // can update numbers that members are never allowed to touch directly:
@@ -134,7 +134,7 @@ export const modDeleteAccount = onCall({ maxInstances: 1, memory: '512MiB', time
 export const signInLink = onCall({ maxInstances: 5, secrets: [RESEND_API_KEY] },
   (request) => signInLinkHandler(request, RESEND_API_KEY.value()));
 
-// The Garage Pantry Alexa skill (alexa.js). The two web addresses are public on
+// The Garage Terminal Alexa skill (alexa.js). The two web addresses are public on
 // purpose: Amazon calls them. `alexa` only answers requests signed by Amazon for
 // our skill; `alexaToken` only answers with the client secret set on /alexa-setup.
 export const alexa = onRequest({ invoker: 'public', maxInstances: 3, timeoutSeconds: 10 }, alexaHttp);

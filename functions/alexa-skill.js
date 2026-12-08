@@ -1,9 +1,9 @@
-// alexa-skill.js: what the "Garage Pantry" Alexa skill says and does.
+// alexa-skill.js: what the "Garage Terminal" Alexa skill says and does.
 //
-//   "Alexa, tell Garage Pantry to add eggs and milk"   → the pantry's shopping list
-//   "Alexa, ask Garage Pantry what's on the list"      → running low + added by hand
-//   "Alexa, ask Garage Pantry what's expiring"         → within 7 days, or expired
-//   "Alexa, tell Garage Pantry to cross off eggs"      → ticks off a hand-added item
+//   "Alexa, tell Garage Terminal to add eggs and milk"   → the pantry's shopping list
+//   "Alexa, ask Garage Terminal what's on the list"      → running low + added by hand
+//   "Alexa, ask Garage Terminal what's expiring"         → within 7 days, or expired
+//   "Alexa, tell Garage Terminal to cross off eggs"      → ticks off a hand-added item
 //
 // The voice model (what people can say) is alexa/interaction-model.en-US.json.
 // The rules for "running low" and "expiring" are the Pantry's own
@@ -20,7 +20,7 @@
 
 import { SOON_DAYS, daysBetween, expiringItems, lowItems, shortBy, sortLots } from './pantry-logic.js';
 
-export const SKILL_NAME = 'Garage Pantry';
+export const SKILL_NAME = 'Garage Terminal';
 const HELP = 'You can say: add eggs. What\'s on the list? What\'s expiring? Or: cross off eggs.';
 const MAX_SPOKEN = 10;
 

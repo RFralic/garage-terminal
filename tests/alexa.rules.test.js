@@ -1,4 +1,4 @@
-// Garage Pantry on Alexa: who can see and change the account-linking records.
+// Garage Terminal on Alexa: who can see and change the account-linking records.
 // Run with:  npm test
 
 import { after, before, beforeEach, describe, test } from 'node:test';

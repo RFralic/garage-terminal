@@ -211,11 +211,14 @@ Places: Pantry, Fridge, Freezer, Supplies and Basement (`LOCATIONS` in `src/pant
   They're saved as images to print from the printer's app (made for the Katasymbol / Supvan T50M, which
   has no open protocol to print to directly). The 30×20 label was printed and scanned on Nov 16, 2026.
 
-## Garage Pantry on Alexa
+## Garage Terminal on Alexa (the Pantry skill)
+
+The spoken name was "Garage Pantry" until Dec 7, 2026: Alexa (and Alexa+ especially) heard "pantry" as
+one of its own lists and never passed the request to the skill, so it's now "Garage Terminal".
 
 A private Alexa skill for the Pantry's shopping list (Amazon closed third-party access to Alexa's own
 shopping list on July 1, 2024, so this is a skill you talk to by name):
-"Alexa, tell Garage Pantry to add eggs and milk" · "…ask Garage Pantry what's on the list" ·
+"Alexa, tell Garage Terminal to add eggs and milk" · "…ask Garage Terminal what's on the list" ·
 "…what's expiring" · "…cross off eggs".
 
 - `alexa/interaction-model.en-US.json`: the voice commands (paste into the console's JSON Editor).

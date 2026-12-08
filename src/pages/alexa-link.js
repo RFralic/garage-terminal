@@ -1,5 +1,5 @@
 // alexa-link.js: the /alexa-link page. The Alexa app opens it when someone taps
-// "Link account" on the Garage Pantry skill, with Amazon's client_id,
+// "Link account" on the Garage Terminal skill, with Amazon's client_id,
 // redirect_uri and state. The member signs in, picks a pantry, and the
 // alexaLinkCode function (functions/alexa-link.js) checks everything and hands
 // back Amazon's address with a one-time code; this page goes there.

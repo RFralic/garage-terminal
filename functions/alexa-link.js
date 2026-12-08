@@ -1,4 +1,4 @@
-// alexa-link.js: account linking for the Garage Pantry Alexa skill (OAuth 2.0,
+// alexa-link.js: account linking for the Garage Terminal Alexa skill (OAuth 2.0,
 // "authorization code" grant, which is what the Alexa app uses).
 //
 //   1. In the Alexa app, "Link account" opens garageterminal.com/alexa-link with
@@ -47,7 +47,7 @@ export async function linkCodeHandler({ uid, data, nowMs = Date.now() }, store) 
   const redirectUri = String((data && data.redirectUri) || '');
   const state = String((data && data.state) || '').slice(0, 2000);
   const pantryId = String((data && data.pantryId) || '');
-  if (clientId !== cfg.clientId) throw new LinkError('invalid-argument', 'This link didn\'t come from the Garage Pantry skill.');
+  if (clientId !== cfg.clientId) throw new LinkError('invalid-argument', 'This link didn\'t come from the Garage Terminal skill.');
   if (!REDIRECT.test(redirectUri)) throw new LinkError('invalid-argument', 'This link didn\'t come from the Alexa app.');
   const pantry = /^[A-Za-z0-9_-]{1,64}$/.test(pantryId) ? await store.getPantry(pantryId) : null;
   if (!pantry || !pantry.members || !pantry.members[uid]) throw new LinkError('permission-denied', 'Pick a pantry you\'re in.');
