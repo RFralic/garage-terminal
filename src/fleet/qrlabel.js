@@ -16,7 +16,9 @@ import { labelBlob, saveToPhone } from '../pantry/label.js';
 
 // The first three are the Pantry's Katasymbol label sizes (src/pantry/label.js).
 export const QR_LABEL_SIZES = {
-  '30x20': { w: 30, h: 20, name: '30 × 20 mm label' },
+  // 30 x 20 is drawn standing up (20 wide, 30 tall: the QR across the full 20 mm, the words under it)
+  // and turned a quarter turn in the saved image, so it prints on the 30 x 20 label as it feeds
+  '30x20': { w: 30, h: 20, name: '30 × 20 mm label (standing up)', turn: true },
   '40x30': { w: 40, h: 30, name: '40 × 30 mm label' },
   '50x80': { w: 50, h: 80, name: '50 × 80 mm label' },
   '50x50': { w: 50, h: 50, name: '50 × 50 mm label' },
@@ -74,8 +76,16 @@ function drawQr(ctx, text, x, y, box) {
 }
 
 /** One label as a canvas. lab = {code, link, unit, name}; scale = dots per mm (8 for a label printer). */
-export function drawQrLabel(lab, sizeKey, scale = 8) {
+export function drawQrLabel(lab, sizeKey, scale = 8, { upright = false } = {}) {
   const sz = QR_LABEL_SIZES[sizeKey] || QR_LABEL_SIZES['40x30'];
+  if (sz.turn) {
+    const up = drawUpright(lab, sz, scale);
+    if (upright) return up; // the preview shows it the way it reads
+    const cv = document.createElement('canvas'); cv.width = up.height; cv.height = up.width;
+    const ctx = cv.getContext('2d');
+    ctx.translate(cv.width, 0); ctx.rotate(Math.PI / 2); ctx.drawImage(up, 0, 0);
+    return cv;
+  }
   const W = Math.round(sz.w * scale), H = Math.round(sz.h * scale);
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d');
@@ -120,7 +130,32 @@ export function drawQrLabel(lab, sizeKey, scale = 8) {
     }
     ctx.textAlign = 'left';
   }
-  // pure black and white so a thermal printer prints it sharp
+  return bw(cv);
+}
+
+/** 30 x 20 standing up: 20 mm wide, 30 tall. The QR across the top, then the unit, name and code. */
+function drawUpright(lab, sz, scale) {
+  const W = Math.round(sz.h * scale), H = Math.round(sz.w * scale);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#000'; ctx.textBaseline = 'alphabetic';
+  const mm = (n) => Math.round(n * scale), pad = mm(0.8);
+  drawQr(ctx, lab.link, 0, 0, W);
+  const tw = W - pad * 2;
+  let y = W - mm(1.2);
+  ctx.textAlign = 'center';
+  const title = lab.unit || lab.code;
+  const tpx = fit(ctx, '700', SANS, title, tw, mm(4.2), mm(2.4)); ctx.fillText(clip(ctx, title, tw), W / 2, y + tpx); y += tpx + mm(0.4);
+  const sub = lab.unit ? lab.name : lab.name || 'Scan to link it';
+  if (sub) { const spx = fit(ctx, '400', SANS, sub, tw, mm(2.2), mm(1.7)); ctx.fillText(clip(ctx, sub, tw), W / 2, y + spx); y += spx + mm(0.4); }
+  if (lab.unit) { fit(ctx, '400', MONO, lab.code, tw, mm(2.1), mm(1.4)); ctx.fillText(clip(ctx, lab.code, tw), W / 2, Math.min(H - pad, y + mm(2.1))); }
+  ctx.textAlign = 'left';
+  return bw(cv);
+}
+
+/** Pure black and white so a thermal printer prints it sharp. */
+function bw(cv) {
+  const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
   const im = ctx.getImageData(0, 0, W, H), d = im.data;
   for (let i = 0; i < d.length; i += 4) { const v = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11 < 160 ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
   ctx.putImageData(im, 0, 0);

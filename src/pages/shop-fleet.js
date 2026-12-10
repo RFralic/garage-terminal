@@ -208,7 +208,7 @@ function fillPreview() {
   const box = document.querySelector('[data-fqrprev]');
   if (!box || !printJob) return;
   box.replaceChildren();
-  const c = drawQrLabel(printJob.labs[0], printSize);
+  const c = drawQrLabel(printJob.labs[0], printSize, 8, { upright: true });
   c.className = 'fl-qrimg'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Label preview: ' + (printJob.labs[0].unit || printJob.labs[0].code));
   box.append(c);
 }
