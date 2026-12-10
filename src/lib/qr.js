@@ -1,16 +1,24 @@
-// qr.js: QR codes with no libraries (byte mode, error correction level M, versions 1-10: up to
-// 213 bytes, plenty for a link like https://garageterminal.com/shop?qr=GT-U0001).
+// qr.js: QR codes with no libraries (byte mode, versions 1-10; error correction level M, up to
+// 213 bytes, plenty for a link like https://garageterminal.com/shop?qr=GT-U0001; or level H, which
+// still reads with up to 30% covered, for a logo in the middle).
 // Follows ISO/IEC 18004: Reed-Solomon error correction over GF(256), block interleaving, the
 // eight masks scored by the standard penalty rules, format and version information.
 // Tested by tests/qr.test.js (structure) and by decoding the output with a real QR reader.
 //
-//   qrMatrix(text) -> { size, get(row, col) -> true for a dark module }   (no quiet zone)
+//   qrMatrix(text, {ec: 'M' | 'H'}) -> { size, version, get(row, col) -> true for a dark module }   (no quiet zone)
 
 // Per version (1-10), level M: [EC codewords per block, [blocks, data codewords per block], ...]
 const BLOCKS_M = [null,
   [10, [1, 16]], [16, [1, 28]], [26, [1, 44]], [18, [2, 32]], [24, [2, 43]],
   [16, [4, 27]], [18, [4, 31]], [22, [2, 38], [2, 39]], [22, [3, 36], [2, 37]], [26, [4, 43], [1, 44]],
 ];
+// Level H: the same, with more error correction (a logo can cover the middle)
+const BLOCKS_H = [null,
+  [17, [1, 9]], [28, [1, 16]], [22, [2, 13]], [16, [4, 9]], [22, [2, 11], [2, 12]],
+  [28, [4, 15]], [26, [4, 13], [1, 14]], [26, [4, 14], [2, 15]], [24, [4, 12], [4, 13]], [28, [6, 15], [2, 16]],
+];
+const TABLES = { M: BLOCKS_M, H: BLOCKS_H };
+const EC_BITS = { M: 0b00, H: 0b10 };
 const ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
 const REMAINDER = [0, 0, 7, 7, 7, 7, 7, 0, 0, 0, 0];
 
@@ -39,15 +47,15 @@ export function rsEncode(data, n) {
   return res;
 }
 
-const dataCapacity = (v) => { const [, ...groups] = BLOCKS_M[v]; return groups.reduce((s, [b, d]) => s + b * d, 0); };
+const dataCapacity = (v, ec = 'M') => { const [, ...groups] = TABLES[ec][v]; return groups.reduce((s, [b, d]) => s + b * d, 0); };
 /** The smallest version (1-10) that holds this many bytes, or 0 when it's too long. */
-export function versionFor(byteLen) {
-  for (let v = 1; v <= 10; v++) { const bits = 4 + (v < 10 ? 8 : 16) + byteLen * 8; if (bits <= dataCapacity(v) * 8) return v; }
+export function versionFor(byteLen, ec = 'M') {
+  for (let v = 1; v <= 10; v++) { const bits = 4 + (v < 10 ? 8 : 16) + byteLen * 8; if (bits <= dataCapacity(v, ec) * 8) return v; }
   return 0;
 }
 
-function codewords(bytes, v) {
-  const cap = dataCapacity(v);
+function codewords(bytes, v, ecl) {
+  const cap = dataCapacity(v, ecl);
   const bits = [];
   const put = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
   put(0b0100, 4); put(bytes.length, v < 10 ? 8 : 16);
@@ -58,7 +66,7 @@ function codewords(bytes, v) {
   for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
   for (let p = 0; data.length < cap; p++) data.push(p % 2 ? 0x11 : 0xec);
   // split into blocks, add error correction, interleave
-  const [ec, ...groups] = BLOCKS_M[v];
+  const [ec, ...groups] = TABLES[ecl][v];
   const blocks = [];
   let at = 0;
   for (const [n, len] of groups) for (let i = 0; i < n; i++) { const d = data.slice(at, at + len); at += len; blocks.push({ d, e: rsEncode(d, ec) }); }
@@ -75,11 +83,11 @@ const MASKS = [
   (r, c) => (((r * c) % 2) + ((r * c) % 3)) % 2 === 0, (r, c) => (((r + c) % 2) + ((r * c) % 3)) % 2 === 0,
 ];
 const bch = (data, poly, polyBits) => { let v = data << (polyBits - 1); for (let i = 31 - Math.clz32(v); i >= polyBits - 1; i--) if ((v >>> i) & 1) v ^= poly << (i - (polyBits - 1)); return v; };
-/** 15 format bits for level M (00) and a mask. */
-export const formatBits = (mask) => { const d = (0b00 << 3) | mask; return ((d << 10) | bch(d, 0x537, 11)) ^ 0x5412; };
+/** 15 format bits for an error correction level (M or H) and a mask. */
+export const formatBits = (mask, ec = 'M') => { const d = (EC_BITS[ec] << 3) | mask; return ((d << 10) | bch(d, 0x537, 11)) ^ 0x5412; };
 const versionBits = (v) => (v << 12) | bch(v, 0x1f25, 13);
 
-function build(v, cw, mask) {
+function build(v, cw, mask, ec) {
   const size = 17 + 4 * v;
   const m = Array.from({ length: size }, () => new Array(size).fill(false));
   const fn = Array.from({ length: size }, () => new Array(size).fill(false));
@@ -102,7 +110,7 @@ function build(v, cw, mask) {
     for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) set(r + dr, c + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
   }
   // format info (reserved now, written below), the dark module, version info
-  const fmt = formatBits(mask);
+  const fmt = formatBits(mask, ec);
   const fb = (i) => ((fmt >>> i) & 1) === 1;
   // (row, col): the first copy down column 8 and along row 8 by the top-left finder; the second split
   // between the top-right (row 8) and bottom-left (column 8) finders
@@ -159,13 +167,14 @@ function penalty(m) {
   return p;
 }
 
-/** The QR code for `text` (UTF-8), level M, the best of the eight masks. Throws when it's too long. */
-export function qrMatrix(text) {
+/** The QR code for `text` (UTF-8) at level M (or H), the best of the eight masks. Throws when it's too long. */
+export function qrMatrix(text, { ec = 'M' } = {}) {
+  if (!TABLES[ec]) ec = 'M';
   const bytes = [...new TextEncoder().encode(String(text))];
-  const v = versionFor(bytes.length);
-  if (!v) throw new Error('Too long for a QR label (213 bytes at most)');
-  const cw = codewords(bytes, v);
+  const v = versionFor(bytes.length, ec);
+  if (!v) throw new Error(`Too long for a QR label (${ec === 'H' ? 119 : 213} bytes at most)`);
+  const cw = codewords(bytes, v, ec);
   let best = null, bestP = Infinity;
-  for (let mask = 0; mask < 8; mask++) { const mm = build(v, cw, mask); const pp = penalty(mm); if (pp < bestP) { best = mm; bestP = pp; } }
+  for (let mask = 0; mask < 8; mask++) { const mm = build(v, cw, mask, ec); const pp = penalty(mm); if (pp < bestP) { best = mm; bestP = pp; } }
   return { size: best.length, version: v, get: (r, c) => best[r][c] };
 }

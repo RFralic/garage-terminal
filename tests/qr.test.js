@@ -28,3 +28,11 @@ describe('QR codes', () => {
     assert.throws(() => qrMatrix('x'.repeat(300)));
   });
 });
+
+describe('QR codes at level H (logo in the middle)', () => {
+  test('format bits and version', () => {
+    assert.equal(formatBits(0, 'H').toString(2).padStart(15, '0'), '001011010001001');
+    assert.equal(versionFor('https://garageterminal.com/shop?qr=GT-U0001'.length, 'H'), 5);
+    assert.equal(qrMatrix('https://garageterminal.com/shop?qr=GT-U0001', { ec: 'H' }).size, 37);
+  });
+});
