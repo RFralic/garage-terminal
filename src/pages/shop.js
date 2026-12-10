@@ -1195,6 +1195,37 @@ function maybeTour() {
   tourChecked = true;
   if (!tourDone()) setTimeout(() => { if (tab === 'home') runTour(); else tourChecked = false; }, 400); // not on Home yet: try again when it is
 }
+// ---------- Music button (header) ---------------------------------------------------------------
+// A button by ⚙ that opens your music app, for listening in the garage. Spotify unless another is
+// picked in Settings → Music button (or Off). Per device (localStorage gt-music). On a phone it opens
+// the app itself where the app has its own link (spotify:, pandora://); otherwise its website, which
+// the phone hands to the app when it's installed.
+const MUSIC = {
+  spotify: { name: 'Spotify', web: 'https://open.spotify.com/', app: 'spotify:' },
+  ytmusic: { name: 'YouTube Music', web: 'https://music.youtube.com/' },
+  apple: { name: 'Apple Music', web: 'https://music.apple.com/' },
+  pandora: { name: 'Pandora', web: 'https://www.pandora.com/', app: 'pandora://' },
+  amazon: { name: 'Amazon Music', web: 'https://music.amazon.com/' },
+  audible: { name: 'Audible', web: 'https://www.audible.com/library' },
+};
+const musicPick = () => { try { const v = localStorage.getItem('gt-music'); return v === 'off' || MUSIC[v] ? v : 'spotify'; } catch { return 'spotify'; } };
+const onPhone = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+function drawMusic() {
+  const a = $('shMusic'); if (!a) return;
+  const k = musicPick(), m = MUSIC[k];
+  a.hidden = !m;
+  if (!m) return;
+  a.href = onPhone && m.app ? m.app : m.web;
+  a.setAttribute('aria-label', 'Open ' + m.name); a.title = 'Open ' + m.name;
+}
+function musicSection() {
+  const k = musicPick();
+  return `<section class="sh-set" aria-labelledby="h-music"><h2 class="sh-h2" id="h-music">Music button</h2>
+    <span class="sh-sub">A button at the top, next to ⚙, that opens your music or podcast app so it's a tap away in the garage. Saved on this device.</span>
+    <label><span class="sh-sub">Opens</span><select class="sh-select" data-music>${Object.entries(MUSIC).map(([v, m]) => `<option value="${v}"${v === k ? ' selected' : ''}>${m.name}</option>`).join('')}<option value="off"${k === 'off' ? ' selected' : ''}>Off (no button)</option></select></label></section>`;
+}
+drawMusic();
+
 function helpSection() {
   return `<section class="sh-set" aria-labelledby="h-help"><h2 class="sh-h2" id="h-help">Help</h2>
     <div class="sh-help"><button type="button" class="sh-btn ghost" data-tour-start>Take the tour</button><a class="sh-btn ghost" href="${GUIDE}" target="_blank" rel="noopener">Step-by-step guide</a></div>
@@ -1631,6 +1662,7 @@ function mailSection() {
     </section>`;
 }
 $('p-settings').addEventListener('change', (e) => {
+  if (e.target.matches('[data-music]')) { try { localStorage.setItem('gt-music', e.target.value); } catch { /* fine */ } drawMusic(); return; }
   const r = e.target.closest('[data-mailform] input[name="dest"]');
   if (!r) return;
   mailOther = r.value === 'other'; mailMsg = ''; renderSettings();
@@ -1833,7 +1865,7 @@ function shopInfoSection() {
 function renderSettingsInner() {
   const on = shopEnabled();
   const fleetMine = fleetFlag && fleetAllowed();
-  $('p-settings').innerHTML = accountSection() + helpSection() + modesSection() + `
+  $('p-settings').innerHTML = accountSection() + helpSection() + musicSection() + modesSection() + `
     ${teamShown() ? teamSection() : ''}
     ${opensOnSection()}
     ${on ? groupHead('Shop', 'Customer jobs, invoices, the schedule. Hidden while Shop mode is off.') : ''}
