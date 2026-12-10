@@ -8,7 +8,8 @@
 //   Wide labels have the QR on the left and the words on the right; square and tall ones the QR over the words.
 //   Sheet: Letter pages of 2 x 2 in squares with cut lines, for any printer (Print).
 //
-// Each label: the QR (our link, so the phone's camera opens the unit too), the code (GT-U0001), the
+// Each label: the QR (our link, so the phone's camera opens the unit too) with the Garage Terminal
+// logo in its middle, the code (GT-U0001), the
 // unit number and name when it's for a unit ("" for a blank label), and ">_ Garage Terminal".
 import { qrMatrix } from '../lib/qr.js';
 import { labelBlob, saveToPhone } from '../pantry/label.js';
@@ -35,13 +36,41 @@ function wrap2(ctx, t, maxW) {
   return lines.filter(Boolean);
 }
 
-/** Draws the QR with its 4-module quiet zone inside a box of `box` dots; whole dots per module. */
+/** The Garage Terminal logo (public/logo.svg) in black and white for a thermal printer: the dark tile,
+ *  the two screwdrivers making the ">" and the wrench making the "_", drawn in white. s = size in dots;
+ *  the thin shafts get thicker when it's small so they still print. */
+function drawLogo(ctx, x, y, s) {
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(s / 100, s / 100);
+  ctx.fillStyle = '#000';
+  ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(0, 0, 100, 100, 22); else ctx.rect(0, 0, 100, 100); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineCap = 'round';
+  const line = (w, pts) => { ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); ctx.lineTo(pts[2], pts[3]); ctx.stroke(); };
+  const thin = s < 60 ? 8 : 5;
+  line(thin, [29, 39, 47, 48.5]); line(thin, [29, 61, 47, 51.5]);   // shafts
+  line(13, [16, 32, 29, 39]); line(13, [16, 68, 29, 61]);           // handles
+  line(9, [56, 74, 77, 74]);                                         // wrench handle
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(84, 74, 9.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#000'; ctx.fillRect(85, 70.5, 10, 7);            // the wrench's open jaw
+  ctx.restore();
+}
+
+/** Draws the QR with its 4-module quiet zone inside a box of `box` dots; whole dots per module.
+ *  Every label has the logo in the middle, so the code uses level H error correction (it still reads
+ *  with up to 30% hidden); the logo covers about 6% of it, on a white border one module wide. */
 function drawQr(ctx, text, x, y, box) {
-  const q = qrMatrix(text);
+  const q = qrMatrix(text, { ec: 'H' });
   const mod = Math.max(1, Math.floor(box / (q.size + 8)));
   const off = Math.floor((box - mod * q.size) / 2);
   ctx.fillStyle = '#000';
   for (let r = 0; r < q.size; r++) for (let c = 0; c < q.size; c++) if (q.get(r, c)) ctx.fillRect(x + off + c * mod, y + off + r * mod, mod, mod);
+  // logo: an odd number of modules about 24% of the width, centred on the middle module
+  let n = Math.round(q.size * 0.24); if (n % 2 === 0) n += 1;
+  const start = (q.size - n) / 2;
+  const lx = x + off + start * mod, ly = y + off + start * mod, ls = n * mod;
+  ctx.fillStyle = '#fff'; ctx.fillRect(lx, ly, ls, ls);
+  drawLogo(ctx, lx + mod, ly + mod, ls - mod * 2);
+  ctx.fillStyle = '#000';
 }
 
 /** One label as a canvas. lab = {code, link, unit, name}; scale = dots per mm (8 for a label printer). */
