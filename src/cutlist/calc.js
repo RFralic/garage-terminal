@@ -176,13 +176,23 @@ export const fmtStock = (v) => (v % FT === 0 ? `${v / FT} ft` : fmtFtIn(v));
 // ---------- sticks -----------------------------------------------------------------------------
 
 const EPS = 1e-6;
+// owned pieces first (boards you bought, then the scrap pile), then new stock
+const SRC_ORDER = { bought: 0, drop: 1, new: 2 };
+// owned sticks first, then new sticks fullest first
+const sortSticks = (l) => l.sort((a, b) => (a.src === b.src ? a.left - b.left : SRC_ORDER[a.src] - SRC_ORDER[b.src]));
+/** {dropId: how many of it were used} for owned pieces (bought boards and scrap). */
+function usedOf(list) {
+  const u = {};
+  for (const s of list) if (s.src !== 'new' && s.dropId != null) u[s.dropId] = (u[s.dropId] || 0) + 1;
+  return u;
+}
 
 /**
  * Lay out cuts on sticks.
  *   pieces: [{len, qty, label?, angle?}]   lengths in inches (angle is only carried through)
  *   stock:  the length of a new stick
  *   kerf:   blade width
- *   drops:  scrap pieces to use first [{id, len, qty?}]
+ *   drops:  pieces you already have, used first [{id, len, qty?, src?: 'drop' (scrap, default) | 'bought'}]
  *   stocks: other lengths the store sells, for the "shorter sticks" suggestion
  *   keep:   offcuts at least this long are worth keeping (default 12")
  * -> { sticks: [{src: 'new'|'drop', len, dropId?, cuts: [{len, label, pi, angle}], used, left, keep}],
@@ -202,7 +212,7 @@ export function packSticks({ pieces, stock, kerf = 0, drops = [], stocks = [], k
   const bins = [];
   for (const d of drops) {
     const n = Math.max(1, Math.floor(d.qty ?? 1));
-    for (let i = 0; i < n; i++) if (d.len > 0) bins.push({ src: 'drop', len: d.len, dropId: d.id, cuts: [], room: d.len + kerf });
+    for (let i = 0; i < n; i++) if (d.len > 0) bins.push({ src: d.src || 'drop', len: d.len, dropId: d.id, cuts: [], room: d.len + kerf });
   }
   const tooLong = [];
   for (const c of list) {
@@ -228,11 +238,8 @@ export function packSticks({ pieces, stock, kerf = 0, drops = [], stocks = [], k
     if (b.dropId != null) out.dropId = b.dropId;
     return out;
   });
-  // new sticks after the scrap pieces, fullest first
-  sticks.sort((a, b) => (a.src === b.src ? a.left - b.left : a.src === 'drop' ? -1 : 1));
-
-  const dropsUsed = {};
-  for (const s of sticks) if (s.src === 'drop') dropsUsed[s.dropId] = (dropsUsed[s.dropId] || 0) + 1;
+  sortSticks(sticks);
+  const dropsUsed = usedOf(sticks);
   const cutLen = list.filter((c) => !tooLong.includes(c)).reduce((s, c) => s + c.len, 0);
   const scrap = sticks.reduce((s, b) => s + (b.keep ? 0 : b.left), 0);
   const offcuts = sticks.filter((b) => b.keep && b.left > 0).map((b) => b.left);
@@ -255,6 +262,136 @@ export function packSticks({ pieces, stock, kerf = 0, drops = [], stocks = [], k
   return { sticks, tooLong, newCount: fresh.length, dropsUsed, cutLen, scrap, offcuts, alt };
 }
 
+// ---------- picking the lengths to buy -------------------------------------------------------
+
+/** One laid-out stick in the shape packSticks gives. */
+function stickOut(src, len, cuts, kerf, keep, dropId) {
+  cuts.sort((a, b) => b.len - a.len || a.pi - b.pi);
+  const sum = cuts.reduce((t, c) => t + c.len, 0), n = cuts.length;
+  const exact = Math.abs(len - sum - (n - 1) * kerf) < EPS;
+  const used = Math.min(len, sum + (exact ? n - 1 : n) * kerf);
+  const left = Math.max(0, len - used);
+  const o = { src, len, cuts, used, left, keep: left + EPS >= keep };
+  if (dropId != null) o.dropId = dropId;
+  return o;
+}
+
+function summary(sticks, tooLong, cutLen) {
+  sortSticks(sticks);
+  const fresh = sticks.filter((s) => s.src === 'new');
+  const m = new Map();
+  for (const s of fresh) m.set(s.len, (m.get(s.len) || 0) + 1);
+  return {
+    sticks, tooLong, newCount: fresh.length, dropsUsed: usedOf(sticks), cutLen,
+    scrap: sticks.reduce((t, b) => t + (b.keep ? 0 : b.left), 0),
+    offcuts: sticks.filter((b) => b.keep && b.left > 0).map((b) => b.left),
+    buy: [...m].sort((a, b) => b[0] - a[0]).map(([len, n]) => ({ len, n })),
+    newLen: fresh.reduce((t, s) => t + s.len, 0),
+  };
+}
+
+const U = 16; // work in 1/16" for the fitting
+/**
+ * The pieces from `items` that fill `cap` inches the most (0/1 knapsack in 1/16", each piece
+ * taking its length plus a kerf; identical pieces are grouped so big counts stay quick).
+ * -> the chosen items.
+ */
+function fillMost(items, cap, kerf) {
+  const C = Math.round((cap + kerf) * U + EPS);
+  const groups = new Map();
+  for (const it of items) {
+    const u = Math.ceil((it.len + kerf) * U - EPS);
+    if (u > C) continue;
+    if (!groups.has(u)) groups.set(u, []);
+    groups.get(u).push(it);
+  }
+  const chunks = [];
+  for (const [u, list] of groups) {
+    let left = list.length, k = 1;
+    while (left > 0) { const c = Math.min(k, left); chunks.push({ u, c, w: u * c, list }); left -= c; k *= 2; }
+  }
+  if (!chunks.length) return [];
+  const reach = new Int32Array(C + 1).fill(-1);
+  reach[0] = -2;
+  for (let ci = 0; ci < chunks.length; ci++) {
+    const w = chunks[ci].w;
+    for (let t = C; t >= w; t--) if (reach[t] === -1 && reach[t - w] !== -1) reach[t] = ci;
+  }
+  let t = C;
+  while (t > 0 && reach[t] === -1) t--;
+  const take = new Map(); // list -> how many
+  while (t > 0) { const ch = chunks[reach[t]]; take.set(ch.list, (take.get(ch.list) || 0) + ch.c); t -= ch.w; }
+  const out = [];
+  for (const [list, n] of take) out.push(...list.slice(0, n));
+  return out;
+}
+
+/**
+ * Pick which stick lengths to buy, for the least wood or steel bought.
+ *   pieces, kerf, keep: as packSticks
+ *   stocks: the lengths you can buy (e.g. 8, 10, 12, 14, 16 ft)
+ *   drops:  pieces you already have, used first: boards you bought ({src: 'bought'}) and scrap
+ * Tries every single length (each stick then cut down to the shortest length it fits on) and a
+ * mix that fills one stick at a time with whichever length it fills best; keeps the one that
+ * buys the fewest inches (then the fewest sticks).
+ * -> packSticks' result plus buy: [{len, n}] (longest first) and newLen (inches bought).
+ */
+export function bestSticks({ pieces, stocks, kerf = 0, drops = [], keep = 12 }) {
+  const lens = [...new Set(stocks)].filter((x) => x > 0).sort((a, b) => a - b);
+  const list = [];
+  pieces.forEach((p, pi) => {
+    const n = Math.max(0, Math.floor(p.qty ?? 1));
+    if (p.len > 0) for (let i = 0; i < n; i++) list.push({ len: p.len, label: p.label || '', pi, angle: p.angle || '' });
+  });
+  list.sort((a, b) => b.len - a.len || a.pi - b.pi);
+  const cutLen = (tl) => list.filter((c) => !tl.includes(c)).reduce((t, c) => t + c.len, 0);
+  if (!lens.length) return summary([], list.slice(), 0);
+
+  const cands = [];
+  // 1. one length, then each stick cut down to the shortest length that holds its cuts
+  for (const s of lens) {
+    const r = packSticks({ pieces, stock: s, kerf, drops, keep });
+    const sticks = r.sticks.map((st) => {
+      if (st.src !== 'new') return st;
+      const need = st.cuts.reduce((t, c) => t + c.len, 0) + (st.cuts.length - 1) * kerf;
+      const len = lens.find((x) => x + EPS >= need) || st.len;
+      return stickOut('new', len, st.cuts, kerf, keep);
+    });
+    cands.push(summary(sticks, r.tooLong, r.cutLen));
+  }
+  // 2. one stick at a time: owned pieces first (longest first), then whichever length fills best
+  if (list.length <= 400) {
+    let rest = list.slice();
+    const sticks = [];
+    const owned = [];
+    for (const d of drops) for (let i = 0; i < Math.max(1, Math.floor(d.qty ?? 1)); i++) if (d.len > 0) owned.push(d);
+    owned.sort((a, b) => SRC_ORDER[a.src || 'drop'] - SRC_ORDER[b.src || 'drop'] || b.len - a.len);
+    for (const d of owned) {
+      const got = fillMost(rest, d.len, kerf);
+      if (!got.length) continue;
+      rest = rest.filter((c) => !got.includes(c));
+      sticks.push(stickOut(d.src || 'drop', d.len, got, kerf, keep, d.id));
+    }
+    for (;;) {
+      if (!rest.length) break;
+      let best = null;
+      for (const s of lens) {
+        const got = fillMost(rest, s, kerf);
+        if (!got.length) continue;
+        const fill = got.reduce((t, c) => t + c.len + kerf, 0) / (s + kerf);
+        if (!best || fill > best.fill + EPS || (Math.abs(fill - best.fill) <= EPS && s > best.s)) best = { s, got, fill };
+      }
+      if (!best) break;
+      rest = rest.filter((c) => !best.got.includes(c));
+      sticks.push(stickOut('new', best.s, best.got, kerf, keep));
+    }
+    cands.push(summary(sticks, rest, cutLen(rest)));
+  }
+  const kept = (r) => r.offcuts.reduce((t, x) => t + x, 0);
+  cands.sort((a, b) => a.tooLong.length - b.tooLong.length || a.newLen - b.newLen || a.newCount - b.newCount || kept(b) - kept(a));
+  return cands[0];
+}
+
 // ---------- sheets -----------------------------------------------------------------------------
 
 /**
@@ -262,7 +399,7 @@ export function packSticks({ pieces, stock, kerf = 0, drops = [], stocks = [], k
  *   pieces: [{w, h, qty, label?}]  inches; h runs along the sheet's long side (grain)
  *   sheet:  {w, h} (48 × 96)
  *   kerf, grain: true keeps every part the way it was typed (no turning)
- *   drops:  leftover pieces of sheet to use first [{id, w, h, qty?}]
+ *   drops:  pieces of sheet you already have, used first [{id, w, h, qty?, src?: 'drop' | 'bought'}]
  * -> { sheets: [{src, w, h, dropId?, parts: [{x, y, w, h, label, pi, turned}], usedArea, free: {w,h}|null}],
  *      tooBig: [...], newCount, dropsUsed, partArea }
  */
@@ -283,7 +420,7 @@ export function packSheets({ pieces, sheet, kerf = 0, grain = false, drops = [] 
   };
   for (const d of drops) {
     const n = Math.max(1, Math.floor(d.qty ?? 1));
-    for (let i = 0; i < n; i++) if (d.w > 0 && d.h > 0) open('drop', d.w, d.h, d.id);
+    for (let i = 0; i < n; i++) if (d.w > 0 && d.h > 0) open(d.src || 'drop', d.w, d.h, d.id);
   }
   const fits = (r, w, h) => w <= r.w + EPS && h <= r.h + EPS;
   const tooBig = [];
@@ -334,9 +471,8 @@ export function packSheets({ pieces, sheet, kerf = 0, grain = false, drops = [] 
     if (s.dropId != null) o.dropId = s.dropId;
     return o;
   });
-  out.sort((a, b) => (a.src === b.src ? b.usedArea - a.usedArea : a.src === 'drop' ? -1 : 1));
-  const dropsUsed = {};
-  for (const s of out) if (s.src === 'drop') dropsUsed[s.dropId] = (dropsUsed[s.dropId] || 0) + 1;
+  out.sort((a, b) => (a.src === b.src ? b.usedArea - a.usedArea : SRC_ORDER[a.src] - SRC_ORDER[b.src]));
+  const dropsUsed = usedOf(out);
   return { sheets: out, tooBig, newCount: out.filter((s) => s.src === 'new').length, dropsUsed, partArea: list.filter((c) => !tooBig.includes(c)).reduce((t, c) => t + c.w * c.h, 0) };
 }
 
