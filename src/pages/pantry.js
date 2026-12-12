@@ -454,6 +454,17 @@ function itemNote(it, today) {
   return ['', it.brand || ''];
 }
 
+function groupNote(g, today) {
+  const st = L.expiryStatus(g.nextExpiry, today);
+  const brands = `${g.members.length} brands`;
+  if (g.qty > 0 && st === 'expired') return ['st-group', `${brands} · expired ${L.fmtShort(g.nextExpiry, today)}`];
+  if (g.qty > 0 && st === 'soon') {
+    const d = L.daysBetween(today, g.nextExpiry);
+    return ['st-group', `${brands} · ${d === 0 ? 'expires today' : d === 1 ? 'expires tomorrow' : 'expires ' + L.fmtShort(g.nextExpiry, today)}`];
+  }
+  return ['st-group', brands];
+}
+
 function locationsInUse() {
   const extra = [...new Set(S.items.map((i) => i.location).filter((l) => l && !L.LOCATIONS.includes(l)))].sort();
   return [...L.LOCATIONS, ...extra];
@@ -484,14 +495,28 @@ function renderPantry() {
   // Things you have first (A–Z), then the ones that ran out.
   if (S.filter !== 'Expiring') list = [...list].sort((a, b) => ((L.totalQty(b) > 0) - (L.totalQty(a) > 0)) || (a.name || '').localeCompare(b.name || ''));
 
-  T.list.replaceChildren(...(list.length ? list.map((it) => {
-    const [cls, note] = itemNote(it, today);
-    const total = L.totalQty(it);
-    return el('button', { type: 'button', class: 'pt-row' + (total ? '' : ' zero'), onclick: () => openItem(it) },
+  // Items with the same name but different brands (grouped from Add an item or the
+  // group's own "Add a brand") show as one combined row; opening it breaks the count
+  // down by brand. See logic.js "grouping by name".
+  const rows = L.groupedRows(list);
+  T.list.replaceChildren(...(rows.length ? rows.map((row) => {
+    if (row.kind === 'item') {
+      const it = row.item;
+      const [cls, note] = itemNote(it, today);
+      const total = L.totalQty(it);
+      return el('button', { type: 'button', class: 'pt-row' + (total ? '' : ' zero'), onclick: () => openItem(it) },
+        el('span', { class: 'pt-row-main' },
+          el('span', { class: 'pt-row-name' }, it.name),
+          el('span', { class: 'pt-row-sub' }, it.location || '', note ? ' · ' : '', note ? el('span', { class: cls }, note) : null)),
+        el('span', { class: 'pt-row-qty' }, el('b', {}, String(total)), el('small', {}, it.size || '')));
+    }
+    const [cls, note] = groupNote(row, today);
+    const sizes = new Set(row.members.map((m) => m.size || ''));
+    return el('button', { type: 'button', class: 'pt-row' + (row.qty ? '' : ' zero'), onclick: () => openGroup(row.groupId) },
       el('span', { class: 'pt-row-main' },
-        el('span', { class: 'pt-row-name' }, it.name),
-        el('span', { class: 'pt-row-sub' }, it.location || '', note ? ' · ' : '', note ? el('span', { class: cls }, note) : null)),
-      el('span', { class: 'pt-row-qty' }, el('b', {}, String(total)), el('small', {}, it.size || '')));
+        el('span', { class: 'pt-row-name' }, row.name),
+        el('span', { class: 'pt-row-sub' }, row.location || '', note ? ' · ' : '', note ? el('span', { class: cls }, note) : null)),
+      el('span', { class: 'pt-row-qty' }, el('b', {}, String(row.qty)), el('small', {}, sizes.size === 1 ? [...sizes][0] : '')));
   }) : [el('p', { class: 'pt-empty' }, S.items.length ? 'Nothing matches.' : canEdit()
     ? 'Nothing here yet. Scan something you have, or add it by hand.' : 'Nothing here yet.')]));
 
@@ -609,17 +634,25 @@ function openFound(r, hits, message = '') {
   const actions = canEdit()
     ? el('div', { class: 'pt-two' }, btn('− Used 1', act(-1), 'amber big'), btn('+ Got 1', act(1), 'primary big'))
     : el('p', { class: 'mutedt small' }, 'Viewers can look but not change counts.');
+  // If this brand is grouped with others under the same name, say so: a barcode scan
+  // only ever changes the brand it belongs to, never the group's combined total.
+  const groupAll = L.groupMates(S.items, it);
+  const mates = groupAll.filter((m) => m.id !== it.id);
+  const groupMsg = mates.length ? el('p', { class: 'small', style: 'color:var(--blue)' },
+    `Grouped with ${mates.map((m) => m.brand || m.name).join(', ')} · group total ${groupAll.reduce((s, m) => s + L.totalQty(m), 0)}. This scan only changes ${it.brand || it.name}'s count.`) : null;
   openSheet(hits.length > 1 ? `Found ${hits.length} items` : 'Found', `Scanned ${r.text}${r.via ? ' · ' + (VIA[r.via] || r.via) : ''}`, [
     el('div', { class: 'pt-count' },
       el('div', {}, el('h3', { style: 'margin:0;font-size:20px' }, it.name), el('p', { class: 'mutedt small', style: 'margin:0' },
         [it.brand, it.size, it.location].filter(Boolean).join(' · '))),
       el('div', { style: 'text-align:right' }, count, el('div', { class: 'mutedt small' }, 'on hand'))),
+    groupMsg,
     lotsSlot,
     actions,
     msg,
     hits.length > 1 ? el('p', { class: 'mutedt small' }, `Also on: ${hits.slice(1).map((h) => h.name).join(', ')}`) : null,
     el('div', { class: 'pt-btns' },
       btn('Open item', () => openItem(S.items.find((x) => x.id === it.id) || it)),
+      it.groupId ? btn('Open group', () => openGroup(it.groupId)) : null,
       window.GTScan ? btn('Scan another', () => { closeSheet(); startScan('look'); }) : null,
       btn('Done', closeSheet, 'ghost')),
   ], { focus: '.pt-b' });
@@ -704,8 +737,32 @@ function openItem(item, prefill = {}) {
   const where = select([...locs, ['__other', 'Somewhere else…']], d.location || 'Pantry');
   where.disabled = ro;
   const whereOther = input({ placeholder: 'e.g. Basement shelf', maxlength: '40', hidden: true });
-  where.addEventListener('change', () => { whereOther.hidden = where.value !== '__other'; if (!whereOther.hidden) whereOther.focus(); });
+  where.addEventListener('change', () => { whereOther.hidden = where.value !== '__other'; if (!whereOther.hidden) whereOther.focus(); refreshGroup(); });
   const keep = input({ type: 'number', min: '0', max: '999', inputmode: 'numeric', value: d.keepAtLeast ?? '', placeholder: 'none', disabled: ro });
+
+  // Grouping: a new item whose name matches something already in this pantry (a
+  // different brand, say) is offered a group, so the list shows one combined line.
+  // See logic.js "grouping by name".
+  let groupChoice = true;
+  let groupAnchor = null;
+  const groupSlot = el('div', {});
+  const curLoc = () => (where.value === '__other' ? whereOther.value.trim() : where.value) || 'Pantry';
+  function refreshGroup() {
+    if (!isNew || ro) return;
+    const match = L.groupCandidates(S.items, { id: d.id, name: name.value.trim(), brand: brand.value.trim(), size: size.get(), location: curLoc(), barcodes: d.barcodes })[0] || null;
+    groupAnchor = match;
+    if (!match) { groupSlot.replaceChildren(); return; }
+    groupSlot.replaceChildren(el('div', { class: 'pt-group-card' },
+      el('small', {}, 'Similar item already in this pantry'),
+      el('b', {}, `${match.name}${match.brand ? ' · ' + match.brand : ''} · ${L.totalQty(match)} ${match.size || ''} · ${match.location}`),
+      el('div', { class: 'pt-two' },
+        el('button', { type: 'button', class: 'chip', 'aria-pressed': String(groupChoice), onclick: () => { groupChoice = true; refreshGroup(); } }, 'Group together'),
+        el('button', { type: 'button', class: 'chip', 'aria-pressed': String(!groupChoice), onclick: () => { groupChoice = false; refreshGroup(); } }, 'Keep separate')),
+      el('p', { class: 'mutedt small' }, "Grouped items show as one line in the pantry list, with each brand's count broken out when you open it.")));
+  }
+  name.addEventListener('input', refreshGroup);
+  brand.addEventListener('input', refreshGroup);
+  refreshGroup();
   const notes = el('textarea', { class: 'field', rows: '2', maxlength: '500', disabled: ro });
   notes.value = d.notes || '';
 
@@ -767,6 +824,7 @@ function openItem(item, prefill = {}) {
       el('div', {}, el('span', {}, hm.method || ''), el('span', {}, [hm.made && 'made ' + L.fmtMDY(hm.made), hm.useBy && 'use by ' + L.fmtMY(hm.useBy)].filter(Boolean).join(' · '))),
       hm.recipeUrl ? el('div', {}, el('a', { href: hm.recipeUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open the recipe ↗')) : null,
       el('div', {}, btn('Print labels', () => openLabels({ ...item, ...d, notes: notes.value.trim(), homemade: curHm() }), 'primary'))) : null,
+    isNew ? groupSlot : null,
     field('Name', name),
     field('Brand', brand),
     size.node,
@@ -804,7 +862,13 @@ function openItem(item, prefill = {}) {
     if (typed.value.trim()) { addCode(typed.value); typed.value = ''; }
     b.disabled = true;
     try {
-      await St.saveItem(S.pid, S.me, d);
+      const newId = await St.saveItem(S.pid, S.me, d);
+      if (isNew && groupChoice && groupAnchor) {
+        try {
+          await St.applyGroupUpdates(S.pid, S.me, L.planGroup(groupAnchor, newId));
+          St.log(S.pid, S.me, `grouped ${d.name} with ${groupAnchor.name}${groupAnchor.brand ? ' (' + groupAnchor.brand + ')' : ''}`);
+        } catch (e) { toast(`Added, but couldn't group it: ${errText(e)}`); }
+      }
       St.log(S.pid, S.me, isNew ? `added ${d.name} (${L.totalQty(d)})` : `edited ${d.name}`);
       closeSheet();
       toast(isNew ? `Added ${d.name}.` : `Saved ${d.name}.`);
@@ -826,6 +890,49 @@ function openItem(item, prefill = {}) {
 
   openSheet(isNew ? 'Add an item' : d.name, isNew ? (d.barcodes[0] ? `Code ${d.barcodes[0]}` : 'Pantry') : d.location || '', body,
     { focus: isNew ? 'input' : '.pt-b' });
+}
+
+// ---------- a group: items with the same name, different brands --------------------------
+// Grouped items show as one row in the list (logic.js groupedRows); opening it breaks the
+// combined count down by brand. Each brand stays its own item doc with its own barcodes,
+// lots and "keep at least" — grouping never merges them, and scanning a barcode always
+// changes only the one brand it belongs to.
+
+function openGroup(groupId) {
+  let confirmUngroup = false;
+  const render = () => {
+    const members = S.items.filter((it) => it.groupId === groupId).sort((a, b) => (a.brand || '').localeCompare(b.brand || ''));
+    if (members.length < 2) { closeSheet(); return; } // ungrouped elsewhere while this was open
+    const total = members.reduce((s, m) => s + L.totalQty(m), 0);
+    const today = L.todayKey();
+    const rows = members.map((m) => {
+      const exp = L.nextExpiry(m);
+      return el('div', { class: 'pt-group-row' },
+        el('button', { type: 'button', class: 'pt-row-main', onclick: () => openItem(m) },
+          el('span', { class: 'pt-row-name' }, [m.brand, m.size].filter(Boolean).join(' · ') || m.name),
+          el('span', { class: 'pt-row-sub' }, exp ? `exp ${L.fmtShort(exp, today)}` : (m.barcodes[0] ? `code ${m.barcodes[0]}` : m.location || '')),
+        ),
+        el('span', { class: 'pt-row-qty' }, el('b', {}, String(L.totalQty(m))), el('small', {}, 'on hand')));
+    });
+    async function ungroup() {
+      if (!confirmUngroup) { confirmUngroup = true; render(); return; }
+      try {
+        await St.applyGroupUpdates(S.pid, S.me, L.planUngroup(S.items, groupId));
+        St.log(S.pid, S.me, `ungrouped ${members[0].name}`);
+        closeSheet();
+        toast('Ungrouped. Each brand is its own line again.');
+      } catch (e) { toast(`Couldn't ungroup: ${errText(e)}`); }
+    }
+    openSheet(members[0].name, `${members.length} brands · ${members[0].location || ''}`, [
+      el('div', { class: 'pt-count' }, el('span', { class: 'mutedt' }, 'Total on hand'), el('b', {}, String(total))),
+      el('p', { class: 'mutedt small' }, "Counted separately by brand. Scanning a barcode only changes that brand's count."),
+      el('div', {}, ...rows),
+      canEdit() ? el('div', { class: 'pt-btns' },
+        btn('Add a brand to this group', () => openItem(null, { name: members[0].name, location: members[0].location })),
+        btn(confirmUngroup ? 'Tap again to ungroup' : 'Ungroup brands', ungroup, 'ghost')) : null,
+    ]);
+  };
+  render();
 }
 
 // ---------- moving things ---------------------------------------------------------------

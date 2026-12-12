@@ -729,11 +729,15 @@ service cloud.firestore {
         allow create, update: if canEditPantry(pid)
           && itemId.matches('^[A-Za-z0-9_-]{1,64}$')
           && request.resource.data.keys().hasOnly(['name', 'brand', 'size', 'location', 'keepAtLeast', 'barcodes', 'lots',
-                                                   'photo', 'notes', 'homemade', 'createdAt', 'updatedAt', 'updatedBy'])
+                                                   'photo', 'notes', 'homemade', 'groupId', 'createdAt', 'updatedAt', 'updatedBy'])
           && request.resource.data.name is string
           && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120
           && request.resource.data.lots is list && request.resource.data.lots.size() <= 50
           && request.resource.data.barcodes is list && request.resource.data.barcodes.size() <= 20
+          // groupId links items that show as one line in the list (different brands of
+          // the same thing); it's just the id of whichever item started the group.
+          && (!('groupId' in request.resource.data) || request.resource.data.groupId == null
+              || (request.resource.data.groupId is string && request.resource.data.groupId.matches('^[A-Za-z0-9_-]{1,64}$')))
           && request.resource.data.updatedBy == request.auth.uid
           && request.resource.data.updatedAt == request.time;
       }
