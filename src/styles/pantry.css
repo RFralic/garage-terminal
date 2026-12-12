@@ -69,8 +69,14 @@
 .pt-row-qty b{font-size:20px;line-height:1.2}
 .pt-row-qty small{font-size:11px;color:var(--muted)}
 .pt-row.zero .pt-row-name{color:var(--muted)}
-.st-expired{color:#FF9A90}.st-soon{color:#F5C66A}.st-low{color:#FDBA74}.st-home{color:var(--violet)}
+.st-expired{color:#FF9A90}.st-soon{color:#F5C66A}.st-low{color:#FDBA74}.st-home{color:var(--violet)}.st-group{color:var(--blue)}
 .pt-empty{color:var(--muted);padding:18px 4px}
+
+/* grouping by brand: the "similar item" prompt on Add an item, and a group's member rows */
+.pt-group-card{display:flex;flex-direction:column;gap:8px;background:var(--bg);border:1px solid var(--blue);border-radius:10px;padding:12px}
+.pt-group-card>small{color:var(--blue);font:12px var(--mono)}
+.pt-group-row{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}
+.pt-group-row .pt-row-main{all:unset;flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;cursor:pointer}
 
 /* shopping */
 .pt-h2{font:600 12px var(--mono);letter-spacing:.06em;color:var(--muted);margin:18px 0 4px;text-transform:uppercase}

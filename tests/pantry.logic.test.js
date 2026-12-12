@@ -8,6 +8,7 @@ import {
   codeKey, findByCode, batchCode, batchFromCode, spacedCode, addMonths, daysBetween, fmtMDY, fmtMY, fmtShort,
   useByFor, sortLots, totalQty, useFromLots, addToLots, nextExpiry, expiryStatus, shortBy, lowItems,
   expiringItems, shoppingText, makeInviteCode, normalizeInvite, spacedInvite, parseSize, formatSize, SIZE_UNITS,
+  similarName, groupCandidates, groupMates, groupIdFor, planGroup, planUngroup, groupedRows,
 } from '../src/pantry/logic.js';
 import { code128cValues, code128cModules, code128cWidth, decodeModules, QUIET, _PATTERNS } from '../src/pantry/code128.js';
 
@@ -259,5 +260,53 @@ describe('Pantry: bulk scanning', () => {
     assert.deepEqual(p.add, []);
     assert.equal(p.create.length, 1);
     assert.deepEqual({ ...p.create[0] }, { name: 'Butter', brand: 'Land O Lakes', size: '1 lb', photo: '', notes: '', homemade: null, keepAtLeast: null, barcodes: ['333'], location: 'Fridge', lots: [{ qty: 4, expires: '' }] });
+  });
+});
+
+describe('Pantry: grouping by name (different brands)', () => {
+  const chobani = (extra = {}) => ({ id: 'a', name: 'Greek yogurt, plain', brand: 'Chobani', size: '32 oz', location: 'Fridge', barcodes: ['111'], lots: [{ qty: 2, expires: '2026-12-11' }], ...extra });
+  const fage = (extra = {}) => ({ id: 'b', name: 'greek yogurt,  PLAIN ', brand: 'Fage', size: '32 oz', location: 'Fridge', barcodes: ['222'], lots: [{ qty: 1, expires: '2026-12-15' }], ...extra });
+
+  test('same name (ignoring case and extra spaces), same place, different brand: a match', () => {
+    assert.ok(similarName(chobani(), fage()));
+    assert.deepEqual(groupCandidates([chobani(), fage()], chobani()).map((i) => i.id), ['b']);
+  });
+  test('not a match: a different place, no name, or actually the same thing', () => {
+    assert.ok(!similarName(chobani(), fage({ location: 'Pantry' })), 'different place');
+    assert.ok(!similarName(chobani({ name: '' }), fage({ name: '' })), 'no name');
+    assert.ok(!similarName(chobani(), chobani({ id: 'a' })), 'itself');
+    assert.ok(!similarName(chobani(), { id: 'c', name: 'Greek yogurt, plain', brand: 'Chobani', size: '32 oz', location: 'Fridge', barcodes: [] }), 'sameThing: merge, don\'t group');
+    assert.ok(!similarName(chobani(), { id: 'd', name: 'Greek yogurt, plain', barcodes: ['111'], location: 'Fridge' }), 'sameThing: shared barcode');
+  });
+  test('groupMates: itself and anything sharing its groupId', () => {
+    const items = [chobani({ groupId: 'a' }), fage({ groupId: 'a' }), { id: 'c', name: 'Milk', location: 'Fridge' }];
+    assert.deepEqual(groupMates(items, items[0]).map((i) => i.id), ['a', 'b']);
+    assert.deepEqual(groupMates(items, items[2]).map((i) => i.id), ['c'], 'not grouped: just itself');
+  });
+  test('groupIdFor and planGroup: the anchor\'s id starts the group; joining a group reuses it', () => {
+    assert.equal(groupIdFor(chobani()), 'a');
+    assert.equal(groupIdFor(chobani({ groupId: 'x' })), 'x');
+    assert.deepEqual(planGroup(chobani(), 'new1'), [{ id: 'new1', groupId: 'a' }, { id: 'a', groupId: 'a' }]);
+    assert.deepEqual(planGroup(chobani({ groupId: 'x' }), 'new1'), [{ id: 'new1', groupId: 'x' }], 'already grouped: just the new one');
+  });
+  test('planUngroup: clears groupId on every member of the group, nothing else', () => {
+    const items = [chobani({ groupId: 'a' }), fage({ groupId: 'a' }), { id: 'c', name: 'Milk', location: 'Fridge' }];
+    assert.deepEqual(planUngroup(items, 'a'), [{ id: 'a', groupId: null }, { id: 'b', groupId: null }]);
+    assert.deepEqual(planUngroup(items, 'nope'), []);
+  });
+  test('groupedRows: grouped items collapse into one row with the combined count and soonest expiry', () => {
+    const items = [chobani({ groupId: 'a' }), fage({ groupId: 'a' }), { id: 'c', name: 'Milk', location: 'Fridge', lots: [{ qty: 1, expires: '' }] }];
+    const rows = groupedRows(items);
+    assert.equal(rows.length, 2);
+    const group = rows.find((r) => r.kind === 'group');
+    assert.equal(group.name, 'Greek yogurt, plain');
+    assert.equal(group.qty, 3);
+    assert.equal(group.nextExpiry, '2026-12-11');
+    assert.deepEqual(group.members.map((m) => m.id).sort(), ['a', 'b']);
+    assert.deepEqual(rows.find((r) => r.kind === 'item').item.id, 'c');
+  });
+  test('groupedRows: nothing grouped stays one row per item, even with a similar name', () => {
+    const rows = groupedRows([chobani(), fage()]);
+    assert.ok(rows.every((r) => r.kind === 'item'), 'not grouped until a groupId says so');
   });
 });

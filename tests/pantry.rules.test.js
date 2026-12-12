@@ -113,6 +113,18 @@ describe('Pantry: items', () => {
     }
   });
 
+  test('groupId links items that show as one line in the list (different brands)', async () => {
+    // grouping: a member assigns a groupId to itself and to the item it's joining
+    await assertSucceeds(setDoc(P(as('ann'), 'items', 'i1'), item('ann', { groupId: 'i1' })));
+    await assertSucceeds(setDoc(P(as('ann'), 'items', 'i2'), item('ann', { groupId: 'i1' })));
+    // and clears it again to ungroup
+    await assertSucceeds(setDoc(P(as('ann'), 'items', 'i1'), item('ann', { groupId: null })));
+    // but it has to look like an id, and a viewer still can't write it
+    await assertFails(setDoc(P(as('ann'), 'items', 'i1'), item('ann', { groupId: 'has a space' })));
+    await assertFails(setDoc(P(as('ann'), 'items', 'i1'), item('ann', { groupId: 42 })));
+    await assertFails(setDoc(P(as('val'), 'items', 'i1'), item('val', { groupId: 'i1' })));
+  });
+
   test('every change is signed by whoever made it', async () => {
     await assertFails(setDoc(P(as('ann'), 'items', 'i1'), item('bob')));
     await assertFails(setDoc(P(as('ann'), 'items', 'i1'), { ...item('ann'), surprise: true }));

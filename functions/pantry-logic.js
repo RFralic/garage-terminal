@@ -181,6 +181,78 @@ export function planBulk(items, rows, location) {
   return plan;
 }
 
+// ---------- grouping by name (different brands of the same thing) ----------------
+// Two items with the same name but different brands (two kinds of plain Greek yogurt,
+// say) can be grouped: the pantry list shows them as one row with a combined count,
+// and opening it breaks the count down by brand. Grouping never merges the items
+// themselves — each keeps its own barcodes, lots and "keep at least" — and scanning a
+// barcode always changes just the one item it belongs to, never the group as a whole.
+// A group has no document of its own: every member just carries the same `groupId`,
+// the id of whichever member started the group.
+
+const normName = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Different items worth offering to group: same name, same place, not the very
+ * same thing (that's `sameThing`, which merges quantities instead of grouping). */
+export function similarName(a, b) {
+  return a.id !== b.id && a.location === b.location && !!normName(a.name) && normName(a.name) === normName(b.name) && !sameThing(a, b);
+}
+
+/** Existing items a new (or renamed) item could join as a group. */
+export function groupCandidates(items, probe) {
+  return items.filter((it) => similarName(it, probe));
+}
+
+/** Every item sharing `item`'s group, `item` included (just itself if it's not grouped). */
+export function groupMates(items, item) {
+  return item.groupId ? items.filter((it) => it.groupId === item.groupId) : [item];
+}
+
+/** The groupId to use when joining `anchor` (an existing item): its own group if it
+ * already has one, otherwise a new group keyed by its id. */
+export function groupIdFor(anchor) {
+  return anchor.groupId || anchor.id;
+}
+
+/**
+ * Firestore updates to group a freshly-saved item with `anchor`: [{ id, groupId }, …] —
+ * just the new item, plus the anchor too if it wasn't already in a group (so both end
+ * up sharing one groupId).
+ */
+export function planGroup(anchor, newItemId) {
+  const gid = groupIdFor(anchor);
+  const update = [{ id: newItemId, groupId: gid }];
+  if (!anchor.groupId) update.push({ id: anchor.id, groupId: gid });
+  return update;
+}
+
+/** Firestore updates to ungroup every member of `groupId`: each one's groupId cleared. */
+export function planUngroup(items, groupId) {
+  return items.filter((it) => it.groupId === groupId).map((it) => ({ id: it.id, groupId: null }));
+}
+
+/**
+ * Rolls a list of items (already filtered/searched) into display rows: items sharing
+ * a groupId collapse into one `{ kind: 'group', … }` row with the combined count;
+ * everything else is its own `{ kind: 'item', item }` row.
+ */
+export function groupedRows(items) {
+  const seen = new Set();
+  const rows = [];
+  for (const it of items) {
+    if (seen.has(it.id)) continue;
+    const mates = it.groupId ? items.filter((x) => x.groupId === it.groupId) : [it];
+    mates.forEach((m) => seen.add(m.id));
+    if (mates.length < 2) { rows.push({ kind: 'item', item: it }); continue; }
+    const dates = mates.map(nextExpiry).filter(Boolean).sort();
+    rows.push({
+      kind: 'group', groupId: it.groupId, name: it.name, location: it.location, members: mates,
+      qty: mates.reduce((s, m) => s + totalQty(m), 0), nextExpiry: dates[0] || '',
+    });
+  }
+  return rows;
+}
+
 // ---------- dates (plain "YYYY-MM-DD" strings, local calendar days) -------------
 
 const pad = (n) => String(n).padStart(2, '0');

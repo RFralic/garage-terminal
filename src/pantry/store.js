@@ -35,7 +35,7 @@ function queued(write) {
 /** Days an invite code works. */
 export const INVITE_DAYS = 7;
 
-const ITEM_KEYS = ['name', 'brand', 'size', 'location', 'keepAtLeast', 'barcodes', 'lots', 'photo', 'notes', 'homemade', 'createdAt'];
+const ITEM_KEYS = ['name', 'brand', 'size', 'location', 'keepAtLeast', 'barcodes', 'lots', 'photo', 'notes', 'homemade', 'groupId', 'createdAt'];
 function itemData(item, me) {
   const out = {};
   for (const k of ITEM_KEYS) if (item[k] !== undefined) out[k] = item[k];
@@ -175,6 +175,16 @@ export async function applyBulk(pid, me, plan) {
     await queued(b.commit());
   }
   return n;
+}
+
+/**
+ * Apply logic.js planGroup()/planUngroup(): [{ id, groupId }, …], one write.
+ * Grouping never touches an item's barcodes, lots or "keep at least".
+ */
+export async function applyGroupUpdates(pid, me, updates) {
+  const b = writeBatch(db);
+  for (const u of updates) b.update(doc(itemsCol(pid), u.id), { groupId: u.groupId, updatedBy: me.uid, updatedAt: serverTimestamp() });
+  await queued(b.commit());
 }
 
 export async function addBarcode(pid, me, itemId, code) {
