@@ -658,11 +658,13 @@ async function removeEngine(id){
 function showBanner(t){const b=$("#banner");b.textContent=t;b.hidden=!t}
 
 let currentUser=null, signedOut=false, unsub=null, FB=null, authErr="";
-/* A link like "?m=<record id>" (Job_Board's "Open in Logbook") opens that machine's Schedule & log. */
+/* A link like "?m=<record id>" (Job_Board's "Open in Logbook") opens that machine's Schedule & log;
+   "&tab=specs" opens its spec sheet instead (Garage Terminal's fleet unit page). */
 let linkTo=(()=>{try{return new URLSearchParams(location.search).get("m")}catch(e){return null}})();
+const linkTab=(()=>{try{return new URLSearchParams(location.search).get("tab")==="specs"?"specs":"log"}catch(e){return"log"}})();
 function openLinked(final){if(!linkTo)return;const e=engines.find(x=>x.id===linkTo&&kindOf(x)!=="part");
-  if(e){view={id:e.id,tab:"log"};listKind=kindOf(e);draft=null;editing=false;pendingDelete=false}
-  if(e||final){linkTo=null;try{const u=new URL(location.href);u.searchParams.delete("m");history.replaceState(history.state,"",u.pathname+u.search)}catch(x){}}}
+  if(e){view={id:e.id,tab:linkTab};listKind=kindOf(e);draft=null;editing=false;pendingDelete=false}
+  if(e||final){linkTo=null;try{const u=new URL(location.href);u.searchParams.delete("m");u.searchParams.delete("tab");history.replaceState(history.state,"",u.pathname+u.search)}catch(x){}}}
 async function init(){
   try{FB=await window.fbReady}catch(e){FB=null}
   if(!FB){goOffline("Couldn't connect to sync. Changes are kept on this device only for now.");return}
@@ -731,7 +733,7 @@ function renderSignIn(){
     <button class="ghost" id="localBtn">Use without an account (this device only)</button></section>`;
   $("#gBtn").onclick=signIn;$("#localBtn").onclick=useLocal;
 }
-function goOffline(msg){if(!offline){offline=true;engines=lsLoad();showBanner(msg);render()}}
+function goOffline(msg){if(!offline){offline=true;engines=lsLoad();openLinked(true);showBanner(msg);render()}}
 
 /* ---------- render ---------- */
 /* Phone back button: each screen (a list, a machine, a part) gets its own browser history entry, so Back goes to the
@@ -1318,6 +1320,8 @@ const leadWindow=s=>{const a=parseInt(s&&s.leadMin,10)||0,b=parseInt(s&&s.leadMa
    While it's set, parts you add, scan in or bulk scan are tagged to that machine. */
 let invFor=(()=>{try{return localStorage.getItem("inv-for")||""}catch(e){return""}})();
 function setInvFor(id){invFor=id||"";try{localStorage.setItem("inv-for",invFor)}catch(e){}}
+/* "?for=<record id>" opens the inventory showing only that machine's parts (Garage Terminal's fleet unit page → Parts). */
+{try{const u=new URL(location.href),f=u.searchParams.get("for");if(f){setInvFor(f);invFilter="All";invQuery="";u.searchParams.delete("for");history.replaceState(history.state,"",u.pathname+u.search)}}catch(e){}}
 const forName=()=>invFor?nameOf(invFor):null; // null once that machine is gone
 const tagFor=p=>{const n=forName();return n&&!allFits(p).includes(invFor)?{...p,fits:[...(p.fits||[]),invFor]}:p};
 const isPart=e=>kindOf(e)==="part";

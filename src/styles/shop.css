@@ -462,3 +462,6 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 .fl-printpanel { gap: 10px; border-color: var(--accent); }
 .fl-qrprev { display: flex; justify-content: center; }
 .fl-qrimg { width: 100%; max-width: 260px; height: auto; border-radius: 6px; background: #fff; border: 1px solid var(--line); }
+/* Fleet unit page: its spec sheet, parts and maintenance log in the Logbook */
+.fl-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 12px; }
+.fl-links .sh-btn { min-width: 0; padding-left: 6px; padding-right: 6px; justify-content: center; text-align: center; }

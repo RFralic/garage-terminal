@@ -220,10 +220,11 @@ function openFrame(name, src, label) {
   show(name);
   frameFor(name).src = src;
   frameBar();
-  if (frameBack && name === 'machines') $('shTitle').textContent = 'Maintenance log';
+  if (frameBack && name === 'machines') $('shTitle').textContent = /[?&]tab=specs/.test(src) ? 'Spec sheet' : 'Maintenance log';
+  if (frameBack && name === 'parts') $('shTitle').textContent = 'Parts';
 }
 function frameBar() {
-  for (const n of ['jobs', 'machines']) {
+  for (const n of ['jobs', 'machines', 'parts']) {
     const box = $('p-' + n);
     let bar = box.querySelector('.sh-framebar');
     if (!frameBack || frameBack.name !== n) { if (bar) bar.remove(); continue; }
@@ -511,7 +512,10 @@ initFleet({
   records: () => records,
   show: (t) => show(t),
   // the unit in the Logbook (specs, service log, parts); '' = the machine list, to add one
-  openMachine: (id, label) => openFrame('machines', FRAMES.machines + (id ? '&m=' + encodeURIComponent(id) : ''), label),
+  // a machine's page in the Logbook: tab 'log' (the maintenance log, the default) or 'specs' (the spec sheet)
+  openMachine: (id, label, which) => openFrame('machines', FRAMES.machines + (id ? '&m=' + encodeURIComponent(id) + (which === 'specs' ? '&tab=specs' : '') : ''), label),
+  // the inventory showing only the parts for one machine (the Logbook's "Show parts for")
+  openParts: (id, label) => openFrame('parts', FRAMES.parts + (id ? '&for=' + encodeURIComponent(id) : ''), label),
   changed: () => { renderHome(); if (tab === 'settings' && !teamEdit) renderSettings(); },
   // who's using the app ('owner', or their member id + role) and the people units can be assigned to
   me: () => (shopOf ? { id: shopOf.memberId, role: shopOf.role, perms: { ...(ROLES[shopOf.role] || ROLES.tech).perms, ...(shopOf.perms || {}) } } : { id: 'owner', role: 'owner', perms: {} }),
