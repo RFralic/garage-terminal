@@ -5,7 +5,7 @@
 // What goes (account-plan.js lists every path; tests/account-delete.test.js checks it):
 //   - their sign-in (Firebase Authentication)
 //   - everything under logbook/{uid} (machines, parts, jobs, customers, settings, clock),
-//     homeprojects/{uid}, repclock/{uid}, and their shop shops/{uid} with its members
+//     homeprojects/{uid}, cutlist/{uid}, repclock/{uid}, and their shop shops/{uid} with its members
 //   - their own docs: emails and statuses, seen, interest, forum profile + handle, BBS membership,
 //     keys and reads
 //   - shop invites they sent or that were waiting for them; their membership in anyone's shop

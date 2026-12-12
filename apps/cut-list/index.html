@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<!--
+  Cut List, served at /apps/cut-list. A free reference app styled like Fuel Mix and Oil Additive.
+  Math in src/cutlist/calc.js; page code in src/pages/cutlist.js.
+  Wood (lumber and 4×8 sheet goods) and metal (tube, angle, flat bar, pipe, channel, bar):
+  what to buy, where to cut, a scrap pile of offcuts to use first, and Save to a Home Project.
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cut List · Garage Terminal</title>
+<meta name="description" content="Free cut list calculator for lumber, plywood, square tube, angle iron and flat bar: how many sticks or sheets to buy, where to make each cut, and what's left over.">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&family=IBM+Plex+Sans+Condensed:wght@400;600;700&display=swap">
+<style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}[hidden]:not([hidden=until-found i]){display:none!important}</style>
+<style>
+:root{
+  --bg:#eef1f3; --panel:#ffffff; --ink:#18222b; --muted:#5b6872; --line:#d3d9de;
+  --accent:#1d5ea8; --accent-soft:#e2ecf7; --hi:#fff3c4; --hi-ink:#6b4d00; --warn:#9a5b00; --warn-soft:#fdf1dc; --ok:#1f7a4a; --ok-soft:#e1f3e8;
+  --wood1:#e3b567; --wood2:#c98f3e; --wood3:#f0d59a; --wood4:#b5793a; --wood5:#e9c486; --wood6:#d6a453;
+  --steel1:#8fb3d9; --steel2:#5f8dbf; --steel3:#c7d6e6; --steel4:#4a77a8; --steel5:#a9c4e2; --steel6:#7aa1cb;
+  --part-ink:#231707; --scrap:#c9d0d6; --scrap2:#e3e7ea;
+  --f-display:"IBM Plex Sans Condensed","Arial Narrow",Arial,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12171c; --panel:#1a2128; --ink:#e4e9ed; --muted:#93a0aa; --line:#2c3640;
+  --accent:#6aa6ec; --accent-soft:#1e2d3e; --hi:#3a3216; --hi-ink:#f0cf6e; --warn:#e8b25c; --warn-soft:#2e2615; --ok:#6fcf97; --ok-soft:#173225;
+  --scrap:#2a313b; --scrap2:#1d232b; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12171c; --panel:#1a2128; --ink:#e4e9ed; --muted:#93a0aa; --line:#2c3640;
+  --accent:#6aa6ec; --accent-soft:#1e2d3e; --hi:#3a3216; --hi-ink:#f0cf6e; --warn:#e8b25c; --warn-soft:#2e2615; --ok:#6fcf97; --ok-soft:#173225;
+  --scrap:#2a313b; --scrap2:#1d232b; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-display);font-size:15px;line-height:1.4;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:960px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header h1{margin:0;font-size:1.9rem;font-weight:700;letter-spacing:-.01em}
+header p{margin:4px 0 0;color:var(--muted);max-width:62ch}
+.lbl{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+.gt-back{align-self:flex-start;display:inline-flex;align-items:center;min-height:44px;font:600 .9rem var(--f-mono);color:var(--accent);text-decoration:none}
+.gt-back:hover{text-decoration:underline}
+button,select,input{font-family:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.card h2{margin:0;font-size:1.15rem}
+.note{font-size:.9rem;color:var(--muted);margin:0}
+.opt{display:flex;flex-direction:column;gap:6px;min-width:0}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px;max-width:340px}
+.seg button{font:700 1rem var(--f-display);border:0;background:transparent;color:var(--muted);padding:6px 12px;border-radius:5px;cursor:pointer;min-height:44px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--panel)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:600 .92rem var(--f-mono);border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:6px 12px;border-radius:999px;cursor:pointer;min-height:44px}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--panel)}
+.chip.txt{font-family:var(--f-display);font-size:.95rem}
+.actual{font-size:.88rem;color:var(--muted);margin:0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.sel,.inp{font:600 1rem var(--f-display);padding:8px 10px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;min-width:0;min-height:46px}
+.inp.m{font-family:var(--f-mono)}
+.sel:focus,.inp:focus{outline:none;border-color:var(--accent)}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.check input{width:20px;height:20px;accent-color:var(--accent);flex:none}
+.check small{display:block;color:var(--muted);font-size:.85rem}
+
+/* cuts */
+.cuts{display:flex;flex-direction:column;gap:8px}
+.cuthead,.cut{display:grid;gap:6px;align-items:center;grid-template-columns:minmax(0,1fr) 56px 96px 44px}
+.cuts.sheet .cuthead,.cuts.sheet .cut{grid-template-columns:minmax(0,1fr) 56px 76px 76px 44px}
+.cuts.metal .cuthead,.cuts.metal .cut{grid-template-columns:minmax(0,1fr) 56px 96px 44px}
+.cuthead{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.cut .inp{min-height:44px;padding:6px 8px}
+.cut .inp.n{text-align:center;font-family:var(--f-mono)}
+.cut .inp.bad{border-color:var(--warn)}
+.cut .angle{grid-column:1 / -2}
+.cuts.metal .cut{row-gap:4px}
+.rm{width:44px;height:44px;border:0;background:none;color:var(--muted);font-size:1.4rem;cursor:pointer;border-radius:8px}
+.rm:hover{color:var(--warn);background:var(--bg)}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{font:600 .95rem var(--f-display);border:1px solid var(--accent);background:var(--panel);color:var(--accent);padding:8px 14px;border-radius:8px;cursor:pointer;min-height:44px}
+.btn.solid{background:var(--accent);color:var(--panel)}
+.btn.dash{border-style:dashed}
+.btn.quiet{border-color:var(--line);color:var(--muted)}
+.btn:disabled{opacity:.6;cursor:default}
+.hint{font:400 .82rem var(--f-mono);color:var(--muted)}
+
+/* result */
+.buy{background:var(--ok-soft);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.buy .big{font:700 1.7rem var(--f-mono);line-height:1.15;color:var(--ok);overflow-wrap:anywhere}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px;margin-top:4px}
+.stats div{display:flex;flex-direction:column}
+.stats b{font:700 1.15rem var(--f-mono)}
+.stats span{font-size:.82rem;color:var(--muted)}
+.alt{margin:0;font-size:.95rem}
+.alt b{font-family:var(--f-mono)}
+.warnbox{padding:10px 12px;background:var(--warn-soft);color:var(--warn);border-radius:8px;font-size:.95rem;margin:0}
+.sticks{display:flex;flex-direction:column;gap:12px}
+.stick{display:flex;flex-direction:column;gap:4px}
+.stick .top{display:flex;justify-content:space-between;gap:8px;font-weight:600;flex-wrap:wrap}
+.stick .top span:last-child{font:600 .85rem var(--f-mono);color:var(--muted)}
+.stick .top .keepit{color:var(--ok)}
+.bar{display:flex;gap:1px;height:40px;border-radius:6px;overflow:hidden;background:var(--line)}
+.bar .p{display:flex;align-items:center;justify-content:center;font:700 .8rem var(--f-mono);color:var(--part-ink);min-width:0;overflow:hidden;white-space:nowrap;padding:0 2px}
+.bar .p.m45l{clip-path:polygon(9px 0,100% 0,100% 100%,0 100%)}
+.bar .p.m45r{clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%)}
+.bar .p.m45b{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%)}
+.bar .s{background:repeating-linear-gradient(135deg,var(--scrap) 0 4px,var(--scrap2) 4px 8px);min-width:0}
+.bar .k{background:var(--ok-soft);border:2px dashed var(--ok);color:var(--ok);display:flex;align-items:center;justify-content:center;font:600 .8rem var(--f-display);min-width:0;overflow:hidden;white-space:nowrap}
+.cutlist{margin:0;padding:0;list-style:none;font:.85rem var(--f-mono);color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 12px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.88rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:14px;height:14px;border-radius:3px;display:inline-block}
+.sheets{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,260px));gap:16px}
+.sheetbox{display:flex;flex-direction:column;gap:4px;font-weight:600}
+.sheetbox svg{width:100%;height:auto;border-radius:4px;background:repeating-linear-gradient(135deg,var(--scrap) 0 4px,var(--scrap2) 4px 8px)}
+.sheetbox span{font:600 .82rem var(--f-mono);color:var(--muted)}
+.miss{color:var(--muted);margin:0}
+
+/* scrap pile */
+.pile{display:flex;flex-direction:column;gap:6px}
+.drop{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 44px;gap:8px;align-items:center;padding:6px 6px 6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.drop b{font:700 .95rem var(--f-mono);overflow-wrap:anywhere}
+.drop span{font:600 .95rem var(--f-mono)}
+.drop small{color:var(--muted);font:400 .8rem var(--f-display)}
+.addrow{display:grid;grid-template-columns:minmax(0,1fr) 110px 60px;gap:8px}
+.addrow.sheet{grid-template-columns:minmax(0,1fr) 74px 74px 56px}
+.okmsg{margin:0;color:var(--ok);background:var(--ok-soft);padding:8px 10px;border-radius:8px;font-size:.95rem}
+.errmsg{margin:0;color:var(--warn);font-size:.92rem}
+.foot{display:flex;flex-direction:column;gap:6px;font-size:.88rem;color:var(--muted)}
+.foot b{color:var(--ink)}
+
+@media (max-width:420px){
+  .cuthead,.cut{grid-template-columns:minmax(0,1fr) 50px 84px 40px}
+  .cuts.sheet .cuthead,.cuts.sheet .cut{grid-template-columns:minmax(0,1fr) 42px 74px 74px 36px}
+  .cuts.sheet .cut .inp.n{font-size:.92rem;padding:6px 4px}
+  .cuts.sheet .rm{width:36px}
+  .cuts.metal .cuthead,.cuts.metal .cut{grid-template-columns:minmax(0,1fr) 50px 84px 40px}
+  .rm{width:40px}
+  .addrow{grid-template-columns:minmax(0,1fr) 92px 52px}
+  .addrow.sheet{grid-template-columns:minmax(0,1fr) 64px 64px 48px}
+}
+
+/* print: just the answer */
+@media print{
+  body{background:#fff;color:#000;padding:0}
+  .gt-back,#pick,#cutsCard,#pileCard,#saveCard,.noprint,.foot{display:none!important}
+  .card{border:0;padding:0}
+  .bar{border:1px solid #000}
+  .bar .s{background:#fff}
+}
+</style>
+<script type="module" src="/src/pages/cutlist.js"></script>
+<!-- Inside the shop app (garageterminal.com/shop, ?shop=1): the app has its own way back, so hide the site link -->
+<script>if(/[?&]shop=1(&|$)/.test(location.search))document.documentElement.classList.add('shop')</script>
+<style>.shop .gt-back{display:none!important}</style>
+<script type="module" src="/src/lib/pageview.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <a class="gt-back" href="/#apps">&lt; garage_terminal</a>
+
+  <header>
+    <h1>Cut List</h1>
+    <p>Pick the material, type the cuts you need, and see how many sticks or sheets to buy, where to cut each one, and what's left over. Lumber, plywood, square tube, angle iron and more.</p>
+  </header>
+
+  <section class="card" id="pick" aria-label="Material">
+    <div class="seg" role="group" aria-label="Wood or metal">
+      <button type="button" data-type="wood" aria-pressed="true">Wood</button>
+      <button type="button" data-type="metal" aria-pressed="false">Metal</button>
+    </div>
+    <div id="matBox" class="opt"></div>
+    <div class="grid2" id="stockBox"></div>
+  </section>
+
+  <section class="card" id="cutsCard" aria-label="Cuts you need">
+    <h2>Cuts you need</h2>
+    <div id="cuts"></div>
+    <div class="btnrow">
+      <button type="button" class="btn dash" id="addCut">+ Add a cut</button>
+      <button type="button" class="btn quiet" id="clearCuts">Clear</button>
+      <span class="hint" id="cutHint">inches · 34 1/2, 2' 10", 900mm all work</span>
+    </div>
+    <label class="check" id="useScrapRow"><input type="checkbox" id="useScrap"><span><span id="useScrapText">Use my scrap pile first</span><small id="useScrapSub"></small></span></label>
+  </section>
+
+  <section class="card" id="result" aria-label="Your cut list" aria-live="polite"></section>
+
+  <section class="card" id="saveCard" aria-label="Save to a Home Project" hidden></section>
+
+  <section class="card" id="pileCard" aria-label="Scrap pile"></section>
+
+  <div class="foot">
+    <span><b>Blade width (kerf):</b> every cut eats a little wood or steel. It's counted after each piece, so the pieces come out at the length you typed.</span>
+    <span><b>Measure twice:</b> lumber isn't always straight or square on the ends. Trim an inch off a rough end before your first cut.</span>
+    <span><b>Miter cuts</b> are measured to the long point and laid out like square cuts, so there's a little extra to spare.</span>
+  </div>
+</div>
+</body>
+</html>
