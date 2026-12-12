@@ -583,6 +583,11 @@ function unitHtml(r) {
   return `<div class="fl-unitpage">
     <button type="button" class="sh-linkbtn fl-back" data-fback>‹ All units</button>
     <div class="fl-head">${unitChip(r, true)}<div style="min-width:0"><h2>${esc(nameOf(r))}</h2>${kindLine ? `<span class="sh-sub">${esc(kindLine)}</span>` : ''}</div></div>
+    <div class="fl-links" role="group" aria-label="This unit in the Logbook">
+      <button type="button" class="sh-btn ghost" data-fsheet="specs">Spec sheet</button>
+      <button type="button" class="sh-btn ghost" data-fsheet="parts">Parts</button>
+      <button type="button" class="sh-btn ghost" data-fsheet="log">Maintenance log</button>
+    </div>
     ${down ? `<div class="sh-card fl-downcard" style="cursor:default"><span style="flex:1"><b>Out of service</b><span class="sh-sub">${esc(r.down.note || 'No reason given')} · since ${esc(ago(r.down.at))}</span></span><button type="button" class="sh-btn ghost" data-fup>Back in service</button></div>` : ''}
 
     ${!hasMeter(r) ? `<div class="sh-card fl-readform" style="cursor:default"><span class="fl-k">${r.kind === 'vehicle' ? 'Miles' : 'Hours'}</span><b class="fl-big" style="font-size:1.3rem">${r.kind === 'vehicle' ? 'No odometer' : 'No hour meter'}</b><span class="sh-sub">Services go by months, and nobody is asked for readings. Change it in the Logbook (Edit).</span></div>` : `<form class="sh-card fl-readform" data-fread="${esc(r.id)}" style="cursor:default">
@@ -695,6 +700,13 @@ function onUnitsClick(e) {
   if (t('[data-fback]')) { openId = ''; renderUnits(); return; }
   if (t('[data-fkind]')) { kindPick = t('[data-fkind]').dataset.fkind; renderUnits(); return; }
   if (t('[data-fadd]')) { ctx.openMachine(''); return; }
+  if (t('[data-fsheet]')) {
+    // the unit's spec sheet or maintenance log in the Logbook, or the parts on the shelf for it
+    const r = units().find((x) => x.id === openId), label = r ? r.unit || nameOf(r) : '';
+    const which = t('[data-fsheet]').dataset.fsheet;
+    if (which === 'parts') ctx.openParts(openId, label); else ctx.openMachine(openId, label, which);
+    return;
+  }
   if (t('[data-flogbook]')) { const r = units().find((x) => x.id === openId); ctx.openMachine(openId, r ? r.unit || nameOf(r) : ''); return; }
   if (t('[data-fassign]') && canManage()) {
     const pid = t('[data-fassign]').dataset.fassign;
