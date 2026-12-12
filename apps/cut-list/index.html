@@ -70,17 +70,20 @@ button,select,input{font-family:inherit}
 .check input{width:20px;height:20px;accent-color:var(--accent);flex:none}
 .check small{display:block;color:var(--muted);font-size:.85rem}
 
-/* cuts */
-.cuts{display:flex;flex-direction:column;gap:8px}
-.cuthead,.cut{display:grid;gap:6px;align-items:center;grid-template-columns:minmax(0,1fr) 56px 96px 44px}
-.cuts.sheet .cuthead,.cuts.sheet .cut{grid-template-columns:minmax(0,1fr) 56px 76px 76px 44px}
-.cuts.metal .cuthead,.cuts.metal .cut{grid-template-columns:minmax(0,1fr) 56px 96px 44px}
-.cuthead{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
-.cut .inp{min-height:44px;padding:6px 8px}
+/* cuts: one small card per cut */
+.cuts{display:flex;flex-direction:column;gap:10px}
+.cut{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.cut .l1{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,130px) 40px;gap:6px;align-items:center}
+.cut .l2{display:grid;gap:6px;align-items:end;grid-template-columns:58px minmax(0,1fr)}
+.cut .l2.metal{grid-template-columns:58px minmax(0,1fr) minmax(0,1fr)}
+.cut .l2.sheet{grid-template-columns:58px minmax(0,1fr) minmax(0,1fr)}
+.cut .f{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cut .f > span{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.cut .inp,.cut .sel{min-height:44px;padding:6px 8px;background:var(--panel)}
+.cut .sel{font-size:.92rem}
 .cut .inp.n{text-align:center;font-family:var(--f-mono)}
 .cut .inp.bad{border-color:var(--warn)}
-.cut .angle{grid-column:1 / -2}
-.cuts.metal .cut{row-gap:4px}
+.cut .sel.matsel{font-family:var(--f-mono);font-weight:700}
 .rm{width:44px;height:44px;border:0;background:none;color:var(--muted);font-size:1.4rem;cursor:pointer;border-radius:8px}
 .rm:hover{color:var(--warn);background:var(--bg)}
 .btnrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -98,6 +101,15 @@ button,select,input{font-family:inherit}
 .stats div{display:flex;flex-direction:column}
 .stats b{font:700 1.15rem var(--f-mono)}
 .stats span{font-size:.82rem;color:var(--muted)}
+.buyl{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px}
+.buyl li{font:700 1.35rem var(--f-mono);color:var(--ok);line-height:1.25;overflow-wrap:anywhere}
+.buyl li small{font:600 .9rem var(--f-display);color:var(--muted)}
+.have{margin:0;font-size:.95rem}
+.have b{font-family:var(--f-mono)}
+.group{display:flex;flex-direction:column;gap:12px;padding-top:12px;border-top:1px solid var(--line)}
+.group h3{margin:0;font-size:1.1rem;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.group h3 span{font:600 .85rem var(--f-mono);color:var(--muted)}
+.lens{display:flex;flex-wrap:wrap;gap:6px}
 .alt{margin:0;font-size:.95rem}
 .alt b{font-family:var(--f-mono)}
 .warnbox{padding:10px 12px;background:var(--warn-soft);color:var(--warn);border-radius:8px;font-size:.95rem;margin:0}
@@ -137,12 +149,6 @@ button,select,input{font-family:inherit}
 .foot b{color:var(--ink)}
 
 @media (max-width:420px){
-  .cuthead,.cut{grid-template-columns:minmax(0,1fr) 50px 84px 40px}
-  .cuts.sheet .cuthead,.cuts.sheet .cut{grid-template-columns:minmax(0,1fr) 42px 74px 74px 36px}
-  .cuts.sheet .cut .inp.n{font-size:.92rem;padding:6px 4px}
-  .cuts.sheet .rm{width:36px}
-  .cuts.metal .cuthead,.cuts.metal .cut{grid-template-columns:minmax(0,1fr) 50px 84px 40px}
-  .rm{width:40px}
   .addrow{grid-template-columns:minmax(0,1fr) 92px 52px}
   .addrow.sheet{grid-template-columns:minmax(0,1fr) 64px 64px 48px}
 }
@@ -168,7 +174,7 @@ button,select,input{font-family:inherit}
 
   <header>
     <h1>Cut List</h1>
-    <p>Pick the material, type the cuts you need, and see how many sticks or sheets to buy, where to cut each one, and what's left over. Lumber, plywood, square tube, angle iron and more.</p>
+    <p>Type all the cuts you need and get a shopping list (which sizes and lengths to buy, for the least waste) and a board-by-board cut list. Lumber, plywood, square tube, angle iron and more.</p>
   </header>
 
   <section class="card" id="pick" aria-label="Material">
@@ -177,12 +183,14 @@ button,select,input{font-family:inherit}
       <button type="button" data-type="metal" aria-pressed="false">Metal</button>
     </div>
     <div id="matBox" class="opt"></div>
+    <p class="note" id="setFor" hidden></p>
     <div class="grid2" id="stockBox"></div>
   </section>
 
   <section class="card" id="cutsCard" aria-label="Cuts you need">
     <h2>Cuts you need</h2>
-    <div id="cuts"></div>
+    <p class="note">Type every cut for the job and give each one its size. The Cut List picks the board lengths that waste the least.</p>
+    <div id="cuts" class="cuts"></div>
     <div class="btnrow">
       <button type="button" class="btn dash" id="addCut">+ Add a cut</button>
       <button type="button" class="btn quiet" id="clearCuts">Clear</button>

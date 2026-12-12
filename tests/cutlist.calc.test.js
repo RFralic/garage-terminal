@@ -1,7 +1,7 @@
 // Cut List: the math. Pure logic, no emulator needed.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLen, fmtIn, fmtFtIn, fmtStock, packSticks, packSheets, material, weightLb, MATERIALS } from '../src/cutlist/calc.js';
+import { parseLen, fmtIn, fmtFtIn, fmtStock, packSticks, bestSticks, packSheets, material, weightLb, MATERIALS } from '../src/cutlist/calc.js';
 
 const near = (a, b, tol = 0.001) => assert.ok(Math.abs(a - b) <= tol, `got ${a}, want ${b}`);
 
@@ -134,5 +134,52 @@ describe('Cut List materials', () => {
     near(material('fb14-2').lbft, 1.7, 0.01);    // 1/4 x 2 flat 1.70 lb/ft
     near(weightLb(material('sq2-14'), 240), 43.4, 0.3);
     assert.equal(weightLb(material('2x4'), 96), 0);
+  });
+});
+
+describe('Cut List best lengths', () => {
+  const lumber = [96, 120, 144, 168, 192];
+  const bench = [{ len: 60, qty: 2, label: 'Top rails' }, { len: 34.5, qty: 4, label: 'Legs' }, { len: 22.5, qty: 6, label: 'Shelf supports' }];
+  const fits = (r, kerf) => { for (const s of r.sticks) assert.ok(s.cuts.reduce((t, c) => t + c.len, 0) + (s.cuts.length - 1) * kerf <= s.len + 1e-9, 'overfull'); };
+
+  test('workbench buys less than five 8 ft boards', () => {
+    const r = bestSticks({ pieces: bench, stocks: lumber, kerf: 0.125 });
+    fits(r, 0.125);
+    assert.equal(r.sticks.reduce((n, s) => n + s.cuts.length, 0), 12);
+    assert.ok(r.newLen < 480, `bought ${r.newLen}`);
+    assert.ok(r.newLen >= 393);
+    assert.equal(r.buy.reduce((n, b) => n + b.n, 0), r.newCount);
+  });
+
+  test('picks the length that fits best', () => {
+    // three 39 7/8" pieces: one 10 ft board (120 = 3 × 39 7/8 + 2 kerfs + a hair), not two 8 ft
+    const r = bestSticks({ pieces: [{ len: 39.875, qty: 3 }], stocks: lumber, kerf: 0.125 });
+    assert.deepEqual(r.buy, [{ len: 120, n: 1 }]);
+    // a 15 ft piece needs a 16 ft board
+    const r2 = bestSticks({ pieces: [{ len: 180, qty: 1 }], stocks: lumber, kerf: 0.125 });
+    assert.deepEqual(r2.buy, [{ len: 192, n: 1 }]);
+  });
+
+  test('only the lengths you can buy', () => {
+    const r = bestSticks({ pieces: [{ len: 39.875, qty: 3 }], stocks: [96], kerf: 0.125 });
+    assert.deepEqual(r.buy, [{ len: 96, n: 2 }]);
+    const r2 = bestSticks({ pieces: [{ len: 100, qty: 1 }], stocks: [96], kerf: 0 });
+    assert.equal(r2.tooLong.length, 1);
+  });
+
+  test('boards you bought are used before buying more', () => {
+    const r = bestSticks({ pieces: bench, stocks: lumber, kerf: 0.125, drops: [{ id: 'b:120', len: 120, qty: 4, src: 'bought' }] });
+    fits(r, 0.125);
+    assert.equal(r.newCount, 0);
+    assert.ok(r.sticks.every((s) => s.src === 'bought'));
+    assert.ok(r.dropsUsed['b:120'] <= 4);
+  });
+
+  test('big counts stay quick', () => {
+    const t = Date.now();
+    const r = bestSticks({ pieces: [{ len: 17.25, qty: 60 }, { len: 31, qty: 40 }, { len: 46.5, qty: 25 }], stocks: [240, 288, 120, 96, 72, 48, 36], kerf: 0.0625 });
+    fits(r, 0.0625);
+    assert.equal(r.sticks.reduce((n, s) => n + s.cuts.length, 0), 125);
+    assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
   });
 });

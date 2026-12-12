@@ -1,8 +1,15 @@
 // Cut List page (apps/cut-list). Free, works signed out.
 //
-// Pick Wood or Metal and a material, type the cuts (what it's for, how many, how long), and the
-// answer shows what to buy and a stick-by-stick (or sheet-by-sheet) layout with the scrap at the
-// end. Math in src/cutlist/calc.js. Choices and cuts are remembered on this device (gt-cutlist).
+// Pick Wood or Metal, then type every cut for the job, each with its own size (2×4, 2×6, ¾ ply,
+// 2" square tube…), how many and how long. The answer is one shopping list (which sizes and which
+// lengths to buy) and a board-by-board (or sheet-by-sheet) cut list for each size. Math in
+// src/cutlist/calc.js. Choices and cuts are remembered on this device (gt-cutlist).
+//
+// Lengths: "Best mix" (the default) picks the lengths that buy the least wood or steel, from the
+// lengths you tick as ones you can buy; or pick one length for a size.
+//
+// "I bought these" keeps what you bought (S.bought) so the cut list is laid out on your boards
+// after the trip to the store, and only asks for more if you add cuts.
 //
 // Scrap pile: offcuts worth keeping (at least `keep` inches, 12 by default), used before new
 // stock when "Use my scrap pile first" is on. Signed out it's kept on this device
@@ -10,14 +17,14 @@
 // pieces from this device are moved to the account the first time.
 //
 // Save to a Home Project (signed in): adds a task to one of your Home Projects projects or rooms
-// (homeprojects/{uid}/projects/{id}, the app's own format): the stick-by-stick cuts as to-dos, the
-// stock on its shopping list, the layout in its notes, and an "Open in Cut List" link (?c=...).
+// (homeprojects/{uid}/projects/{id}, the app's own format): the cuts as to-dos, what to buy on its
+// shopping list, the layout in its notes, and an "Open in Cut List" link (?c=...).
 import { collection, getDocs, getDoc, doc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase.js';
 import { watchSession, signIn } from '../lib/session.js';
 import {
   WOOD, METAL, SHAPES, MATERIALS, KERFS, material, parseLen, fmtIn, fmtFtIn, fmtStock,
-  packSticks, packSheets, weightLb,
+  packSticks, bestSticks, packSheets, weightLb,
 } from '../cutlist/calc.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,32 +33,49 @@ const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toStrin
 const SHOP = new URLSearchParams(location.search).get('shop') === '1';
 const money = (v) => '$' + (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/, '');
 const qtyOf = (v) => { const n = Math.floor(+String(v ?? '').trim()); return n > 0 && n <= 999 ? n : NaN; };
+const num = (v) => parseFloat(String(v ?? '').replace(/[$,\s]/g, ''));
 
 // ---------- state ---------------------------------------------------------------------------
 
-const blankCut = () => ({ id: newId(), label: '', qty: '1', len: '', w: '', h: '', angle: '' });
 const S = {
-  type: 'wood', wood: '2x4', metal: 'sq2-14', stock: {}, kerf: { wood: 0.125, metal: 0.0625 },
-  price: {}, grain: false, useScrap: true, keep: 12, cuts: {},
+  type: 'wood', wood: '2x4', metal: 'sq2-14', stock: {}, allow: {}, kerf: { wood: 0.125, metal: 0.0625 },
+  ppf: {}, price: {}, grain: false, useScrap: true, keep: 12, cuts: {}, bought: {},
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem('gt-cutlist') || '{}')); } catch { /* fine */ }
 if (S.type !== 'metal') S.type = 'wood';
 if (!WOOD.some((m) => m.key === S.wood)) S.wood = '2x4';
 if (!METAL.some((m) => m.key === S.metal)) S.metal = 'sq2-14';
 if (!(S.keep >= 0)) S.keep = 12;
+for (const k of ['stock', 'allow', 'ppf', 'price', 'cuts', 'bought']) if (!S[k] || typeof S[k] !== 'object') S[k] = {};
 const save = () => { try { localStorage.setItem('gt-cutlist', JSON.stringify(S)); } catch { /* fine */ } };
 
-const mat = () => material(S[S.type]);
-const listKey = () => S.type + mat().kind; // woodstick, woodsheet, metalstick
+const blankCut = (mat) => ({ id: newId(), mat, label: '', qty: '1', len: '', w: '', h: '', angle: '' });
+const def = () => material(S[S.type]); // the size new cuts get, and whose settings are shown
+const ofType = (t) => (t === 'metal' ? METAL : WOOD);
+
+// one list of cuts per Wood / Metal, each cut with its own size (older saves had one list per kind)
+for (const t of ['wood', 'metal']) {
+  if (Array.isArray(S.cuts[t])) continue;
+  const rows = [];
+  for (const kind of ['stick', 'sheet']) {
+    const old = S.cuts[t + kind];
+    if (!Array.isArray(old)) continue;
+    const d = material(S[t]);
+    const mat = d && d.kind === kind ? d.key : ofType(t).find((m) => m.kind === kind)?.key;
+    for (const r of old) if (mat && (r.len || r.w || r.h || r.label)) rows.push({ ...blankCut(mat), ...r, mat });
+    delete S.cuts[t + kind];
+  }
+  S.cuts[t] = rows;
+}
 const cuts = () => {
-  const k = listKey();
-  if (!Array.isArray(S.cuts[k]) || !S.cuts[k].length) S.cuts[k] = [blankCut()];
-  return S.cuts[k];
+  const l = S.cuts[S.type];
+  for (const r of l) if (!material(r.mat) || material(r.mat).type !== S.type) r.mat = def().key;
+  if (!l.length) l.push(blankCut(def().key));
+  return l;
 };
-const stockOf = (m) => {
-  const v = +S.stock[m.key];
-  return v > 0 ? v : m.stocks[0];
-};
+
+const autoLen = (m) => S.stock[m.key] === undefined || S.stock[m.key] === 'auto';
+const allowed = (m) => { const a = (S.allow[m.key] || []).filter((x) => m.stocks.includes(x)); return a.length ? a : m.stocks; };
 const kerfOf = () => (KERFS[S.type].some(([v]) => v === S.kerf[S.type]) ? S.kerf[S.type] : KERFS[S.type][0][0]);
 
 // opened from a saved job's "Open in Cut List" link
@@ -59,12 +83,18 @@ try {
   const c = new URLSearchParams(location.search).get('c');
   if (c) {
     const j = JSON.parse(decodeURIComponent(escape(atob(c.replace(/-/g, '+').replace(/_/g, '/')))));
-    const m = material(j.m);
-    if (m) {
-      S.type = m.type; S[m.type] = m.key;
-      if (j.s > 0 && m.kind === 'stick') S.stock[m.key] = j.s;
-      if (typeof j.k === 'number') S.kerf[m.type] = j.k;
-      S.cuts[m.type + m.kind] = (j.p || []).slice(0, 200).map((p) => ({ ...blankCut(), label: String(p[0] || ''), qty: String(p[1] || 1), len: p[2] ? String(p[2]) : '', w: p[3] ? String(p[3]) : '', h: p[4] ? String(p[4]) : '', angle: p[5] || '' }));
+    const first = material(j.m || (j.p && j.p[0] && j.p[0][6]));
+    if (first) {
+      const t = first.type;
+      S.type = t;
+      if (typeof j.k === 'number') S.kerf[t] = j.k;
+      if (j.m && j.s > 0) S.stock[j.m] = j.s;
+      if (j.st) for (const [k, v] of Object.entries(j.st)) if (material(k)) S.stock[k] = v;
+      S.cuts[t] = (j.p || []).slice(0, 300).map((p) => {
+        const m = material(p[6] || j.m);
+        return m && m.type === t ? { ...blankCut(m.key), label: String(p[0] || ''), qty: String(p[1] || 1), len: p[2] ? String(p[2]) : '', w: p[3] ? String(p[3]) : '', h: p[4] ? String(p[4]) : '', angle: p[5] || '' } : null;
+      }).filter(Boolean);
+      S[t] = S.cuts[t][0]?.mat || S[t];
       save();
     }
   }
@@ -74,7 +104,7 @@ try {
 
 let drops = [];      // [{id, mat, len?, w?, h?, qty, at}]
 let user = null;     // signed-in uid
-let pileMsg = '';
+let msg = '';        // a line under the answer after "I bought these" / "I made the cuts"
 const localDrops = () => { try { const d = JSON.parse(localStorage.getItem('gt-cutlist-drops') || '[]'); return Array.isArray(d) ? d : []; } catch { return []; } };
 const saveLocal = () => { try { localStorage.setItem('gt-cutlist-drops', JSON.stringify(drops)); } catch { /* fine */ } };
 drops = localDrops();
@@ -108,11 +138,15 @@ async function addDrop(matKey, size, qty = 1) {
 const dropsFor = (m) => drops.filter((d) => d.mat === m.key && (m.kind === 'sheet' ? d.w > 0 && d.h > 0 : d.len > 0));
 const dropSize = (d) => (d.len ? fmtIn(d.len) : `${fmtIn(d.w, { mark: false })} × ${fmtIn(d.h)}`);
 
-// ---------- material picker -------------------------------------------------------------------
+// boards you bought: S.bought[key] = [{len, n}] for sticks, [{n}] for sheets
+const boughtOf = (m) => (Array.isArray(S.bought[m.key]) ? S.bought[m.key].filter((b) => b.n > 0) : []);
+const anyBought = () => Object.keys(S.bought).some((k) => material(k)?.type === S.type && boughtOf(material(k)).length);
+
+// ---------- material picker + settings --------------------------------------------------------
 
 function drawPick() {
   document.querySelectorAll('#pick .seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.type === S.type)));
-  const m = mat();
+  const m = def();
   const chip = (x, txt) => `<button type="button" class="chip${txt ? ' txt' : ''}" data-mat="${x.key}" aria-pressed="${x.key === m.key}">${esc(x.short)}</button>`;
   let html;
   if (S.type === 'wood') {
@@ -125,30 +159,50 @@ function drawPick() {
       <p class="actual">${esc(m.actual)} in · about ${m.lbft} lb per foot</p>`;
   }
   $('matBox').innerHTML = html;
+  const mixed = new Set(cuts().map((c) => c.mat)).size > 1;
+  $('setFor').hidden = !mixed;
+  $('setFor').textContent = `New cuts get ${m.label}. The settings below are for ${m.label}; tap another size to change its own.`;
 
+  const unit = m.kind === 'sheet' ? 'sheet' : S.type === 'wood' ? 'board' : 'stick';
   const kerfSel = `<label class="opt"><span class="lbl">Blade (kerf)</span><select class="sel" id="kerf">${KERFS[S.type].map(([v, l]) => `<option value="${v}"${v === kerfOf() ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`;
-  const price = `<label class="opt"><span class="lbl">Price per ${m.kind === 'sheet' ? 'sheet' : S.type === 'wood' ? 'board' : 'stick'} (optional)</span><input class="inp m" id="price" inputmode="decimal" autocomplete="off" placeholder="$" value="${esc(S.price[m.key] || '')}"></label>`;
   if (m.kind === 'sheet') {
-    $('stockBox').innerHTML = `<div class="opt"><span class="lbl">Sheet</span><p class="actual" style="min-height:46px;display:flex;align-items:center">4 × 8 ft (48 × 96 in)</p></div>${kerfSel}${price}
+    $('stockBox').innerHTML = `<div class="opt"><span class="lbl">Sheet</span><p class="actual" style="min-height:46px;display:flex;align-items:center">4 × 8 ft (48 × 96 in)</p></div>${kerfSel}
+      <label class="opt"><span class="lbl">Price per sheet (optional)</span><input class="inp m" id="price" inputmode="decimal" autocomplete="off" placeholder="$" value="${esc(S.price[m.key] || '')}"></label>
       <label class="check"><input type="checkbox" id="grain"${S.grain ? ' checked' : ''}><span>Grain runs the long way<small>Don't turn parts sideways</small></span></label>`;
   } else {
-    const st = stockOf(m), other = !m.stocks.includes(st);
-    $('stockBox').innerHTML = `<label class="opt"><span class="lbl">${S.type === 'wood' ? 'Board' : 'Stick'} length</span><select class="sel" id="stock">${m.stocks.map((v) => `<option value="${v}"${v === st ? ' selected' : ''}>${fmtStock(v)}</option>`).join('')}<option value="other"${other ? ' selected' : ''}>Other…</option></select>
-      <input class="inp m" id="stockOther" placeholder="e.g. 7 ft or 84" autocomplete="off" value="${other ? esc(fmtFtIn(st)) : ''}"${other ? '' : ' hidden'} aria-label="Other length"></label>${kerfSel}${price}`;
+    const auto = autoLen(m);
+    const st = auto ? 0 : +S.stock[m.key], other = !auto && !m.stocks.includes(st);
+    const allow = allowed(m);
+    $('stockBox').innerHTML = `<label class="opt"><span class="lbl">${unit[0].toUpperCase() + unit.slice(1)} length</span><select class="sel" id="stock"><option value="auto"${auto ? ' selected' : ''}>Best mix for my cuts</option>${m.stocks.map((v) => `<option value="${v}"${v === st ? ' selected' : ''}>All ${fmtStock(v)}</option>`).join('')}<option value="other"${other ? ' selected' : ''}>Other…</option></select>
+        <input class="inp m" id="stockOther" placeholder="e.g. 7 ft or 84" autocomplete="off" value="${other ? esc(fmtFtIn(st)) : ''}"${other ? '' : ' hidden'} aria-label="Other length"></label>${kerfSel}
+      <label class="opt"><span class="lbl">Price per foot (optional)</span><input class="inp m" id="ppf" inputmode="decimal" autocomplete="off" placeholder="$" value="${esc(S.ppf[m.key] || '')}"></label>
+      ${auto ? `<div class="opt" style="grid-column:1/-1"><span class="lbl">Lengths you can buy</span><div class="lens" role="group" aria-label="Lengths you can buy">${m.stocks.map((v) => `<button type="button" class="chip" data-len="${v}" aria-pressed="${allow.includes(v)}">${fmtStock(v)}</button>`).join('')}</div><p class="note">Untick a length your store doesn't have or that won't fit in your truck.</p></div>` : ''}`;
   }
   wireStock();
 }
 
 function wireStock() {
-  const m = mat();
+  const m = def();
   $('kerf').onchange = (e) => { S.kerf[S.type] = +e.target.value; save(); render(); };
-  $('price').oninput = (e) => { S.price[m.key] = e.target.value.trim(); save(); render(); };
+  if ($('price')) $('price').oninput = (e) => { S.price[m.key] = e.target.value.trim(); save(); render(); };
+  if ($('ppf')) $('ppf').oninput = (e) => { S.ppf[m.key] = e.target.value.trim(); save(); render(); };
   if ($('grain')) $('grain').onchange = (e) => { S.grain = e.target.checked; save(); render(); };
+  document.querySelectorAll('#stockBox [data-len]').forEach((b) => {
+    b.onclick = () => {
+      const v = +b.dataset.len;
+      let a = allowed(m).slice();
+      a = a.includes(v) ? a.filter((x) => x !== v) : [...a, v];
+      if (!a.length) return; // keep at least one
+      S.allow[m.key] = a.sort((x, y) => x - y); save(); drawPick(); render();
+      document.querySelector(`#stockBox [data-len="${v}"]`)?.focus();
+    };
+  });
   const sel = $('stock'), oth = $('stockOther');
   if (!sel) return;
   sel.onchange = () => {
     if (sel.value === 'other') { oth.hidden = false; oth.focus(); return; }
-    oth.hidden = true; S.stock[m.key] = +sel.value; save(); render();
+    S.stock[m.key] = sel.value === 'auto' ? 'auto' : +sel.value; save(); drawPick(); render();
+    $('stock').focus();
   };
   oth.oninput = () => {
     const v = parseLen(oth.value);
@@ -159,40 +213,52 @@ function wireStock() {
 
 $('pick').addEventListener('click', (e) => {
   const t = e.target.closest('button');
-  if (!t) return;
+  if (!t || t.closest('#stockBox')) return;
   if (t.dataset.type && t.dataset.type !== S.type) { S.type = t.dataset.type; save(); drawAll(); return; }
-  if (t.dataset.mat) { S[S.type] = t.dataset.mat; save(); drawAll(); return; }
+  let key = t.dataset.mat;
   if (t.dataset.shape) {
-    const first = METAL.find((x) => x.group === t.dataset.shape);
-    if (first && mat().group !== t.dataset.shape) { S.metal = first.key; save(); drawAll(); }
+    if (def().group === t.dataset.shape) return;
+    key = METAL.find((x) => x.group === t.dataset.shape)?.key;
   }
+  if (!key) return;
+  // one size so far: switch every cut to the new size (the old one-size behavior);
+  // a mix of sizes: only new cuts get it
+  const l = cuts();
+  const oneSize = new Set(l.map((c) => c.mat)).size === 1;
+  if (oneSize) for (const c of l) c.mat = key;
+  S[S.type] = key; save(); drawAll();
 });
 
 // ---------- cuts ------------------------------------------------------------------------------
 
 const ANGLES = [['', 'Square ends'], ['l', '45° one end'], ['b', '45° both ends']];
 
-function drawCuts() {
-  const m = mat(), sheet = m.kind === 'sheet', metal = S.type === 'metal';
-  const box = $('cuts');
-  box.className = 'cuts' + (sheet ? ' sheet' : metal ? ' metal' : '');
-  const head = sheet
-    ? '<div class="cuthead" aria-hidden="true"><span>What it\'s for</span><span>Qty</span><span>Width</span><span>Length</span><span></span></div>'
-    : '<div class="cuthead" aria-hidden="true"><span>What it\'s for</span><span>Qty</span><span>Length</span><span></span></div>';
-  box.innerHTML = head + cuts().map((c, i) => {
-    const n = i + 1;
-    const dims = sheet
-      ? `<input class="inp n" data-f="w" aria-label="Width, cut ${n}" inputmode="decimal" autocomplete="off" placeholder="in" value="${esc(c.w)}"><input class="inp n" data-f="h" aria-label="Length, cut ${n}" inputmode="decimal" autocomplete="off" placeholder="in" value="${esc(c.h)}">`
-      : `<input class="inp n" data-f="len" aria-label="Length, cut ${n}" inputmode="decimal" autocomplete="off" placeholder="in" value="${esc(c.len)}">`;
-    const ang = metal ? `<select class="sel angle" data-f="angle" aria-label="Ends, cut ${n}" style="min-height:40px;padding:4px 8px;font-size:.9rem">${ANGLES.map(([v, l]) => `<option value="${v}"${v === c.angle ? ' selected' : ''}>${l}</option>`).join('')}</select>` : '';
-    return `<div class="cut" data-id="${c.id}">
+function matOptions(sel) {
+  if (S.type === 'wood') {
+    const o = (x) => `<option value="${x.key}"${x.key === sel ? ' selected' : ''}>${esc(x.short)}</option>`;
+    return `<optgroup label="Lumber">${WOOD.filter((x) => x.kind === 'stick').map(o).join('')}</optgroup><optgroup label="Sheet goods">${WOOD.filter((x) => x.kind === 'sheet').map(o).join('')}</optgroup>`;
+  }
+  return SHAPES.map(([k, l]) => `<optgroup label="${l}">${METAL.filter((x) => x.group === k).map((x) => `<option value="${x.key}"${x.key === sel ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</optgroup>`).join('');
+}
+
+function rowHtml(c, i) {
+  const m = material(c.mat), n = i + 1, sheet = m.kind === 'sheet', metal = S.type === 'metal';
+  const inp = (f, label, ph, mode = 'decimal') => `<label class="f"><span>${label}</span><input class="inp n" data-f="${f}" aria-label="${label}, cut ${n}" inputmode="${mode}" autocomplete="off" placeholder="${ph}" value="${esc(c[f])}"></label>`;
+  const l2 = sheet
+    ? `<div class="l2 sheet">${inp('qty', 'Qty', '1', 'numeric')}${inp('w', 'Width', 'in')}${inp('h', 'Length', 'in')}</div>`
+    : `<div class="l2${metal ? ' metal' : ''}">${inp('qty', 'Qty', '1', 'numeric')}${inp('len', 'Length', 'in')}${metal ? `<label class="f"><span>Ends</span><select class="sel" data-f="angle" aria-label="Ends, cut ${n}">${ANGLES.map(([v, l]) => `<option value="${v}"${v === c.angle ? ' selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}</div>`;
+  return `<div class="cut" data-id="${c.id}">
+    <div class="l1">
       <input class="inp" data-f="label" aria-label="What cut ${n} is for" maxlength="60" autocomplete="off" placeholder="${sheet ? 'e.g. Shelf' : metal ? 'e.g. Legs' : 'e.g. Top rails'}" value="${esc(c.label)}">
-      <input class="inp n" data-f="qty" aria-label="How many, cut ${n}" inputmode="numeric" autocomplete="off" value="${esc(c.qty)}">
-      ${dims}
+      <select class="sel matsel" data-f="mat" aria-label="Size, cut ${n}">${matOptions(c.mat)}</select>
       <button type="button" class="rm" data-rm="${c.id}" aria-label="Remove cut ${n}">×</button>
-      ${ang}
-    </div>`;
-  }).join('');
+    </div>
+    ${l2}
+  </div>`;
+}
+
+function drawCuts() {
+  $('cuts').innerHTML = cuts().map(rowHtml).join('');
   markBad();
 }
 
@@ -210,165 +276,265 @@ function markBad() {
   });
 }
 
+const rowOf = (el) => { const row = el.closest('.cut'); return row ? cuts().find((x) => x.id === row.dataset.id) : null; };
 $('cuts').addEventListener('input', (e) => {
-  const f = e.target.dataset.f, row = e.target.closest('.cut');
-  if (!f || !row) return;
-  const c = cuts().find((x) => x.id === row.dataset.id);
-  if (!c) return;
-  c[f] = e.target.value; save(); markBad(); render();
+  const f = e.target.dataset.f, c = rowOf(e.target);
+  if (!f || !c || f === 'mat' || f === 'angle') return;
+  c[f] = e.target.value; msg = ''; save(); markBad(); render();
 });
-$('cuts').addEventListener('change', (e) => { if (e.target.dataset.f === 'angle') { const row = e.target.closest('.cut'); const c = cuts().find((x) => x.id === row.dataset.id); if (c) { c.angle = e.target.value; save(); render(); } } });
+$('cuts').addEventListener('change', (e) => {
+  const f = e.target.dataset.f, c = rowOf(e.target);
+  if (!c) return;
+  if (f === 'angle') { c.angle = e.target.value; save(); render(); }
+  if (f === 'mat') {
+    const was = material(c.mat).kind;
+    c.mat = e.target.value; save();
+    if (material(c.mat).kind !== was) {
+      // stick <-> sheet: the row's fields change
+      const row = e.target.closest('.cut');
+      row.outerHTML = rowHtml(c, cuts().indexOf(c));
+      document.querySelector(`.cut[data-id="${c.id}"] [data-f="mat"]`)?.focus();
+    }
+    drawPick(); render();
+  }
+});
 $('cuts').addEventListener('click', (e) => {
   const id = e.target.closest('[data-rm]')?.dataset.rm;
   if (!id) return;
-  const k = listKey();
-  S.cuts[k] = cuts().filter((c) => c.id !== id);
-  save(); drawCuts(); render();
+  S.cuts[S.type] = cuts().filter((c) => c.id !== id);
+  save(); drawCuts(); drawPick(); render();
 });
 $('cuts').addEventListener('keydown', (e) => {
-  // Enter in the last row's length adds a row
-  if (e.key !== 'Enter' || !e.target.dataset.f) return;
+  // Enter in the last cut adds a cut
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
   const rows = [...document.querySelectorAll('#cuts .cut')];
   if (e.target.closest('.cut') === rows[rows.length - 1]) { e.preventDefault(); $('addCut').click(); }
 });
 $('addCut').onclick = () => {
-  cuts().push(blankCut()); save(); drawCuts();
+  // a new cut gets the size of the last one (or the picked size)
+  const l = cuts();
+  l.push(blankCut(l.length ? l[l.length - 1].mat : def().key)); save(); drawCuts();
   const rows = document.querySelectorAll('#cuts .cut');
   rows[rows.length - 1]?.querySelector('input').focus();
 };
-$('clearCuts').onclick = () => { S.cuts[listKey()] = [blankCut()]; save(); drawCuts(); render(); };
+$('clearCuts').onclick = () => { S.cuts[S.type] = [blankCut(def().key)]; msg = ''; save(); drawCuts(); drawPick(); render(); };
 $('useScrap').onchange = (e) => { S.useScrap = e.target.checked; save(); render(); };
 
-/** The typed cuts that can be laid out, with the calc's piece shape. */
-function pieces() {
-  const sheet = mat().kind === 'sheet';
-  return cuts().map((c) => {
-    const qty = qtyOf(c.qty);
-    if (!(qty > 0)) return null;
-    if (sheet) {
+/** The typed cuts that can be laid out, grouped by size in the order they first appear. */
+function groups() {
+  const g = new Map();
+  cuts().forEach((c, gi) => {
+    const m = material(c.mat), qty = qtyOf(c.qty);
+    if (!m || !(qty > 0)) return;
+    let p = null;
+    if (m.kind === 'sheet') {
       const w = parseLen(c.w), h = parseLen(c.h);
-      return w > 0 && h > 0 ? { w, h, qty, label: c.label.trim(), angle: '' } : null;
+      if (w > 0 && h > 0) p = { w, h, qty, label: c.label.trim(), angle: '', gi };
+    } else {
+      const len = parseLen(c.len);
+      if (len > 0) p = { len, qty, label: c.label.trim(), angle: c.angle || '', gi };
     }
-    const len = parseLen(c.len);
-    return len > 0 ? { len, qty, label: c.label.trim(), angle: c.angle || '' } : null;
-  }).filter(Boolean);
+    if (!p) return;
+    if (!g.has(m.key)) g.set(m.key, { m, ps: [] });
+    g.get(m.key).ps.push(p);
+  });
+  return [...g.values()];
 }
 
 // ---------- the answer ------------------------------------------------------------------------
 
-let last = null; // {m, r, ps, stock, kerf, used} for saving, copying and the scrap pile
+let last = null; // {groups: [{m, ps, r, kind, stock?, auto, buy, have}], kerf}
 
-const colors = (type) => Array.from({ length: 6 }, (_, i) => `var(--${type === 'wood' ? 'wood' : 'steel'}${i + 1})`);
-const pieceName = (p, i) => p.label || `Cut ${i + 1}`;
+const COL = (type, gi) => `var(--${type === 'wood' ? 'wood' : 'steel'}${(gi % 6) + 1})`;
+const pieceName = (p) => p.label || `Cut ${p.gi + 1}`;
+const angleTxt = (a) => (a === 'b' ? ' 45°/45°' : a === 'l' ? ' 45°' : '');
 
-function stickHtml(s, i, m, ps, col) {
-  const title = s.src === 'drop' ? `From your scrap pile · ${fmtIn(s.len)}` : `${S.type === 'wood' ? 'Board' : 'Stick'} ${i + 1} · ${fmtStock(s.len)}`;
+function layout(g, kerf) {
+  const { m, ps } = g;
+  const scrap = S.useScrap ? dropsFor(m) : [];
+  if (m.kind === 'sheet') {
+    const have = boughtOf(m).reduce((n, b) => n + b.n, 0);
+    const owned = [...(have ? [{ id: 'b:sheet', w: m.w, h: m.h, qty: have, src: 'bought' }] : []), ...scrap.map((d) => ({ id: d.id, w: d.w, h: d.h, qty: d.qty }))];
+    const r = packSheets({ pieces: ps, sheet: { w: m.w, h: m.h }, kerf, grain: S.grain, drops: owned });
+    return { ...g, kind: 'sheet', r, buy: r.newCount ? [{ n: r.newCount }] : [], have: have ? [{ n: have }] : [] };
+  }
+  const have = boughtOf(m);
+  const owned = [...have.map((b) => ({ id: 'b:' + b.len, len: b.len, qty: b.n, src: 'bought' })), ...scrap.map((d) => ({ id: d.id, len: d.len, qty: d.qty }))];
+  if (autoLen(m)) {
+    const r = bestSticks({ pieces: ps, stocks: allowed(m), kerf, drops: owned, keep: S.keep });
+    return { ...g, kind: 'stick', auto: true, r, buy: r.buy, have };
+  }
+  const stock = +S.stock[m.key];
+  const r = packSticks({ pieces: ps, stock, kerf, drops: owned, stocks: m.stocks, keep: S.keep });
+  return { ...g, kind: 'stick', auto: false, stock, r, buy: r.newCount ? [{ len: stock, n: r.newCount }] : [], have };
+}
+
+const buyLine = (m, b) => (m.kind === 'sheet' ? `${b.n} × ${m.label}` : `${b.n} × ${m.label} @ ${fmtStock(b.len)}`);
+const unitOf = (m) => (m.kind === 'sheet' ? 'sheet' : m.type === 'wood' ? 'board' : 'stick');
+
+function stickHtml(s, i, g) {
+  const unit = unitOf(g.m);
+  const title = s.src === 'drop' ? `From your scrap pile · ${fmtIn(s.len)}` : s.src === 'bought' ? `Your ${unit} · ${fmtStock(s.len)}` : `${unit[0].toUpperCase() + unit.slice(1)} ${i + 1} · ${fmtStock(s.len)}`;
   const end = s.left < 1 / 32 ? '<span>no scrap</span>' : s.keep ? `<span class="keepit">keep ${fmtIn(s.left)}</span>` : `<span>scrap ${fmtIn(s.left)}</span>`;
   const parts = s.cuts.map((c) => {
-    const pct = (c.len / s.len) * 100;
-    const name = pieceName(ps[c.pi], c.pi);
+    const p = g.ps[c.pi], pct = (c.len / s.len) * 100, name = pieceName(p);
     const cls = c.angle === 'b' ? ' m45b' : c.angle === 'l' ? ' m45l' : '';
     const txt = pct > 24 ? `${fmtIn(c.len, { mark: false })} · ${esc(name)}` : fmtIn(c.len, { mark: false });
-    return `<div class="p${cls}" style="width:${pct}%;background:${col[c.pi % 6]}" title="${esc(name)}: ${fmtIn(c.len)}">${txt}</div>`;
+    return `<div class="p${cls}" style="width:${pct}%;background:${COL(S.type, p.gi)}" title="${esc(name)}: ${fmtIn(c.len)}">${txt}</div>`;
   }).join('');
   const rest = s.left >= 1 / 32 ? (s.keep ? `<div class="k" style="flex:1">${(s.left / s.len) > 0.22 ? 'keep' : ''}</div>` : '<div class="s" style="flex:1"></div>') : '';
-  const list = s.cuts.map((c) => `<li>${fmtIn(c.len)} ${esc(pieceName(ps[c.pi], c.pi))}${c.angle === 'b' ? ' (45° both)' : c.angle === 'l' ? ' (45° one end)' : ''}</li>`).join('');
+  const list = s.cuts.map((c) => `<li>${fmtIn(c.len)} ${esc(pieceName(g.ps[c.pi]))}${angleTxt(c.angle)}</li>`).join('');
   return `<div class="stick"><div class="top"><span>${title}</span>${end}</div><div class="bar" role="img" aria-label="${esc(title)}: ${s.cuts.map((c) => fmtIn(c.len)).join(', ')}">${parts}${rest}</div><ul class="cutlist">${list}</ul></div>`;
 }
 
-function sheetHtml(s, i, ps, col) {
-  const title = s.src === 'drop' ? `From your scrap pile · ${fmtIn(s.w, { mark: false })} × ${fmtIn(s.h)}` : `Sheet ${i + 1}`;
+function sheetHtml(s, i, g) {
+  const title = s.src === 'drop' ? `From your scrap pile · ${fmtIn(s.w, { mark: false })} × ${fmtIn(s.h)}` : s.src === 'bought' ? 'Your sheet' : `Sheet ${i + 1}`;
   const fs = Math.max(2.4, Math.min(4.2, s.w / 12));
   const rects = s.parts.map((p) => {
-    const name = pieceName(ps[p.pi], p.pi);
+    const pc = g.ps[p.pi], name = pieceName(pc);
     const big = p.w > fs * 5 && p.h > fs * 2.6;
-    return `<g><title>${esc(name)}: ${fmtIn(p.w, { mark: false })} × ${fmtIn(p.h)}${p.turned ? ' (turned)' : ''}</title><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" style="fill:${col[p.pi % 6]}" stroke="rgba(0,0,0,.35)" stroke-width=".3"></rect>${big ? `<text x="${p.x + p.w / 2}" y="${p.y + p.h / 2}" font-size="${fs}" text-anchor="middle" dominant-baseline="middle" style="fill:var(--part-ink);font-family:var(--f-mono);font-weight:700">${fmtIn(p.w, { mark: false })}×${fmtIn(p.h, { mark: false })}</text>` : ''}</g>`;
+    return `<g><title>${esc(name)}: ${fmtIn(p.w, { mark: false })} × ${fmtIn(p.h)}${p.turned ? ' (turned)' : ''}</title><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" style="fill:${COL(S.type, pc.gi)}" stroke="rgba(0,0,0,.35)" stroke-width=".3"></rect>${big ? `<text x="${p.x + p.w / 2}" y="${p.y + p.h / 2}" font-size="${fs}" text-anchor="middle" dominant-baseline="middle" style="fill:var(--part-ink);font-family:var(--f-mono);font-weight:700">${fmtIn(p.w, { mark: false })}×${fmtIn(p.h, { mark: false })}</text>` : ''}</g>`;
   }).join('');
   const keep = s.free && s.free.w >= S.keep && s.free.h >= S.keep ? ` · keep ${fmtIn(s.free.w, { mark: false })} × ${fmtIn(s.free.h)}` : '';
   return `<div class="sheetbox"><div>${title}</div><svg viewBox="0 0 ${s.w} ${s.h}" role="img" aria-label="${esc(title)}: ${s.parts.length} parts">${rects}</svg><span>${Math.round((s.usedArea / (s.w * s.h)) * 100)}% used${keep}</span></div>`;
 }
 
+function groupHtml(g) {
+  const { m, r } = g;
+  const unit = unitOf(m);
+  let how;
+  if (m.kind === 'sheet') how = '4 × 8 sheets';
+  else if (g.auto) { const a = allowed(m); how = a.length > 1 ? `best mix of ${fmtStock(a[0]).replace(' ft', '')}–${fmtStock(a[a.length - 1])}` : `${fmtStock(a[0])} ${unit}s`; }
+  else how = `${fmtStock(g.stock)} ${unit}s`;
+  const items = m.kind === 'sheet' ? r.sheets : r.sticks;
+  const nNew = (x) => items.filter((y) => y.src === 'new').indexOf(x);
+  let warn = '';
+  if (m.kind === 'sheet' && r.tooBig.length) warn = `<p class="warnbox">Too big for a 4 × 8 sheet${S.grain ? ' with the grain the long way' : ''}: ${[...new Set(r.tooBig.map((c) => c.pi))].map((pi) => `${esc(pieceName(g.ps[pi]))} (${fmtIn(g.ps[pi].w, { mark: false })} × ${fmtIn(g.ps[pi].h)})`).join(', ')}.</p>`;
+  if (m.kind === 'stick' && r.tooLong.length) {
+    const longest = g.auto ? Math.max(...allowed(m)) : g.stock;
+    warn = `<p class="warnbox">Longer than a ${fmtStock(longest)} ${unit}: ${[...new Set(r.tooLong.map((c) => c.pi))].map((pi) => `${esc(pieceName(g.ps[pi]))} (${fmtIn(g.ps[pi].len)})`).join(', ')}. ${g.auto ? 'Tick a longer length above' : `Pick a longer ${unit}`}.</p>`;
+  }
+  const alt = !g.auto && r.alt ? `<p class="alt">Shorter ${unit}s work too: <b>${r.alt.map((a) => `${a.n} × ${fmtStock(a.len)}`).join(' + ')}</b> instead of ${r.newCount} × ${fmtStock(g.stock)}.</p>` : '';
+  const body = m.kind === 'sheet'
+    ? `<div class="sheets">${r.sheets.map((s) => sheetHtml(s, nNew(s), g)).join('')}</div>`
+    : `<div class="sticks">${r.sticks.map((s) => stickHtml(s, nNew(s), g)).join('')}</div>`;
+  return `<section class="group" aria-label="${esc(m.label)}"><h3>${esc(m.label)} <span>${how}${m.kind === 'stick' && r.scrap > 0 ? ` · scrap ${fmtFtIn(r.scrap)}` : ''}</span></h3>${warn}${alt}${body}</section>`;
+}
+
 function render() {
-  const m = mat(), out = $('result');
-  const ps = pieces();
-  const mine = dropsFor(m);
-  $('useScrapRow').hidden = !mine.length;
+  const out = $('result');
+  const d = def();
+  const scrapMats = [...new Set(cuts().map((c) => c.mat))].map(material).filter((m) => m && dropsFor(m).length);
+  const nScrap = scrapMats.reduce((n, m) => n + dropsFor(m).reduce((t, x) => t + x.qty, 0), 0);
+  $('useScrapRow').hidden = !nScrap;
   $('useScrap').checked = S.useScrap;
-  $('useScrapSub').textContent = mine.length ? `${mine.reduce((n, d) => n + d.qty, 0)} piece${mine.reduce((n, d) => n + d.qty, 0) === 1 ? '' : 's'} of ${m.short} on it` : '';
-  $('cutHint').textContent = m.kind === 'sheet' ? 'inches · width runs across the 4 ft side' : 'inches · 34 1/2, 2\' 10", 900mm all work';
-  if (!ps.length) {
+  $('useScrapSub').textContent = nScrap ? `${nScrap} piece${nScrap === 1 ? '' : 's'} on it for these sizes` : '';
+  $('cutHint').textContent = 'inches · 34 1/2, 2\' 10", 900mm all work';
+  const gs = groups();
+  if (!gs.length) {
     last = null;
-    out.innerHTML = '<h2>Your cut list</h2><p class="miss">Type a cut above (how many and how long) to see what to buy.</p>';
+    out.innerHTML = `<h2>Your cut list</h2><p class="miss">Type a cut above (size, how many and how long) to see what to buy.</p>${anyBought() ? clearBoughtHtml() : ''}`;
+    wireResult();
     drawSave();
     return;
   }
-  const kerf = kerfOf(), col = colors(S.type);
-  const price = parseFloat(String(S.price[m.key] || '').replace(/[$,\s]/g, ''));
-  const legend = `<div class="legend">${ps.map((p, i) => `<span><i style="background:${col[i % 6]}"></i>${esc(pieceName(p, i))} ×${p.qty}</span>`).join('')}</div>`;
-  const useDrops = S.useScrap ? mine : [];
-  let html;
-  if (m.kind === 'sheet') {
-    const r = packSheets({ pieces: ps, sheet: { w: m.w, h: m.h }, kerf, grain: S.grain, drops: useDrops.map((d) => ({ id: d.id, w: d.w, h: d.h, qty: d.qty })) });
-    last = { m, r, ps, kerf };
-    const nParts = ps.reduce((n, p) => n + p.qty, 0);
-    const area = r.sheets.reduce((t, s) => t + s.w * s.h, 0);
-    html = `<div class="buy"><span class="lbl">Buy</span><span class="big">${r.newCount ? `${r.newCount} × ${esc(m.label)}` : 'Nothing new'}</span>
-        ${r.newCount ? '' : '<span>It all comes out of your scrap pile.</span>'}
-        <div class="stats"><div><b>${nParts}</b><span>parts</span></div><div><b>${area ? Math.round((r.partArea / area) * 100) : 0}%</b><span>of the wood used</span></div>${Object.keys(r.dropsUsed).length ? `<div><b>${Object.values(r.dropsUsed).reduce((a, b) => a + b, 0)}</b><span>from scrap</span></div>` : ''}${price > 0 && r.newCount ? `<div><b>${money(price * r.newCount)}</b><span>cost</span></div>` : ''}</div></div>
-      ${r.tooBig.length ? `<p class="warnbox">Too big for a 4 × 8 sheet${S.grain ? ' with the grain the long way' : ''}: ${[...new Set(r.tooBig.map((c) => c.pi))].map((pi) => `${esc(pieceName(ps[pi], pi))} (${fmtIn(ps[pi].w, { mark: false })} × ${fmtIn(ps[pi].h)})`).join(', ')}.</p>` : ''}
-      <div class="sheets">${r.sheets.map((s, i) => sheetHtml(s, r.sheets.filter((x) => x.src === 'new').indexOf(s), ps, col)).join('')}</div>`;
-  } else {
-    const stock = stockOf(m);
-    const r = packSticks({ pieces: ps, stock, kerf, drops: useDrops.map((d) => ({ id: d.id, len: d.len, qty: d.qty })), stocks: m.stocks, keep: S.keep });
-    last = { m, r, ps, kerf, stock };
-    const nCuts = r.sticks.reduce((n, s) => n + s.cuts.length, 0);
-    const lb = weightLb(m, r.cutLen);
-    const unit = S.type === 'wood' ? 'board' : 'stick';
-    html = `<div class="buy"><span class="lbl">Buy</span><span class="big">${r.newCount ? `${r.newCount} × ${esc(m.label)} @ ${fmtStock(stock)}` : 'Nothing new'}</span>
-        ${r.newCount ? '' : '<span>It all comes out of your scrap pile.</span>'}
-        <div class="stats"><div><b>${nCuts}</b><span>cuts</span></div><div><b>${fmtFtIn(r.scrap)}</b><span>scrap</span></div>${r.offcuts.length ? `<div><b>${r.offcuts.length}</b><span>offcut${r.offcuts.length === 1 ? '' : 's'} to keep</span></div>` : ''}${Object.keys(r.dropsUsed).length ? `<div><b>${Object.values(r.dropsUsed).reduce((a, b) => a + b, 0)}</b><span>from scrap</span></div>` : ''}${lb ? `<div><b>${Math.round(lb)} lb</b><span>of parts</span></div>` : ''}${price > 0 && r.newCount ? `<div><b>${money(price * r.newCount)}</b><span>cost</span></div>` : ''}</div></div>
-      ${r.alt ? `<p class="alt">Shorter ${unit}s work too: <b>${r.alt.map((a) => `${a.n} × ${fmtStock(a.len)}`).join(' + ')}</b> instead of ${r.newCount} × ${fmtStock(stock)}.</p>` : ''}
-      ${r.tooLong.length ? `<p class="warnbox">Longer than a ${fmtStock(stock)} ${unit}: ${[...new Set(r.tooLong.map((c) => c.pi))].map((pi) => `${esc(pieceName(ps[pi], pi))} (${fmtIn(ps[pi].len)})`).join(', ')}. Pick a longer ${unit}.</p>` : ''}
-      <div class="sticks">${r.sticks.map((s) => stickHtml(s, r.sticks.filter((x) => x.src === 'new').indexOf(s), m, ps, col)).join('')}</div>`;
+  const kerf = kerfOf();
+  const L = gs.map((g) => layout(g, kerf));
+  last = { groups: L, kerf };
+
+  // shopping list + what you already have
+  const buys = L.flatMap((g) => g.buy.map((b) => ({ g, b })));
+  const haves = L.flatMap((g) => g.have.map((b) => ({ g, b })));
+  let cost = 0, costAll = true;
+  for (const { g, b } of buys) {
+    if (g.kind === 'sheet') { const p = num(S.price[g.m.key]); if (p > 0) cost += p * b.n; else costAll = false; } else { const p = num(S.ppf[g.m.key]); if (p > 0) cost += (p * b.len * b.n) / 12; else costAll = false; }
   }
-  const r = last.r;
-  const pileChange = (r.offcuts?.length || 0) + Object.keys(r.dropsUsed).length;
-  out.innerHTML = `<h2>Your cut list</h2>${html}${legend}
-    <p class="note">${esc(m.label)} · ${KERFS[S.type].find(([v]) => v === kerf)?.[1] || ''}${m.kind === 'stick' ? ` · offcuts ${fmtIn(S.keep)} and longer are worth keeping` : ''}</p>
+  const nCuts = L.reduce((n, g) => n + g.ps.reduce((t, p) => t + p.qty, 0), 0);
+  const scrapIn = L.filter((g) => g.kind === 'stick').reduce((t, g) => t + g.r.scrap, 0);
+  const lb = L.filter((g) => g.kind === 'stick').reduce((t, g) => t + weightLb(g.m, g.r.cutLen), 0);
+  const keepN = L.filter((g) => g.kind === 'stick').reduce((t, g) => t + g.r.offcuts.length, 0);
+  const fromScrap = L.reduce((t, g) => t + Object.entries(g.r.dropsUsed).filter(([k]) => !k.startsWith('b:')).reduce((a, [, v]) => a + v, 0), 0);
+  const buyBox = `<div class="buy"><span class="lbl">${haves.length ? 'Still to buy' : 'Buy'}</span>
+      ${buys.length ? `<ul class="buyl">${buys.map(({ g, b }) => `<li>${esc(buyLine(g.m, b))}</li>`).join('')}</ul>` : `<span class="big">${haves.length ? 'Nothing more' : 'Nothing new'}</span><span>${haves.length ? 'Your boards cover every cut.' : 'It all comes out of your scrap pile.'}</span>`}
+      <div class="stats"><div><b>${nCuts}</b><span>cuts</span></div>${L.some((g) => g.kind === 'stick') ? `<div><b>${fmtFtIn(scrapIn)}</b><span>scrap</span></div>` : ''}${keepN ? `<div><b>${keepN}</b><span>offcut${keepN === 1 ? '' : 's'} to keep</span></div>` : ''}${fromScrap ? `<div><b>${fromScrap}</b><span>from scrap</span></div>` : ''}${lb ? `<div><b>${Math.round(lb)} lb</b><span>of parts</span></div>` : ''}${cost > 0 ? `<div><b>${costAll ? '' : '≥ '}${money(cost)}</b><span>cost</span></div>` : ''}</div></div>
+    ${haves.length ? `<p class="have">You have: <b>${haves.map(({ g, b }) => esc(buyLine(g.m, b))).join(' · ')}</b></p>` : ''}`;
+
+  const legend = `<div class="legend">${L.flatMap((g) => g.ps).sort((a, b) => a.gi - b.gi).map((p) => `<span><i style="background:${COL(S.type, p.gi)}"></i>${esc(pieceName(p))} ×${p.qty}</span>`).join('')}</div>`;
+  const pileChange = L.some((g) => (g.kind === 'stick' && g.r.offcuts.length) || Object.keys(g.r.dropsUsed).length);
+  out.innerHTML = `<h2>Your cut list</h2>${buyBox}
+    <div class="btnrow noprint">
+      ${buys.length ? '<button type="button" class="btn solid" id="bought">I bought these</button>' : ''}
+      ${haves.length ? '<button type="button" class="btn quiet" id="clearBought">Clear my boards</button>' : ''}
+    </div>
+    ${L.map(groupHtml).join('')}${legend}
+    <p class="note">${KERFS[S.type].find(([v]) => v === kerf)?.[1] || ''} · offcuts ${fmtIn(S.keep)} and longer are worth keeping</p>
     <div class="btnrow noprint">
       <button type="button" class="btn solid" id="toProject">Save to a Home Project</button>
       <button type="button" class="btn" id="printIt">Print for the shop</button>
       <button type="button" class="btn" id="copyIt">Copy as text</button>
-      ${pileChange && m.kind === 'stick' ? '<button type="button" class="btn quiet" id="toPile">I made the cuts: update my scrap pile</button>' : ''}
+      ${pileChange ? '<button type="button" class="btn quiet" id="toPile">I made the cuts: update my scrap pile</button>' : ''}
     </div>
-    ${pileMsg ? `<p class="okmsg noprint">${esc(pileMsg)}</p>` : ''}`;
-  $('printIt').onclick = () => window.print();
-  $('copyIt').onclick = copyText;
-  $('toProject').onclick = openSave;
-  if ($('toPile')) $('toPile').onclick = madeTheCuts;
+    ${msg ? `<p class="okmsg noprint" id="resMsg">${esc(msg)}</p>` : ''}`;
+  wireResult();
   drawSave();
+}
+
+const clearBoughtHtml = () => '<div class="btnrow noprint"><button type="button" class="btn quiet" id="clearBought">Clear my boards</button></div>';
+
+function wireResult() {
+  if ($('printIt')) $('printIt').onclick = () => window.print();
+  if ($('copyIt')) $('copyIt').onclick = copyText;
+  if ($('toProject')) $('toProject').onclick = openSave;
+  if ($('toPile')) $('toPile').onclick = madeTheCuts;
+  if ($('bought')) $('bought').onclick = boughtThese;
+  if ($('clearBought')) $('clearBought').onclick = () => {
+    for (const k of Object.keys(S.bought)) if (material(k)?.type === S.type) delete S.bought[k];
+    msg = ''; save(); render();
+  };
+}
+
+/** Keep what's on the shopping list as boards you have; the cut list then uses them. */
+function boughtThese() {
+  if (!last) return;
+  for (const g of last.groups) {
+    if (!g.buy.length) continue;
+    const have = boughtOf(g.m).map((b) => ({ ...b }));
+    for (const b of g.buy) {
+      if (g.kind === 'sheet') { if (have[0]) have[0].n += b.n; else have.push({ n: b.n }); continue; }
+      const same = have.find((x) => x.len === b.len);
+      if (same) same.n += b.n; else have.push({ len: b.len, n: b.n });
+    }
+    S.bought[g.m.key] = have.sort((a, b) => (b.len || 0) - (a.len || 0));
+  }
+  msg = 'Got it. The cut list below is laid out on the boards you bought, and it stays here until you clear it.';
+  save(); render();
+  $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 /** The answer as plain text (copy, share, the Home Projects task's notes). */
 function asText() {
   if (!last) return '';
-  const { m, r, ps } = last;
-  const L = [];
-  if (m.kind === 'sheet') {
-    L.push(`Cut list: ${m.label}`, `Buy: ${r.newCount} sheet${r.newCount === 1 ? '' : 's'}`);
-    let n = 0;
-    for (const s of r.sheets) {
-      L.push('', s.src === 'drop' ? `From scrap (${fmtIn(s.w, { mark: false })} × ${fmtIn(s.h)}):` : `Sheet ${++n}:`);
-      for (const p of s.parts) L.push(`  ${fmtIn(p.w, { mark: false })} × ${fmtIn(p.h)}  ${pieceName(ps[p.pi], p.pi)}${p.turned ? ' (turned)' : ''}`);
-    }
-  } else {
-    const unit = S.type === 'wood' ? 'board' : 'stick';
-    L.push(`Cut list: ${m.label}`, `Buy: ${r.newCount} × ${fmtStock(last.stock)} ${unit}${r.newCount === 1 ? '' : 's'}`);
-    if (r.alt) L.push(`  (or ${r.alt.map((a) => `${a.n} × ${fmtStock(a.len)}`).join(' + ')})`);
-    let n = 0;
-    for (const s of r.sticks) {
-      const head = s.src === 'drop' ? `From scrap (${fmtIn(s.len)})` : `${unit[0].toUpperCase() + unit.slice(1)} ${++n} (${fmtStock(s.len)})`;
-      L.push(`${head}: ${s.cuts.map((c) => `${fmtIn(c.len)} ${pieceName(ps[c.pi], c.pi)}${c.angle === 'b' ? ' 45°/45°' : c.angle === 'l' ? ' 45°' : ''}`).join(', ')}${s.left >= 1 / 32 ? ` · ${s.keep ? 'keep' : 'scrap'} ${fmtIn(s.left)}` : ''}`);
+  const L = ['Cut list'];
+  const buys = last.groups.flatMap((g) => g.buy.map((b) => buyLine(g.m, b)));
+  const haves = last.groups.flatMap((g) => g.have.map((b) => buyLine(g.m, b)));
+  if (haves.length) L.push(`Have: ${haves.join(', ')}`);
+  L.push(buys.length ? `Buy: ${buys.join(', ')}` : 'Nothing to buy');
+  for (const g of last.groups) {
+    const { m, r } = g;
+    L.push('', `${m.label}:`);
+    if (g.kind === 'sheet') {
+      let n = 0;
+      for (const s of r.sheets) {
+        L.push(s.src === 'drop' ? `  From scrap (${fmtIn(s.w, { mark: false })} × ${fmtIn(s.h)}):` : s.src === 'bought' ? '  Your sheet:' : `  Sheet ${++n}:`);
+        for (const p of s.parts) L.push(`    ${fmtIn(p.w, { mark: false })} × ${fmtIn(p.h)}  ${pieceName(g.ps[p.pi])}${p.turned ? ' (turned)' : ''}`);
+      }
+    } else {
+      const unit = unitOf(m);
+      let n = 0;
+      for (const s of r.sticks) {
+        const head = s.src === 'drop' ? `From scrap (${fmtIn(s.len)})` : s.src === 'bought' ? `Your ${unit} (${fmtStock(s.len)})` : `${unit[0].toUpperCase() + unit.slice(1)} ${++n} (${fmtStock(s.len)})`;
+        L.push(`  ${head}: ${s.cuts.map((c) => `${fmtIn(c.len)} ${pieceName(g.ps[c.pi])}${angleTxt(c.angle)}`).join(', ')}${s.left >= 1 / 32 ? ` · ${s.keep ? 'keep' : 'scrap'} ${fmtIn(s.left)}` : ''}`);
+      }
     }
   }
   L.push('', `Blade: ${fmtIn(last.kerf)} · garageterminal.com/apps/cut-list`);
@@ -385,20 +551,35 @@ async function copyText() {
   setTimeout(() => { if ($('copyIt')) $('copyIt').textContent = 'Copy as text'; }, 1800);
 }
 
+/** After cutting: offcuts onto the scrap pile; the scrap and boards you used come off. */
+async function applyCuts(L) {
+  let added = [], usedScrap = 0;
+  for (const g of L) {
+    for (const [id, n] of Object.entries(g.r.dropsUsed)) {
+      if (id.startsWith('b:')) {
+        const have = boughtOf(g.m);
+        const b = g.kind === 'sheet' ? have[0] : have.find((x) => 'b:' + x.len === id);
+        if (b) b.n = Math.max(0, b.n - n);
+        S.bought[g.m.key] = have.filter((x) => x.n > 0);
+        if (!S.bought[g.m.key].length) delete S.bought[g.m.key];
+      } else { await takeDrop(id, n); usedScrap += n; }
+    }
+    if (g.kind === 'stick') for (const len of g.r.offcuts) { await addDrop(g.m.key, { len }); added.push(`${g.m.short} ${fmtIn(len)}`); }
+  }
+  save();
+  return { added, usedScrap };
+}
+
 async function madeTheCuts() {
-  if (!last || last.m.kind !== 'stick') return;
-  const { m, r } = last;
+  if (!last) return;
   try {
-    for (const [id, n] of Object.entries(r.dropsUsed)) await takeDrop(id, n);
-    for (const len of r.offcuts) await addDrop(m.key, { len });
-    const used = Object.values(r.dropsUsed).reduce((a, b) => a + b, 0);
-    pileMsg = [r.offcuts.length ? `Added ${r.offcuts.map((x) => fmtIn(x)).join(', ')} to your scrap pile` : '', used ? `took off the ${used} piece${used === 1 ? '' : 's'} you used` : ''].filter(Boolean).join(' and ') + '.';
-    pileMsg = pileMsg[0].toUpperCase() + pileMsg.slice(1);
+    const { added, usedScrap } = await applyCuts(last.groups);
+    msg = [added.length ? `Added ${added.join(', ')} to your scrap pile` : '', usedScrap ? `took off the ${usedScrap} scrap piece${usedScrap === 1 ? '' : 's'} you used` : ''].filter(Boolean).join(' and ');
+    msg = (msg ? msg[0].toUpperCase() + msg.slice(1) + '.' : 'Done.') + ' Tap Clear under the cuts to start the next job.';
   } catch (err) {
-    pileMsg = `Couldn't update the scrap pile (${err.code || err.message}).`;
+    msg = `Couldn't update the scrap pile (${err.code || err.message}).`;
   }
   drawPile(); render();
-  setTimeout(() => { pileMsg = ''; }, 100);
 }
 
 // ---------- scrap pile card ---------------------------------------------------------------------
@@ -406,7 +587,7 @@ async function madeTheCuts() {
 const PS = { mat: '', msg: '', err: '' };
 function drawPile() {
   const box = $('pileCard');
-  if (!PS.mat || !material(PS.mat)) PS.mat = mat().key;
+  if (!PS.mat || !material(PS.mat)) PS.mat = def().key;
   const am = material(PS.mat);
   const group = (type, title) => {
     const l = drops.filter((d) => material(d.mat)?.type === type).sort((a, b) => MATERIALS.indexOf(material(a.mat)) - MATERIALS.indexOf(material(b.mat)) || (b.len || b.w * b.h) - (a.len || a.w * a.h));
@@ -447,12 +628,12 @@ function drawPile() {
 
 // ---------- save to a Home Project ------------------------------------------------------------
 
-const SV = { open: false, busy: false, err: '', msg: '', projects: null, pick: '', name: '', newName: '', shop: true, pile: true };
+const SV = { open: false, busy: false, err: '', msg: '', projects: null, pick: '', name: '', newName: '', shop: true, pile: false };
 
 async function openSave() {
   if (!user) { signIn('Sign in to save this cut list to one of your Home Projects.'); return; }
   SV.open = true; SV.msg = ''; SV.err = '';
-  if (!SV.name) SV.name = `${mat().short} cut list`;
+  if (!SV.name) SV.name = 'Cut list';
   drawSave();
   $('saveCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   if (!SV.projects) {
@@ -472,9 +653,10 @@ function drawSave() {
   if (!SV.open || !user) { box.hidden = true; return; }
   box.hidden = false;
   if (!last) { box.innerHTML = '<h2>Save to a Home Project</h2><p class="miss">Type a cut first.</p>'; return; }
-  const { m, r } = last;
+  const L = last.groups;
   const had = document.activeElement?.id;
-  const buyTxt = m.kind === 'sheet' ? `${r.newCount} × ${m.label}` : `${r.newCount} × ${m.label} @ ${fmtStock(last.stock)}`;
+  const buys = L.flatMap((g) => g.buy.map((b) => buyLine(g.m, b)));
+  const pileChange = L.some((g) => (g.kind === 'stick' && g.r.offcuts.length) || Object.keys(g.r.dropsUsed).some((k) => !k.startsWith('b:')));
   const ps = SV.projects;
   const opts = ps === null ? '<option>Loading…</option>'
     : `${ps.filter((p) => p.kind === 'project').length ? `<optgroup label="Projects">${ps.filter((p) => p.kind === 'project').map((p) => `<option value="${esc(p.id)}"${p.id === SV.pick ? ' selected' : ''}>${esc(p.name || 'Untitled project')}</option>`).join('')}</optgroup>` : ''}${ps.filter((p) => p.kind === 'room').length ? `<optgroup label="Rooms">${ps.filter((p) => p.kind === 'room').map((p) => `<option value="${esc(p.id)}"${p.id === SV.pick ? ' selected' : ''}>${esc(p.name || 'Room')}</option>`).join('')}</optgroup>` : ''}<option value="new"${SV.pick === 'new' ? ' selected' : ''}>+ New project…</option>`;
@@ -484,9 +666,9 @@ function drawSave() {
       <label class="opt"><span class="lbl">Name this cut job</span><input class="inp" id="svName" maxlength="80" autocomplete="off" value="${esc(SV.name)}"></label>
       <label class="opt"><span class="lbl">Project</span><select class="sel" id="svPick"${ps === null ? ' disabled' : ''}>${opts}</select></label>
       ${SV.pick === 'new' ? `<label class="opt"><span class="lbl">New project name</span><input class="inp" id="svNew" maxlength="80" autocomplete="off" placeholder="e.g. Garage workbench" value="${esc(SV.newName)}"></label>` : ''}
-      ${r.newCount ? `<label class="check"><input type="checkbox" id="svShop"${SV.shop ? ' checked' : ''}><span>Put ${esc(buyTxt)} on its shopping list</span></label>` : ''}
-      ${m.kind === 'stick' && (r.offcuts.length || Object.keys(r.dropsUsed).length) ? `<label class="check"><input type="checkbox" id="svPile"${SV.pile ? ' checked' : ''}><span>Update my scrap pile too<small>${r.offcuts.length ? `Adds ${r.offcuts.map((x) => fmtIn(x)).join(', ')}` : ''}${r.offcuts.length && Object.keys(r.dropsUsed).length ? '; ' : ''}${Object.keys(r.dropsUsed).length ? 'takes off the scrap it uses' : ''}</small></span></label>` : ''}
-      <p class="note">It's added as a task with each ${m.kind === 'sheet' ? 'sheet' : S.type === 'wood' ? 'board' : 'stick'}'s cuts as a checklist.</p>
+      ${buys.length ? `<label class="check"><input type="checkbox" id="svShop"${SV.shop ? ' checked' : ''}><span>Put what to buy on its shopping list<small>${esc(buys.join(', '))}</small></span></label>` : ''}
+      ${pileChange ? `<label class="check"><input type="checkbox" id="svPile"${SV.pile ? ' checked' : ''}><span>I've made the cuts: update my scrap pile too</span></label>` : ''}
+      <p class="note">It's added as a task with each board's cuts as a checklist.</p>
       ${SV.err ? `<p class="errmsg">${esc(SV.err)}</p>` : ''}
       <div class="btnrow"><button type="submit" class="btn solid"${SV.busy || ps === null ? ' disabled' : ''}>${SV.busy ? 'Saving…' : 'Save cut job'}</button><button type="button" class="btn quiet" id="svCancel">Cancel</button></div>
     </form>`}`;
@@ -503,29 +685,42 @@ function drawSave() {
 
 /** A link that opens this job in the Cut List again. */
 function jobLink() {
-  const { m, ps } = last;
-  const j = { m: m.key, k: last.kerf, p: ps.map((p) => [p.label, p.qty, p.len ? Math.round(p.len * 16) / 16 : 0, p.w ? Math.round(p.w * 16) / 16 : 0, p.h ? Math.round(p.h * 16) / 16 : 0, p.angle || ''].map((x, i) => (i > 2 && !x ? 0 : x))) };
-  if (last.stock) j.s = last.stock;
+  const r16 = (x) => (x ? Math.round(x * 16) / 16 : 0);
+  const j = { k: last.kerf, p: cuts().map((c) => [c.label, qtyOf(c.qty) || 1, r16(parseLen(c.len)), r16(parseLen(c.w)), r16(parseLen(c.h)), c.angle || '', c.mat]), st: {} };
+  for (const g of last.groups) if (!g.auto && g.stock) j.st[g.m.key] = g.stock;
   const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(j)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return `${location.origin}/apps/cut-list?c=${b64}`;
 }
 
 async function saveJob() {
   if (!last || SV.busy) return;
-  const { m, r, ps } = last;
-  const name = SV.name.trim() || `${m.short} cut list`;
+  const L = last.groups;
+  const name = SV.name.trim() || 'Cut list';
   if (SV.pick === 'new' && !SV.newName.trim()) { SV.err = 'Give the new project a name.'; drawSave(); return; }
-  const unit = m.kind === 'sheet' ? 'Sheet' : S.type === 'wood' ? 'Board' : 'Stick';
-  let n = 0;
-  const todos = (m.kind === 'sheet' ? r.sheets : r.sticks).map((s) => {
-    const head = s.src === 'drop' ? `From scrap (${m.kind === 'sheet' ? `${fmtIn(s.w, { mark: false })} × ${fmtIn(s.h)}` : fmtIn(s.len)})` : `${unit} ${++n}${m.kind === 'sheet' ? '' : ` (${fmtStock(s.len)})`}`;
-    const list = m.kind === 'sheet'
-      ? s.parts.map((p) => `${fmtIn(p.w, { mark: false })} × ${fmtIn(p.h)} ${pieceName(ps[p.pi], p.pi)}`)
-      : s.cuts.map((c) => `${fmtIn(c.len)} ${pieceName(ps[c.pi], c.pi)}${c.angle === 'b' ? ' 45°/45°' : c.angle === 'l' ? ' 45°' : ''}`);
-    return { id: newId(), text: `${head}: ${list.join(', ')}`, done: false };
-  });
-  const price = parseFloat(String(S.price[m.key] || '').replace(/[$,\s]/g, ''));
-  const shop = SV.shop && r.newCount ? [{ id: newId(), name: m.kind === 'sheet' ? m.label : `${m.label} · ${fmtStock(last.stock)}`, qty: r.newCount, price: price > 0 ? price : '', store: '', got: false, url: '' }] : [];
+  const todos = [];
+  for (const g of L) {
+    const { m, r } = g;
+    const unit = unitOf(m), U = unit[0].toUpperCase() + unit.slice(1);
+    let n = 0;
+    for (const s of m.kind === 'sheet' ? r.sheets : r.sticks) {
+      const size = m.kind === 'sheet' ? m.short : `${m.short} ${fmtStock(s.len)}`;
+      const head = s.src === 'drop' ? `${m.short} from scrap (${m.kind === 'sheet' ? `${fmtIn(s.w, { mark: false })} × ${fmtIn(s.h)}` : fmtIn(s.len)})` : s.src === 'bought' ? `Your ${size}` : `${U} ${++n}, ${size}`;
+      const list = m.kind === 'sheet'
+        ? s.parts.map((p) => `${fmtIn(p.w, { mark: false })} × ${fmtIn(p.h)} ${pieceName(g.ps[p.pi])}`)
+        : s.cuts.map((c) => `${fmtIn(c.len)} ${pieceName(g.ps[c.pi])}${angleTxt(c.angle)}`);
+      todos.push({ id: newId(), text: `${head}: ${list.join(', ')}`, done: false });
+    }
+  }
+  const shop = [];
+  if (SV.shop) {
+    for (const g of L) {
+      for (const b of [...g.buy.map((x) => ({ ...x, got: false })), ...g.have.map((x) => ({ ...x, got: true }))]) {
+        let price = '';
+        if (g.kind === 'sheet') { const p = num(S.price[g.m.key]); if (p > 0) price = p; } else { const p = num(S.ppf[g.m.key]); if (p > 0) price = Math.round(((p * b.len) / 12) * 100) / 100; }
+        shop.push({ id: newId(), name: g.kind === 'sheet' ? g.m.label : `${g.m.label} · ${fmtStock(b.len)}`, qty: b.n, price, store: '', got: b.got, url: '' });
+      }
+    }
+  }
   const task = { id: newId(), title: name, status: 'To do', notes: asText(), todos, shop, links: [{ id: newId(), label: 'Open in Cut List', url: jobLink() }], photos: [] };
   SV.busy = true; SV.err = ''; drawSave();
   try {
@@ -544,11 +739,7 @@ async function saveJob() {
       await updateDoc(ref, { tasks: [...tasks, task] });
       pname = snap.data().name || 'your project';
     }
-    if (SV.pile && m.kind === 'stick') {
-      for (const [id, k] of Object.entries(r.dropsUsed)) await takeDrop(id, k);
-      for (const len of r.offcuts) await addDrop(m.key, { len });
-      drawPile();
-    }
+    if (SV.pile) { await applyCuts(L); drawPile(); }
     SV.busy = false; SV.msg = `Saved "${name}" to ${pname}.`;
     render();
   } catch (err) {
