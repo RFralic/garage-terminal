@@ -681,6 +681,9 @@ window.addEventListener('message', (e) => {
   // fees or the receipt printer), unfolding its section
   if (e.data.gt === 'settings') { openSettingsAt(String(e.data.focus || 'name')); return; }
   if (e.data.gt === 'paid') { showPaid(String(e.data.feature || ''), +e.data.n || 0); return; }
+  // the Logbook opened from a fleet unit (Spec sheet / Parts / Maintenance log): the phone's back button on its first
+  // screen returns to the unit, like the ‹ Back bar
+  if (e.data.gt === 'frameback') { if (frameBack) { const t = frameBack.tab; frameBack = null; frameBar(); showBack(t); } return; }
   if (e.data.gt !== 'booked') return;
   if (/^\d{4}-\d{2}-\d{2}$/.test(e.data.day || '')) schedDay = e.data.day;
   // (Job_Board saved the job before saying so; leave its frame alone, it has moved on to its own Schedule)
