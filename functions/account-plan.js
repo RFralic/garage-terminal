@@ -5,7 +5,7 @@
 export function deletionPlan(uid, email = '') {
   const e = String(email || '').toLowerCase();
   return {
-    trees: [`logbook/${uid}`, `homeprojects/${uid}`, `repclock/${uid}`, `shops/${uid}`],
+    trees: [`logbook/${uid}`, `homeprojects/${uid}`, `cutlist/${uid}`, `repclock/${uid}`, `shops/${uid}`],
     docs: [
       `users/${uid}`, `private/${uid}`,
       `briefs/${uid}`, `briefStatus/${uid}`, `seen/${uid}`, `upgradeInterest/${uid}`,

@@ -430,6 +430,28 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // CUT LIST (apps/cut-list): each member's scrap pile
+    // =========================================================================
+
+    // Private to the member, like Home Projects. One doc per piece
+    // (src/pages/cutlist.js):
+    //   { mat: material key, len: inches (sticks) | w + h: inches (sheets), qty: 1-999, at: "YYYY-MM-DD" }
+    function validDrop(d) {
+      return d.keys().hasOnly(['mat', 'len', 'w', 'h', 'qty', 'at'])
+        && d.mat is string && d.mat.size() > 0 && d.mat.size() <= 40
+        && d.qty is int && d.qty >= 1 && d.qty <= 999
+        && (!('len' in d) || (d.len is number && d.len > 0 && d.len <= 10000))
+        && (!('w' in d) || (d.w is number && d.w > 0 && d.w <= 1000))
+        && (!('h' in d) || (d.h is number && d.h > 0 && d.h <= 1000))
+        && ('len' in d || ('w' in d && 'h' in d))
+        && (!('at' in d) || (d.at is string && d.at.size() <= 30));
+    }
+    match /cutlist/{uid}/drops/{dropId} {
+      allow read, delete: if isSelf(uid);
+      allow create, update: if isSelf(uid) && dropId.matches('^[A-Za-z0-9_-]{1,64}$') && validDrop(request.resource.data);
+    }
+
+    // =========================================================================
     // LOGBOOK (apps/logbook) + PROJECT TRACKER (apps/project-tracker)
     // =========================================================================
 
