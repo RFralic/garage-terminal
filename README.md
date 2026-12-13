@@ -126,15 +126,20 @@ Firestore at `expenses/{uid}/{cats|subs|entries|settings}/{id}`, receipt photos 
 "Read receipt" button (Claude reads the photo) stays hidden here. Unlike Home Projects there is no
 import script: edit `apps/expenses/index.html` directly.
 
-#### To do: export filters and organizing the export
+#### Export
 
-Not built yet. Today Export (CSV) writes every expense for the year picked in the header, newest
-first, one row each. Planned:
+Export (for the year picked in the header) has **Categories to export** checkboxes (all ticked at
+first, All / None), then:
 
-- **Filter what's exported**: pick categories and subcategories, a date range (not just a whole
-  year), tax schedule or line (Schedule F, C or E), and with or without receipts or mileage.
-- **Organize the export**: sort by date, category, subcategory, tax line or amount; group rows by
-  category, subcategory or tax line with a subtotal under each group and a grand total at the end.
+- **Download spreadsheet** (.xlsx, written in-house by `src/lib/xlsx.js`, no library): a **Summary**
+  sheet (each category's subcategory / tax line totals, category totals, grand total), then **one
+  sheet per category** with its expenses grouped by subcategory / tax line (in tax-line order), oldest
+  first, a subtotal under each group and the category total at the end. Mileage columns only when
+  some expense has miles.
+- **Copy CSV / Download CSV**: the same expenses, one row each.
+
+Still to do: a date range (not just a whole year), filter by subcategory or tax schedule/line, with
+or without receipts or mileage, and other sort orders.
 
 ## Engine & Vehicle Logbook and Job_Board
 

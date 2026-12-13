@@ -104,6 +104,15 @@ section{margin-top:32px}
 dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:var(--panel);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
 dialog::backdrop{background:rgba(5,12,30,.6)}
 dialog form,.dbody{padding:20px;display:grid;gap:14px}
+/* Export: categories to include */
+.xcats{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0;display:grid;gap:6px;min-width:0}
+.xcats legend{padding:0 6px;font-weight:600}
+.xlist{display:grid;gap:2px;max-height:40vh;overflow:auto}
+.xcat{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+.xcat input{width:20px;height:20px;flex:none}
+.xcat span{flex:1;min-width:0;overflow-wrap:anywhere}
+.xcat small{color:var(--muted);white-space:nowrap}
+.xbtns{display:flex;gap:8px}
 dialog h3{font-size:22px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
 .acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:4px}
@@ -293,8 +302,12 @@ header a.gt-home:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 
 <dialog id="dExp"><div class="dbody">
  <h3>Export</h3>
- <p class="empty" id="xInfo"></p>
- <div class="acts"><button type="button" id="xCopy">Copy CSV</button><button type="button" class="pri" id="xSave" hidden>Download CSV</button><button type="button" id="xClose">Close</button></div>
+ <fieldset class="xcats"><legend>Categories to export</legend>
+  <div id="xCats" class="xlist"></div>
+  <div class="xbtns"><button type="button" class="ghost" id="xAll">All</button><button type="button" class="ghost" id="xNone">None</button></div>
+ </fieldset>
+ <p class="empty" id="xInfo" aria-live="polite"></p>
+ <div class="acts"><button type="button" class="pri" id="xXlsx" hidden>Download spreadsheet</button><button type="button" id="xCopy">Copy CSV</button><button type="button" id="xSave" hidden>Download CSV</button><button type="button" id="xClose">Close</button></div>
 </div></dialog>
 
 <div class="toast" id="toast" role="status"></div>
@@ -595,17 +608,73 @@ document.addEventListener('click',e=>{const t=e.target.closest('.thumb');if(!t)r
  $('vBody').innerHTML=String(en.receiptType).startsWith('image/')?`<img src="${esc(url)}" data-gtreceipt="${esc(en.receiptId)}" alt="Receipt">`:'<p>This receipt is a PDF.</p>';$('vOpen').href=url;$('vOpen').dataset.gtreceipt=en.receiptId;$('dView').showModal()},true);
 $('vClose').onclick=()=>$('dView').close();
 
-/* ---------- export ---------- */
+/* ---------- export ----------
+   Categories to export (all ticked at first; remembered while the page is open), then:
+   Download spreadsheet (.xlsx, src/lib/xlsx.js via window.__gtXlsx): a Summary sheet, then one sheet
+     per category with its expenses grouped by subcategory / tax line, a subtotal under each group
+     and the category's total at the end.
+   Copy CSV / Download CSV: the same expenses, one row each. */
+let xSel=null; // category ids to export
+const xCatsNow=()=>catList().filter(c=>ents().some(e=>e.catId===c.id));
+function xEnts(){return ents().filter(e=>xSel.has(e.catId))}
 function csv(){
  const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
  const head=['Date','Title','Bought for','Category','Subcategory','Tax line','Vendor','Amount','Miles','Mileage value','From','To','Note','Receipt'];
- const rows=ents().map(e=>[e.date,e.title,e.purpose,S.cats.get(e.catId)?.name,S.subs.get(e.subId)?.name,taxLabel(S.subs.get(e.subId)),e.vendor,(+e.amount||0).toFixed(2),+e.miles||'',+e.miles?(e.miles*S.set.rate).toFixed(2):'',e.from,e.to,e.note,e.receiptId?(window.__gtReceiptKnown(e.receiptId)||'yes'):'']);
+ const rows=xEnts().map(e=>[e.date,e.title,e.purpose,S.cats.get(e.catId)?.name,S.subs.get(e.subId)?.name,taxLabel(S.subs.get(e.subId)),e.vendor,(+e.amount||0).toFixed(2),+e.miles||'',+e.miles?(e.miles*S.set.rate).toFixed(2):'',e.from,e.to,e.note,e.receiptId?(window.__gtReceiptKnown(e.receiptId)||'yes'):'']);
  return[head,...rows].map(r=>r.map(q).join(',')).join('\n');
 }
-$('bExp').onclick=()=>{const n=ents().length;$('xInfo').textContent=`${n} expenses ${year==='all'?'from all years':'from '+year}, one row each, with category, subcategory, amount and mileage.`;$('xSave').hidden=!downloads;$('dExp').showModal()};
+/** Subcategory groups of a list, in tax-line order (then by name; no tax line, then none, last). */
+function xGroups(list){
+ const g=new Map();for(const e of list){const k=S.subs.has(e.subId)?e.subId:'';if(!g.has(k))g.set(k,[]);g.get(k).push(e)}
+ const key=k=>{const x=S.subs.get(k);return x?[x.taxLine?0:1,x.taxLine||'',x.name]:[2,'','']};
+ return[...g].sort(([a],[b])=>{const A=key(a),B=key(b);return A[0]-B[0]||A[1].localeCompare(B[1],undefined,{numeric:true})||A[2].localeCompare(B[2],undefined,{sensitivity:'base'})})
+  .map(([k,es])=>{const x=S.subs.get(k),t=taxLabel(x);return{name:x?(t?`${x.name} / ${t}`:x.name):'No subcategory',es:es.slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.created||0)-(b.created||0))}});
+}
+function workbook(){
+ const list=xEnts(),rate=+S.set.rate||0,yr=year==='all'?'All years':String(year);
+ const miles=list.some(e=>+e.miles);
+ const M=v=>({v:Math.round(v*100)/100,s:'money'}),BM=v=>({v:Math.round(v*100)/100,s:'boldmoney'}),B=v=>({v,s:'bold'}),H=v=>({v,s:'head'});
+ const tot=es=>{const t=sum(es);return{a:t.a,m:t.m,mv:t.m*rate,n:es.length}};
+ const cats=catList().filter(c=>list.some(e=>e.catId===c.id));
+ // Summary
+ const sh=[[{v:'Expenses',s:'title'}],[yr+(miles?` · mileage at ${money(rate)} a mile`:'')],[],
+  [H('Category'),H('Subcategory / tax line'),H('Expenses'),H('Amount'),...(miles?[H('Miles'),H('Mileage value')]:[])]];
+ for(const c of cats){const es=list.filter(e=>e.catId===c.id);
+  for(const g of xGroups(es)){const t=tot(g.es);sh.push([c.name,g.name,t.n,M(t.a),...(miles?[t.m||null,t.m?M(t.mv):null]:[])])}
+  const t=tot(es);sh.push([B(`${c.name} total`),null,B(t.n),BM(t.a),...(miles?[t.m?B(t.m):null,t.m?BM(t.mv):null]:[])],[])}
+ const T=tot(list);sh.push([B('Grand total'),null,B(T.n),BM(T.a),...(miles?[T.m?B(T.m):null,T.m?BM(T.mv):null]:[])]);
+ const sheets=[{name:'Summary',cols:[24,40,10,14,...(miles?[10,14]:[])],rows:sh,freeze:4}];
+ // one sheet per category
+ const head=['Date','Title','Bought for','Vendor','Amount',...(miles?['Miles','Mileage value','From','To']:[]),'Note','Receipt'];
+ const AM=4; // the Amount column
+ const row=e=>[{v:e.date||'',s:'date'},e.title||'',e.purpose||'',e.vendor||'',M(+e.amount||0),...(miles?[+e.miles||null,+e.miles?M(e.miles*rate):null,e.from||'',e.to||'']:[]),e.note||'',e.receiptId?(window.__gtReceiptKnown(e.receiptId)||'yes'):''];
+ const totRow=(label,t)=>{const r=[null,B(label),null,null,BM(t.a)];if(miles)r.push(t.m?B(t.m):null,t.m?BM(t.mv):null);return r};
+ for(const c of cats){const es=list.filter(e=>e.catId===c.id);
+  const rows=[[{v:c.name,s:'title'}],[yr],[],head.map(H)];
+  for(const g of xGroups(es)){rows.push([B(g.name)]);for(const e of g.es)rows.push(row(e));rows.push(totRow(`Subtotal: ${g.name}`,tot(g.es)),[])}
+  rows.push(totRow(`Total: ${c.name}`,tot(es)));
+  sheets.push({name:c.name,cols:[12,28,26,18,12,...(miles?[8,13,16,16]:[]),30,14],rows,freeze:4})}
+ return sheets;
+}
+function xDraw(){
+ const cs=xCatsNow();
+ $('xCats').innerHTML=cs.length?cs.map(c=>{const es=ents().filter(e=>e.catId===c.id);return`<label class="xcat"><input type="checkbox" value="${esc(c.id)}" ${xSel.has(c.id)?'checked':''}><span>${esc(c.name)}</span><small>${es.length} · ${money(sum(es).a)}</small></label>`}).join(''):'<p class="empty">No expenses yet for this year.</p>';
+ xInfo();
+}
+function xInfo(){
+ const es=xEnts(),k=new Set(es.map(e=>e.catId)).size,yr=year==='all'?'from all years':'from '+year;
+ $('xInfo').textContent=es.length?`${es.length} expense${es.length===1?'':'s'} in ${k} categor${k===1?'y':'ies'} ${yr}, ${money(sum(es).a)}. The spreadsheet has a Summary sheet, then a sheet for each category with its expenses grouped by subcategory / tax line and a subtotal under each group.`:'Tick at least one category to export.';
+ for(const id of['xXlsx','xCopy','xSave'])$(id).disabled=!es.length;
+}
+$('bExp').onclick=()=>{if(!xSel)xSel=new Set(catList().map(c=>c.id));for(const c of catList())if(!S.cats.has(c.id))xSel.delete(c.id);
+ $('xSave').hidden=!downloads;$('xXlsx').hidden=!(downloads&&window.__gtXlsx);xDraw();$('dExp').showModal()};
+$('xCats').addEventListener('change',e=>{const b=e.target;if(b.type!=='checkbox')return;b.checked?xSel.add(b.value):xSel.delete(b.value);xInfo()});
+$('xAll').onclick=()=>{xSel=new Set(catList().map(c=>c.id));xDraw()};
+$('xNone').onclick=()=>{xSel=new Set();xDraw()};
 $('xClose').onclick=()=>$('dExp').close();
 $('xCopy').onclick=async()=>{try{await navigator.clipboard.writeText(csv());toast('CSV copied. Paste it into a spreadsheet.')}catch(e){toast('Copy was blocked by the browser.')}};
 $('xSave').onclick=async()=>{try{await downloads.save({filename:`expenses-${year}.csv`,data:csv()})}catch(e){toast('Download did not happen.')}};
+$('xXlsx').onclick=async()=>{try{await downloads.save({filename:`expenses-${year}.xlsx`,data:window.__gtXlsx(workbook())});toast('Spreadsheet saved.')}catch(e){toast('Download did not happen.')}};
 
 /* ---------- data ---------- */
 function listen(col,map,key){
