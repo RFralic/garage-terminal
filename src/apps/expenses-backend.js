@@ -12,7 +12,8 @@
 //                         expenses/{uid}/settings/app   { mileage, rate }
 //                       (null for guests: the page asks them to sign in)
 //   use("assets")    -> receipt photos and PDFs in Storage: expenses/{uid}/receipts/{id}
-//   use("downloads") -> saves the CSV export as a file
+//   use("downloads") -> saves the CSV or spreadsheet export as a file
+//   window.__gtXlsx(sheets) -> the spreadsheet export as an .xlsx Blob (src/lib/xlsx.js)
 //   use("sample")    -> null: "Read receipt" (Claude) is not available on this site
 //
 // Only the member can read or write their own expenses and receipts (see the
@@ -26,6 +27,7 @@
 // (browserSessionPersistence). The choice is remembered in this browser under
 // gt-stay-signed-in and applies to the whole site on this device.
 
+import { makeXlsx, XLSX_TYPE } from '../lib/xlsx.js';
 import { browserLocalPersistence, browserSessionPersistence, setPersistence } from 'firebase/auth';
 import { collection, deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
@@ -200,6 +202,9 @@ function dbFor(uid) {
 }
 
 // ---------- CSV download ------------------------------------------------------------
+
+// The export's spreadsheet: one sheet per category (built by the page, written by src/lib/xlsx.js).
+window.__gtXlsx = (sheets) => new Blob([makeXlsx(sheets)], { type: XLSX_TYPE });
 
 const downloads = {
   async save({ filename, data }) {
