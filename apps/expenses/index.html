@@ -260,6 +260,14 @@ header .gear:hover{color:var(--acc)}
  <label class="switch"><input type="checkbox" id="sMi"> Track trip mileage</label>
  <label>Mileage rate ($ per mile)<input id="sRate" type="number" step="0.001" min="0" inputmode="decimal"></label>
  <p class="sample">The IRS business rate for 2026 is $0.725 per mile. Mileage value is shown beside your totals, not added to them.</p>
+ <fieldset><legend>Add IRS tax lines as subcategories</legend>
+  <p class="sample" style="margin:0">Adds the expense lines from Schedule F (farm) or Schedule C (business) under a category, so your totals line up with your tax form. Subcategories you already have stay as they are.</p>
+  <div class="two">
+   <label>Category<select id="tCat"></select></label>
+   <label>Schedule<select id="tSch"><option value="F">Schedule F, farm (lines 10–32)</option><option value="C">Schedule C, business (lines 8–30)</option></select></label>
+  </div>
+  <div class="acts"><button type="button" id="tAdd">Add tax lines</button></div>
+ </fieldset>
  <div class="acts"><button type="button" id="sCancel">Cancel</button><button class="pri" type="submit">Save</button></div>
 </form></dialog>
 
@@ -508,7 +516,7 @@ $('eDel').onclick=async()=>{
 function renderMgr(){
  const cs=catList();
  $('mgr').innerHTML=cs.length?cs.map(c=>`<div class="mcat"><div class="mline"><input value="${esc(c.name)}" data-rc="${esc(c.id)}" aria-label="Category name"><button type="button" class="ghost danger" data-dc="${esc(c.id)}">Delete</button></div>
- ${subsOf(c.id).map(s=>`<div class="mline s"><input value="${esc(s.name)}" data-rs="${esc(s.id)}" aria-label="Subcategory name"><button type="button" class="ghost danger" data-ds="${esc(s.id)}">Delete</button></div>`).join('')}
+ ${subsOf(c.id).map(s=>`<div class="mline s"><input value="${esc(s.name)}" data-rs="${esc(s.id)}" aria-label="Subcategory name" title="${esc(taxLabel(s))}"><button type="button" class="ghost danger" data-ds="${esc(s.id)}">Delete</button></div>`).join('')}
  <form class="mline s" data-as="${esc(c.id)}"><input placeholder="Add subcategory, e.g. Fuel" aria-label="New subcategory under ${esc(c.name)}" autocomplete="off"><button type="submit">Add</button></form></div>`).join(''):'<p class="empty">No categories yet. Add one above.</p>';
 }
 function openCats(){if(!db){toast(NOSAVE);return}renderMgr();$('dCats').showModal();setTimeout(()=>{if(!S.cats.size)$('nCat').focus()},50)}
@@ -535,8 +543,26 @@ $('mgr').addEventListener('click',async e=>{const b=e.target.closest('button');i
   openCats()}
 });
 
+/* ---------- IRS tax lines (Schedule F and C, Part II, 2025 forms) ---------- */
+const TAX={
+ F:{name:'Schedule F',lines:[['10','Car and truck expenses'],['11','Chemicals'],['12','Conservation expenses'],['13','Custom hire (machine work)'],['14','Depreciation and section 179'],['15','Employee benefit programs'],['16','Feed'],['17','Fertilizers and lime'],['18','Freight and trucking'],['19','Gasoline, fuel, and oil'],['20','Insurance (other than health)'],['21a','Interest: mortgage'],['21b','Interest: other'],['22','Labor hired'],['23','Pension and profit-sharing plans'],['24a','Rent or lease: vehicles, machinery, equipment'],['24b','Rent or lease: other (land, animals, etc.)'],['25','Repairs and maintenance'],['26','Seeds and plants'],['27','Storage and warehousing'],['28','Supplies'],['29','Taxes'],['30','Utilities'],['31','Veterinary, breeding, and medicine'],['32','Other expenses']]},
+ C:{name:'Schedule C',lines:[['8','Advertising'],['9','Car and truck expenses'],['10','Commissions and fees'],['11','Contract labor'],['12','Depletion'],['13','Depreciation and section 179'],['14','Employee benefit programs'],['15','Insurance (other than health)'],['16a','Interest: mortgage'],['16b','Interest: other'],['17','Legal and professional services'],['18','Office expense'],['19','Pension and profit-sharing plans'],['20a','Rent or lease: vehicles, machinery, equipment'],['20b','Rent or lease: other business property'],['21','Repairs and maintenance'],['22','Supplies'],['23','Taxes and licenses'],['24a','Travel'],['24b','Deductible meals'],['25','Utilities'],['26','Wages'],['27b','Other expenses'],['30','Business use of home']]}
+};
+const taxLabel=s=>s?.taxLine?`${TAX[s.taxLine.split('-')[0]]?.name||''} line ${s.taxLine.split('-')[1]}`:'';
+function fillTaxCats(){const cs=catList();$('tCat').innerHTML=cs.length?cs.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join(''):'<option value="">Make a category first</option>';$('tCat').value=S.view&&S.cats.has(S.view)?S.view:(cs[0]?.id||'');
+ const c=S.cats.get($('tCat').value);if(c&&/farm|ranch|crop|cattle|livestock/i.test(c.name))$('tSch').value='F'}
+$('tCat').onchange=()=>{const c=S.cats.get($('tCat').value);if(c)$('tSch').value=/farm|ranch|crop|cattle|livestock/i.test(c.name)?'F':'C'};
+$('tAdd').onclick=async()=>{const cid=$('tCat').value,c=S.cats.get(cid),sch=TAX[$('tSch').value];if(!c){toast('Make a category first.');return}
+ const have=subsOf(cid),btn=$('tAdd');btn.disabled=true;btn.textContent='Adding…';let n=0,tagged=0;
+ try{for(const[line,name]of sch.lines){const key=$('tSch').value+'-'+line,ex=have.find(s=>s.taxLine===key||s.name.toLowerCase()===name.toLowerCase());
+   if(ex){if(!ex.taxLine){await db.collection('subs').doc(ex.id).update({taxLine:key});tagged++}continue}
+   await db.collection('subs').add({catId:cid,name,taxLine:key,created:Date.now()});n++}
+  toast(n?`Added ${n} ${sch.name} lines under ${c.name}.`:`${c.name} already has every ${sch.name} line.`)}
+ catch(e){console.error(e);toast(`Could not finish adding the lines${n?` (added ${n})`:''}. Please try again.`)}
+ btn.disabled=false;btn.textContent='Add tax lines'};
+
 /* ---------- settings ---------- */
-$('bSet').onclick=()=>{if(!db){toast(NOSAVE);return}$('sMi').checked=!!S.set.mileage;$('sRate').value=S.set.rate;$('dSet').showModal()};
+$('bSet').onclick=()=>{if(!db){toast(NOSAVE);return}$('sMi').checked=!!S.set.mileage;$('sRate').value=S.set.rate;fillTaxCats();$('dSet').showModal()};
 $('sCancel').onclick=()=>$('dSet').close();
 $('fSet').onsubmit=async e=>{e.preventDefault();const v={mileage:$('sMi').checked,rate:Math.max(0,parseFloat($('sRate').value)||0)};
  try{await guard(db.doc('settings/app').set(v));$('dSet').close()}catch(x){}};
@@ -550,8 +576,8 @@ $('vClose').onclick=()=>$('dView').close();
 /* ---------- export ---------- */
 function csv(){
  const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
- const head=['Date','Title','Bought for','Category','Subcategory','Vendor','Amount','Miles','Mileage value','From','To','Note','Receipt'];
- const rows=ents().map(e=>[e.date,e.title,e.purpose,S.cats.get(e.catId)?.name,S.subs.get(e.subId)?.name,e.vendor,(+e.amount||0).toFixed(2),+e.miles||'',+e.miles?(e.miles*S.set.rate).toFixed(2):'',e.from,e.to,e.note,e.receiptId?(window.__gtReceiptKnown(e.receiptId)||'yes'):'']);
+ const head=['Date','Title','Bought for','Category','Subcategory','Tax line','Vendor','Amount','Miles','Mileage value','From','To','Note','Receipt'];
+ const rows=ents().map(e=>[e.date,e.title,e.purpose,S.cats.get(e.catId)?.name,S.subs.get(e.subId)?.name,taxLabel(S.subs.get(e.subId)),e.vendor,(+e.amount||0).toFixed(2),+e.miles||'',+e.miles?(e.miles*S.set.rate).toFixed(2):'',e.from,e.to,e.note,e.receiptId?(window.__gtReceiptKnown(e.receiptId)||'yes'):'']);
  return[head,...rows].map(r=>r.map(q).join(',')).join('\n');
 }
 $('bExp').onclick=()=>{const n=ents().length;$('xInfo').textContent=`${n} expenses ${year==='all'?'from all years':'from '+year}, one row each, with category, subcategory, amount and mileage.`;$('xSave').hidden=!downloads;$('dExp').showModal()};
