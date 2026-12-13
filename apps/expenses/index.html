@@ -130,6 +130,12 @@ legend{font-weight:700;padding:0 6px}
 .mline{display:flex;gap:8px;align-items:center}
 .mline input{flex:1}
 .mline.s{padding-left:18px}
+/* Categories window: each category's subcategories fold away (closed at first) */
+.mtog{flex:none;display:inline-flex;align-items:center;gap:4px;min-width:56px;min-height:44px;padding:0 8px;justify-content:center;font-variant-numeric:tabular-nums}
+.mtog svg{transition:transform .15s}
+.mtog[aria-expanded="true"] svg{transform:rotate(90deg)}
+.msubs{display:grid;gap:8px}
+.msubs[hidden]{display:none}
 .switch{display:flex;align-items:center;gap:12px;font-size:16px;color:var(--ink);font-weight:600;min-height:44px}
 .switch input{width:24px;height:24px;min-height:0;accent-color:var(--acc)}
 .viewer img{display:block;max-width:100%;max-height:75dvh;margin:0 auto;border-radius:8px}
@@ -536,17 +542,19 @@ $('eDel').onclick=async()=>{
 };
 
 /* ---------- category manager ---------- */
+const mOpen=new Set(); // categories opened in the Categories window (closed at first)
+const CHEV='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 function renderMgr(){
  const cs=catList();
- $('mgr').innerHTML=cs.length?cs.map(c=>`<div class="mcat"><div class="mline"><input value="${esc(c.name)}" data-rc="${esc(c.id)}" aria-label="Category name"><button type="button" class="ghost danger" data-dc="${esc(c.id)}">Delete</button></div>
- ${subsOf(c.id).map(s=>`<div class="mline s"><input value="${esc(s.name)}" data-rs="${esc(s.id)}" aria-label="Subcategory name" title="${esc(taxLabel(s))}"><button type="button" class="ghost danger" data-ds="${esc(s.id)}">Delete</button></div>`).join('')}
- <form class="mline s" data-as="${esc(c.id)}"><input placeholder="Add subcategory, e.g. Fuel" aria-label="New subcategory under ${esc(c.name)}" autocomplete="off"><button type="submit">Add</button></form></div>`).join(''):'<p class="empty">No categories yet. Add one above.</p>';
+ $('mgr').innerHTML=cs.length?cs.map(c=>{const n=subsOf(c.id).length,open=mOpen.has(c.id);return`<div class="mcat"><div class="mline"><button type="button" class="ghost mtog" data-tog="${esc(c.id)}" aria-expanded="${open}" aria-controls="ms-${esc(c.id)}" aria-label="${open?'Hide':'Show'} the ${n} subcategor${n===1?'y':'ies'} of ${esc(c.name)}" title="${open?'Hide':'Show'} subcategories">${CHEV}<span>${n}</span></button><input value="${esc(c.name)}" data-rc="${esc(c.id)}" aria-label="Category name"><button type="button" class="ghost danger" data-dc="${esc(c.id)}">Delete</button></div>
+ <div class="msubs" id="ms-${esc(c.id)}"${open?'':' hidden'}>${subsOf(c.id).map(s=>`<div class="mline s"><input value="${esc(s.name)}" data-rs="${esc(s.id)}" aria-label="Subcategory name" title="${esc(taxLabel(s))}"><button type="button" class="ghost danger" data-ds="${esc(s.id)}">Delete</button></div>`).join('')}
+ <form class="mline s" data-as="${esc(c.id)}"><input placeholder="Add subcategory, e.g. Fuel" aria-label="New subcategory under ${esc(c.name)}" autocomplete="off"><button type="submit">Add</button></form></div></div>`}).join(''):'<p class="empty">No categories yet. Add one above.</p>';
 }
 function openCats(){if(!db){toast(NOSAVE);return}renderMgr();$('dCats').showModal();setTimeout(()=>{if(!S.cats.size)$('nCat').focus()},50)}
 $('bCats').onclick=openCats;$('cDone').onclick=()=>$('dCats').close();
 $('fCat').onsubmit=async e=>{e.preventDefault();const n=$('nCat').value.trim();if(!n)return;
  if(catList().some(c=>c.name.toLowerCase()===n.toLowerCase()))return toast('That category already exists.');
- try{await guard(db.collection('cats').add({name:n,created:Date.now()}));$('nCat').value='';renderMgr();[...$('mgr').querySelectorAll('[data-rc]')].find(i=>i.value===n)?.closest('.mcat').querySelector('form input').focus()}catch(x){}};
+ try{await guard(db.collection('cats').add({name:n,created:Date.now()}));$('nCat').value='';const made=catList().find(c=>c.name===n);if(made)mOpen.add(made.id);renderMgr();[...$('mgr').querySelectorAll('[data-rc]')].find(i=>i.value===n)?.closest('.mcat').querySelector('form input').focus()}catch(x){}};
 $('mgr').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,cid=f.dataset.as,inp=f.querySelector('input'),n=inp.value.trim();if(!n)return;
  if(subsOf(cid).some(s=>s.name.toLowerCase()===n.toLowerCase()))return toast('That subcategory already exists.');
  try{await guard(db.collection('subs').add({catId:cid,name:n,created:Date.now()}));renderMgr();$('mgr').querySelector(`form[data-as="${CSS.escape(cid)}"] input`).focus()}catch(x){}});
@@ -554,6 +562,9 @@ $('mgr').addEventListener('change',async e=>{const i=e.target,n=i.value.trim();
  if(i.dataset.rc){const c=S.cats.get(i.dataset.rc);if(!c)return;if(!n){i.value=c.name;return}if(n!==c.name)try{await guard(db.collection('cats').doc(c.id).update({name:n}))}catch(x){i.value=c.name}}
  if(i.dataset.rs){const s=S.subs.get(i.dataset.rs);if(!s)return;if(!n){i.value=s.name;return}if(n!==s.name)try{await guard(db.collection('subs').doc(s.id).update({name:n}))}catch(x){i.value=s.name}}});
 $('mgr').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.tog){const id=b.dataset.tog,box=$('ms-'+id),open=box.hidden;box.hidden=!open;open?mOpen.add(id):mOpen.delete(id);
+  const c=S.cats.get(id),n=subsOf(id).length;b.setAttribute('aria-expanded',String(open));b.title=(open?'Hide':'Show')+' subcategories';
+  b.setAttribute('aria-label',`${open?'Hide':'Show'} the ${n} subcategor${n===1?'y':'ies'} of ${c?c.name:''}`);return}
  if(b.dataset.dc){const c=S.cats.get(b.dataset.dc);if(!c)return;const es=[...S.ents.values()].filter(x=>x.catId===c.id),ss=subsOf(c.id);
   $('dCats').close();
   if(await ask(`Delete “${c.name}”?`,es.length?`This also deletes its ${ss.length} subcategories and ${es.length} expenses (${money(sum(es).a)}) with their receipts. This can’t be undone.`:`Its ${ss.length} subcategories go with it.`)){
