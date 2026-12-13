@@ -126,6 +126,16 @@ Firestore at `expenses/{uid}/{cats|subs|entries|settings}/{id}`, receipt photos 
 "Read receipt" button (Claude reads the photo) stays hidden here. Unlike Home Projects there is no
 import script: edit `apps/expenses/index.html` directly.
 
+#### To do: export filters and organizing the export
+
+Not built yet. Today Export (CSV) writes every expense for the year picked in the header, newest
+first, one row each. Planned:
+
+- **Filter what's exported**: pick categories and subcategories, a date range (not just a whole
+  year), tax schedule or line (Schedule F, C or E), and with or without receipts or mileage.
+- **Organize the export**: sort by date, category, subcategory, tax line or amount; group rows by
+  category, subcategory or tax line with a subtotal under each group and a grand total at the end.
+
 ## Engine & Vehicle Logbook and Job_Board
 
 The Logbook (`/apps/logbook`) and Job_Board (`/apps/job-board`; called the Project Tracker at `/apps/project-tracker` until Nov 2026, and that address redirects) were first built in their own
