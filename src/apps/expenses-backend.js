@@ -17,11 +17,21 @@
 //
 // Only the member can read or write their own expenses and receipts (see the
 // EXPENSE TRACKER sections of firestore.rules and storage.rules).
+//
+// Account (window.__gtAccount, shown in the app's Settings): sign in with the site's
+// sign-in window (Google, email link or password), "Stay signed in on this device",
+// set a password (email accounts, same window as the shop app's Settings → Account)
+// and sign out. Firebase keeps people signed in by default (browserLocalPersistence);
+// switching "Stay signed in" off keeps the sign-in only until the browser closes
+// (browserSessionPersistence). The choice is remembered in this browser under
+// gt-stay-signed-in and applies to the whole site on this device.
 
+import { browserLocalPersistence, browserSessionPersistence, setPersistence } from 'firebase/auth';
 import { collection, deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { db, storage } from '../lib/firebase.js';
-import { watchSession } from '../lib/session.js';
+import { auth, db, storage } from '../lib/firebase.js';
+import { finishRedirectSignIn, logOff, signIn, watchSession } from '../lib/session.js';
+import { canSetPassword, openSetPassword } from '../lib/signin.js';
 
 const COLS = new Set(['cats', 'subs', 'entries', 'settings']);
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -42,8 +52,39 @@ function status(text, state = 'wait', link = null) {
     const a = document.createElement('a');
     a.href = link.href;
     a.textContent = link.label;
+    if (link.onClick) a.addEventListener('click', (e) => { e.preventDefault(); link.onClick(); });
     el.append(' ', a);
   }
+}
+
+// ---------- staying signed in ------------------------------------------------------
+
+const STAY_KEY = 'gt-stay-signed-in';
+function stayWanted() {
+  try { return localStorage.getItem(STAY_KEY) !== '0'; } catch { return true; }
+}
+async function applyStay(on) {
+  try { localStorage.setItem(STAY_KEY, on ? '1' : '0'); } catch { /* not kept */ }
+  await setPersistence(auth, on ? browserLocalPersistence : browserSessionPersistence);
+}
+// Someone who switched it off keeps their sign-in only for this browser session.
+if (!stayWanted()) setPersistence(auth, browserSessionPersistence).catch(() => {});
+// Finish a phone's Google redirect sign-in started from this page.
+finishRedirectSignIn().catch((err) => console.error('Expense Tracker: sign-in did not finish', err));
+
+function accountFor(s) {
+  const user = s.user || null;
+  return {
+    signedIn: !!user,
+    who: !user ? '' : (s.state === 'member' ? s.profile.handle : (user.email || 'your account')),
+    email: user?.email || '',
+    stay: stayWanted,
+    setStay: applyStay,
+    canPassword: !!user && canSetPassword(user),
+    setPassword: () => openSetPassword(),
+    signIn: () => signIn('Sign in to keep your expenses and receipts on all your devices.'),
+    signOut: () => logOff().then(() => location.reload()),
+  };
 }
 
 // ---------- receipts ----------------------------------------------------------------
@@ -176,13 +217,20 @@ const downloads = {
 
 // ---------- hand the app its storage once we know who's here --------------------------
 
-let handled = false;
+let handled = null; // the first settled state: 'guest' or 'in'
 watchSession((s) => {
-  if (s.state === 'loading' || handled) return;
-  handled = true;
+  if (s.state === 'loading') return;
+  if (handled) {
+    // signed in or out from this page (sign-in window, another tab): start again with the new account
+    if ((handled === 'guest') !== (s.state === 'guest')) location.reload();
+    else window.__gtAccount = accountFor(s);
+    return;
+  }
+  handled = s.state === 'guest' ? 'guest' : 'in';
+  window.__gtAccount = accountFor(s);
 
   if (s.state === 'guest') {
-    status('Not signed in.', 'wait', { href: '/join?next=%2Fapps%2Fexpenses', label: 'Sign in to save' });
+    status('Not signed in.', 'wait', { href: '/join?next=%2Fapps%2Fexpenses', label: 'Sign in to save', onClick: () => window.__gtAccount.signIn() });
     window.__gtReady({ use: async (name) => (name === 'downloads' ? downloads : null) });
     return;
   }
