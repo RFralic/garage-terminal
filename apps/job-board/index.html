@@ -1007,7 +1007,9 @@ function renderProject(){
   const id=view.pid,p=projects[id],pr=progress(p),parts=allParts(p),sups=suppliers();
   const to=parts.filter(x=>x.status==='To order').length,od=parts.filter(x=>x.status==='Ordered').length,st=parts.filter(x=>x.status==='In stock').length;
   const c=p.customer||{};
-  let h=`<div class="top"><button class="btn ghost" data-act="home">← Projects</button><button class="btn sm" data-act="editp">${view.editing==='p'?'Close':p.kind==='customer'?'Edit job details':'Edit details'}</button></div>`;
+  /* Key tag: inside the Garage Terminal app (?shop=1) a customer job can print a QR key tag (the app draws and prints it) */
+  const keyTag=SHOP&&window.parent!==window&&p.kind==='customer'?`<button class="btn sm" data-act="keytag">Key tag</button>`:'';
+  let h=`<div class="top"><button class="btn ghost" data-act="home">← Projects</button><span class="row" style="gap:8px;flex-wrap:nowrap">${keyTag}<button class="btn sm" data-act="editp">${view.editing==='p'?'Close':p.kind==='customer'?'Edit job details':'Edit details'}</button></span></div>`;
   // the details form opens right under its button (it used to open far down the page, out of sight)
   if(view.editing==='p'){
     h+=`<form class="panel" data-form="editp">
@@ -1482,6 +1484,7 @@ app.addEventListener('click',async e=>{
   else if(a==='invadd'){view.confirm=b.dataset.key;render()}
   else if(a==='print'){printDoc(p,b.dataset.kind)}
   else if(a==='receipt'){printReceipt(p,b.dataset.kind)}
+  else if(a==='keytag'){const c=p.customer||{},m=machineById(p.logbookId);try{window.parent.postMessage({gt:'tag',kind:'job',id:view.pid,no:jobLabel(p),cust:custNameOf(p)||c.name||'',machine:(m&&m.name)||p.machine||'',due:c.promised||'',drop:c.dropOff||''},location.origin)}catch(x){}}
   else if(a==='logexport'){openLogSheet(view.pid)}
   else if(a==='lshintoff'){view.lsHintOff=view.pid;render()}
   else if(a==='shelfoff'){view.shelfOff=view.pid;render()}

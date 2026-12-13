@@ -465,3 +465,7 @@ button.sh-icon { background: none; cursor: pointer; padding: 0; }
 /* Fleet unit page: its spec sheet, parts and maintenance log in the Logbook */
 .fl-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 12px; }
 .fl-links .sh-btn { min-width: 0; padding-left: 6px; padding-right: 6px; justify-content: center; text-align: center; }
+
+/* QR tags (src/shop/tags.js): Scan a tag on Home, the print pop-up */
+.sh-scantag { width: 100%; margin: 4px 0 2px; }
+.sh-tagsize { display: flex; flex-direction: column; gap: 4px; }

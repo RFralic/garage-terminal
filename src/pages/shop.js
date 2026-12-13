@@ -26,6 +26,7 @@ import { WEEKDAYS, buildBrief } from '../brief/brief.js';
 import { DAYS, DEFAULT_DAYS, DEFAULT_TIME } from '../shop/daily.js';
 import { ACCESS_NAMES, PLANS, accessOf, fleetGranted, grantActive } from '../lib/plans.js';
 import { startTour, tourOpen } from './shop-tour.js';
+import { closeTags, openTags, readTag, tagLabels, tagsOpen } from '../shop/tags.js';
 import { fleetAttention, fleetBack, fleetEmailsHtml, fleetHomeHtml, fleetHoursHtml, fleetQrHtml, fleetQrLink, initFleet, reconcileJobs, shopSideFleetHtml, setAssignments, unitsForAssign, listenFleet, onFleetSettingsChange, onFleetSettingsClick, renderMaint, renderReadings, renderUnits, resetFleetView } from './shop-fleet.js';
 
 const $ = (id) => document.getElementById(id);
@@ -178,7 +179,8 @@ function applyLink() {
   // a fleet unit's QR label scanned with the phone's camera (src/pages/shop-fleet.js)
   const qr = q.get('qr');
   if (qr) { if (fleetEnabled()) fleetQrLink(qr); else show('home'); return; }
-  const from = q.get('from');
+  // a key tag or machine tag (src/shop/tags.js) scanned with the phone's camera: /shop?job=… or /shop?m=…
+  const from = q.get('from') || (q.has('job') ? 'job-board' : q.has('m') ? 'logbook' : '');
   const t = q.get('tab');
   for (const k of ['from', 'tab', 'shop', 'standalone']) q.delete(k);
   if (from === 'job-board') {
@@ -251,6 +253,7 @@ function goBack() {
   if (window.GTScan && GTScan.isOpen) { GTScan.close(); return true; }
   if (tourOpen()) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; }
   if (!$('shPaid').hidden) { closePaid(); return true; }
+  if (tagsOpen()) { closeTags(); return true; }
   if (frameBack) { const t = frameBack.tab; frameBack = null; frameBar(); showBack(t); return true; }
   if (tab === 'units') {
     const r = fleetBack('close'); // 'list': unit closed, the list shows; 'away': it was opened from another screen
@@ -445,6 +448,19 @@ async function findShop(u) {
   memberUnsubs.push(onSnapshot(doc(db, 'shops', inv.owner), (d) => { const sidesWas = JSON.stringify([shopOpts.fleet === true, shopOpts.shop !== false]); setTimeout(() => { if (shopOf && sidesWas !== JSON.stringify([shopOpts.fleet === true, shopOpts.shop !== false])) { listenFleet(fleetEnabled() ? shopOf.owner : ''); eyebrow(); fleetTabs(); schedTabShown(); renderHome(); } }, 0); const hidWas = !!shopOpts.hideMine; shopOpts = (d.exists() && d.data().options) || {}; if (shopOf && hidWas !== !!shopOpts.hideMine) { rememberShop(); listen(shopOf.owner); for (const k of Object.keys(FRAMES)) { const f = $('p-' + k).querySelector('iframe'); if (f) f.src = FRAMES[k]; } } peopleOf = (d.exists() && d.data().people) || []; if (!d.exists() || d.data().on !== true) leftShop((inv.shopName || 'The shop') + ' switched Employees off.'); }, () => leftShop('')));
 }
 let leftMsg = '';
+// ---------- Scan a tag (Home, Shop mode): a key tag opens its job, a machine tag the machine -----------
+let tagMsg = '';
+function scanTag() {
+  if (!window.GTScan) { tagMsg = "The scanner didn't load. Check the signal and try again."; renderHome(); return; }
+  GTScan.open({ title: 'Scan a key tag or machine tag', onCode: ({ text }) => { setTimeout(() => tagFound(text), 0); } });
+}
+function tagFound(text) {
+  const t = readTag(text);
+  if (!t) { tagMsg = "That isn't a Garage Terminal key tag or machine tag."; renderHome(); return; }
+  tagMsg = '';
+  if (t.kind === 'job') { frameFor('jobs').src = FRAMES.jobs + '&job=' + encodeURIComponent(t.id); show('jobs'); return; }
+  frameFor('machines').src = FRAMES.machines + '&m=' + encodeURIComponent(t.id); show('machines');
+}
 function leftShop(msg) { if (!shopOf) return; leftMsg = msg; startData(); }
 function rememberShop() {
   try { if (shopOf && user) localStorage.setItem('gt-shop-of', JSON.stringify({ member: user.uid, owner: shopOf.owner, memberId: shopOf.memberId, role: shopOf.role, perms: shopOf.perms || {}, hideMine: !!shopOpts.hideMine })); else localStorage.removeItem('gt-shop-of'); } catch { /* private window */ }
@@ -676,6 +692,8 @@ document.addEventListener('click', (e) => {
 window.addEventListener('message', (e) => {
   if (e.origin !== location.origin || !e.data) return;
   if (e.data.gt === 'go' && e.data.tab === 'home') { show('home'); return; }
+  // Job_Board's Key tag / the Logbook's QR tag: print a QR tag on the label printer (src/shop/tags.js)
+  if (e.data.gt === 'tag') { const labs = tagLabels(e.data, location.origin, shopOf ? shopOf.shopName || '' : myShopName()); if (labs.length) { openTags(labs, e.data.kind); armBack(); } return; }
   if (e.data.gt === 'go' && e.data.tab === 'upgrade') { openUpgrade(); return; }
   // Job_Board's Shop info / Settings links (?shop=1): open Settings at that field (Shop info, delivery
   // fees or the receipt printer), unfolding its section
@@ -1002,6 +1020,7 @@ function renderHome() {
   // Shop mode: jobs and parts; your own garage (Shop mode off): what's due on your machines and parts to reorder
   const allDue = brief.sections.maintenance || [];
   const overN = allDue.filter((d) => d.state === 'over').length, soonN = allDue.filter((d) => d.state === 'soon').length;
+  const scanTag = cust ? '<button type="button" class="sh-btn ghost sh-scantag" data-scantag>Scan a tag</button>' : '';
   const stats = cust ? `<div class="sh-stats">
     <button type="button" class="sh-stat" data-go="jobs"><span>Open jobs</span><b>${open.length}</b></button>
     <button type="button" class="sh-stat ${ready.length ? 'ok' : ''}" data-go="jobs"><span>Ready</span><b>${ready.length}</b></button>
@@ -1075,7 +1094,7 @@ function renderHome() {
   const inShop = shopOf ? `<p class="sh-foot" style="margin:0">You're in <b>${esc(shopOf.shopName || 'the shop')}</b> as ${esc(roleLabel(shopOf.role))}.</p>`
     : awayFrom ? `<p class="sh-foot" style="margin:0">Your own garage · <button type="button" class="sh-linkbtn" style="color:var(--accent);min-height:0;font-size:inherit" data-toshop>Switch to ${esc(awayFrom.shopName || 'the shop')}</button></p>` : '';
   // your own garage (Shop mode off): your machines' maintenance comes before parts
-  box.innerHTML = sideSwitchHtml() + note + inShop + (fleetEnabled() ? shopSideFleetHtml() : '') + shopClockHtml() + approveHtml + myJobs + clock + stats + schedHtml + comingHtml
+  box.innerHTML = sideSwitchHtml() + note + inShop + (fleetEnabled() ? shopSideFleetHtml() : '') + shopClockHtml() + approveHtml + myJobs + clock + stats + scanTag + (tagMsg ? `<p class="sh-empty" role="status">${esc(tagMsg)}</p>` : '') + schedHtml + comingHtml
     + (shopOf || fleetEnabled() ? partsHtml : cust ? partsHtml + dueHtml : dueHtml + partsHtml) // with Fleet on, your machines are its units (Fleet side)
     + `<p class="sh-foot">Beta: Jobs, Machines and Parts are your Job_Board and Logbook, so everything you do there shows here.</p>`;
   box.scrollTop = scroll;
@@ -1294,6 +1313,7 @@ const inviteLater = () => { try { return sessionStorage.getItem('gt-join-later')
 $('p-home').addEventListener('click', async (e) => {
   if (e.target.closest('[data-toshop]')) { setAway(null); startData(); return; }
   if (e.target.closest('[data-retry]')) { loadErr = ''; renderHome(); startData(); return; }
+  if (e.target.closest('[data-scantag]')) { scanTag(); return; }
   if (e.target.closest('[data-okall]')) {
     const owner = shopOf ? shopOf.owner : user.uid, now = new Date().toISOString(); let n = 0;
     try {
