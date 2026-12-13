@@ -853,11 +853,14 @@ function renderDetail(){
   app.innerHTML=`
    <div class="head"><div class="t"><h2>${esc(dname(e))}</h2><div class="muted">${esc((kindOf(e)==="vehicle"?[(e.name||"").trim()?[e.year,e.make,e.model].filter(Boolean).join(" "):"",e.trim,e.engine]:[e.equipment,(e.name||"").trim()?[e.make,e.model].filter(Boolean).join(" "):"",[e.engineMake,e.engineModel].filter(Boolean).join(" ")&&("Engine: "+[e.engineMake,e.engineModel].filter(Boolean).join(" ")),e.engineType]).filter(Boolean).join(" · "))} ${e.example?'<span class="tag ex">Example</span>':""}</div>
      ${isCust(e)?`<div><span class="tag cust">Customer's · ${esc(ownerName(e))}</span></div>`:""}
+     ${SHOP&&window.parent!==window?`<div><button type="button" class="btn" id="qrTagBtn">QR tag</button></div>`:""}
      ${docsOf(e).length?`<div class="doclinks">${docsOf(e).map(d=>`<a class="doc" href="${esc(safeUrl(d.url))}" target="_blank" rel="noopener">${esc(d.label||"Link")}</a>`).join("")}</div>`:""}</div></div>
    ${jobsBox(e)}
    <nav class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-tab="${k}" aria-selected="${view.tab===k}">${l}</button>`).join("")}</nav>
    <div id="panel"></div>`;
   app.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{view.tab=b.dataset.tab;renderDetail()});
+  /* QR tag (inside the Garage Terminal app): the app draws and prints a tag whose QR opens this machine */
+  const qb=$("#qrTagBtn");if(qb)qb.onclick=()=>{try{parent.postMessage({gt:"tag",kind:"machine",id:e.id,name:dname(e),owner:isCust(e)?ownerName(e):""},location.origin)}catch(x){}};
   ({specs:renderSpecs,log:renderLog,print:renderPrint})[view.tab](e);
 }
 

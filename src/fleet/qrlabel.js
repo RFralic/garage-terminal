@@ -101,10 +101,14 @@ export function drawQrLabel(lab, sizeKey, scale = 8, { upright = false } = {}) {
     drawQr(ctx, lab.link, 0, Math.floor((H - box) / 2), box);
     const tx = box + mm(0.5), tw = W - tx - pad / 2;
     let y = pad + 2;
-    const tpx = fit(ctx, '700', SANS, title, tw, mm(small ? 4.5 : 6), mm(small ? 2.2 : 2.6)); ctx.fillText(clip(ctx, title, tw), tx, y + tpx); y += tpx + mm(small ? 0.5 : 0.8);
+    const tpx = fit(ctx, '700', SANS, title, tw, mm(small ? 4.5 : 6), mm(small ? 2.2 : 2.6));
+    // a long name (a machine tag) goes on two lines rather than being cut short
+    const tl = ctx.measureText(title).width > tw ? wrap2(ctx, title, tw) : [title];
+    for (const line of tl) { ctx.fillText(clip(ctx, line, tw), tx, y + tpx); y += tpx + mm(small ? 0.3 : 0.5); }
+    y += mm(small ? 0.2 : 0.3);
     const spx = mm(small ? 2.2 : 2.6);
     ctx.font = `400 ${spx}px ${SANS}`;
-    const lines = small ? (sub ? [clip(ctx, sub, tw)] : []) : wrap2(ctx, sub, tw).slice(0, 2);
+    const lines = small || tl.length > 1 ? (sub ? [clip(ctx, sub, tw)] : []) : wrap2(ctx, sub, tw).slice(0, 2);
     for (const line of lines) { ctx.fillText(line, tx, y + spx); y += spx + mm(0.6); }
     if (lab.unit) { fit(ctx, '400', MONO, lab.code, tw, mm(small ? 2 : 2.6), mm(1.4)); ctx.fillText(clip(ctx, lab.code, tw), tx, H - pad - (small ? 2 : mm(3))); }
     if (!small) { fit(ctx, '700', MONO, '>_ GARAGE TERMINAL', tw, mm(2.2), mm(1.4)); ctx.fillText(clip(ctx, '>_ GARAGE TERMINAL', tw), tx, H - pad + 2); }
