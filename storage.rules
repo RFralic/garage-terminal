@@ -47,6 +47,16 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*');
     }
 
+    // Expense Tracker receipts (apps/expenses): private to the member who added
+    // them. Photos or PDFs, up to 15 MB each (the app shrinks photos first).
+    match /expenses/{uid}/receipts/{receiptId} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && receiptId.matches('^[A-Za-z0-9_-]{1,64}$')
+        && request.resource.size <= 15 * 1024 * 1024
+        && (request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/pdf');
+    }
+
     // ---------- the BBS: members only ----------------------------------------------------
     // The member list is in Firestore (bbsMembers/{uid}); the sysop is in admins/{uid}.
     function bbsIn() {

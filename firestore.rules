@@ -430,6 +430,24 @@ service cloud.firestore {
     }
 
     // =========================================================================
+    // EXPENSE TRACKER (apps/expenses): each member's own expenses
+    // =========================================================================
+
+    // Private to the member: nobody else can read or write them, not even the
+    // sysop. Docs are in the app's own format (src/apps/expenses-backend.js):
+    //   expenses/{uid}/cats/{id}      categories     { name, created }
+    //   expenses/{uid}/subs/{id}      subcategories  { catId, name, created }
+    //   expenses/{uid}/entries/{id}   one expense: amount, date, title, purpose, vendor,
+    //                                 note, miles, odo, from, to, receiptId, receiptType, ...
+    //   expenses/{uid}/settings/app   { mileage, rate }
+    match /expenses/{uid}/{kind}/{id} {
+      allow read, delete: if isSelf(uid) && kind in ['cats', 'subs', 'entries', 'settings'];
+      allow create, update: if isSelf(uid)
+        && kind in ['cats', 'subs', 'entries', 'settings']
+        && id.matches('^[A-Za-z0-9_-]{1,64}$');
+    }
+
+    // =========================================================================
     // CUT LIST (apps/cut-list): each member's scrap pile
     // =========================================================================
 
