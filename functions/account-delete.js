@@ -5,13 +5,14 @@
 // What goes (account-plan.js lists every path; tests/account-delete.test.js checks it):
 //   - their sign-in (Firebase Authentication)
 //   - everything under logbook/{uid} (machines, parts, jobs, customers, settings, clock),
-//     homeprojects/{uid}, cutlist/{uid}, repclock/{uid}, and their shop shops/{uid} with its members
+//     homeprojects/{uid}, cutlist/{uid}, repclock/{uid}, expenses/{uid} (Expense Tracker), and their
+//     shop shops/{uid} with its members
 //   - their own docs: emails and statuses, seen, interest, forum profile + handle, BBS membership,
 //     keys and reads
 //   - shop invites they sent or that were waiting for them; their membership in anyone's shop
 //   - Pantries: one only they use is deleted; in a shared one they're removed (another member
 //     becomes the owner if it was theirs)
-//   - Storage: their Home Projects photos and BBS uploads
+//   - Storage: their Home Projects photos, Expense Tracker receipts and BBS uploads
 //   - optionally their free plan (access/{email})
 // Forum and BBS posts they wrote stay where they are. A modlog entry records who deleted whom.
 

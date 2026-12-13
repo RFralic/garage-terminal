@@ -9,6 +9,7 @@
 //   modAccounts: /mod → Accounts, every account's details for the sysop (stats.js)
 //   modDeleteAccount: /mod → Accounts → Delete account, removes an account completely (account-delete.js)
 //   alexa, alexaToken, alexaLinkCode: the Garage Terminal Alexa skill and its account linking (alexa.js)
+//   expenseReceipts: Expense Tracker receipts as a .zip, or one receipt, for the signed-in member (receipts-zip.js)
 //
 // These run on Google's servers (not in the browser) with full access, so they
 // can update numbers that members are never allowed to touch directly:
@@ -36,6 +37,9 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { accountsHandler, statsHandler } from './stats.js';
 import { signInLinkHandler } from './signin.js';
 import { alexaHttp, alexaLinkCodeCall, alexaTokenHttp } from './alexa.js';
+import { receiptsHttp } from './receipts-zip.js';
+import { getAuth } from 'firebase-admin/auth';
+import { getStorage } from 'firebase-admin/storage';
 
 initializeApp();
 const db = getFirestore();
@@ -140,3 +144,9 @@ export const signInLink = onCall({ maxInstances: 5, secrets: [RESEND_API_KEY] },
 export const alexa = onRequest({ invoker: 'public', maxInstances: 3, timeoutSeconds: 10 }, alexaHttp);
 export const alexaToken = onRequest({ invoker: 'public', maxInstances: 2, timeoutSeconds: 10 }, alexaTokenHttp);
 export const alexaLinkCode = onCall({ maxInstances: 2 }, alexaLinkCodeCall);
+
+// Expense Tracker → Export → Download receipts (.zip), and the receipt viewer's Download. Public at
+// the network level so the browser can reach it; it checks the member's ID token itself and only
+// reads expenses/{their uid}/receipts/. Streams the zip, so up to 9 minutes for a big year.
+export const expenseReceipts = onRequest({ invoker: 'public', maxInstances: 3, memory: '512MiB', timeoutSeconds: 540 },
+  receiptsHttp({ auth: getAuth, bucket: () => getStorage().bucket(), logger }));

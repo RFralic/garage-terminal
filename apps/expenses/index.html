@@ -171,8 +171,6 @@ button{border-radius:8px}
 .sw{width:12px;height:12px;border-radius:3px}
 .pct{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
 .orow.top{grid-template-columns:minmax(0,1fr) auto}
-#editCat{min-height:36px;padding:0 10px;font-size:14px;font-weight:500;background:transparent;color:var(--mute)}
-#editCat:hover{color:var(--ink);border-color:var(--line2)}
 .sech>span{display:flex;align-items:center;gap:8px}
 .top h1{flex:1 1 auto}
 header .gear{width:40px;min-height:40px;padding:0;display:grid;place-items:center;flex:none;background:transparent;border-color:transparent;color:var(--mute)}
@@ -303,7 +301,7 @@ header a.gt-home:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 
 <dialog id="dView" class="viewer"><div class="dbody">
  <div id="vBody"></div>
- <div class="acts"><a id="vOpen" target="_blank" rel="noopener" class="filebtn">Open full size</a><button type="button" id="vClose">Close</button></div>
+ <div class="acts"><button type="button" class="pri" id="vDown" hidden>Download</button><a id="vOpen" target="_blank" rel="noopener" class="filebtn">Open full size</a><button type="button" id="vClose">Close</button></div>
 </div></dialog>
 
 <dialog id="dExp"><div class="dbody">
@@ -313,7 +311,7 @@ header a.gt-home:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
   <div class="xbtns"><button type="button" class="ghost" id="xAll">All</button><button type="button" class="ghost" id="xNone">None</button></div>
  </fieldset>
  <p class="empty" id="xInfo" aria-live="polite"></p>
- <div class="acts"><button type="button" class="pri" id="xXlsx" hidden>Download spreadsheet</button><button type="button" id="xCopy">Copy CSV</button><button type="button" id="xSave" hidden>Download CSV</button><button type="button" id="xClose">Close</button></div>
+ <div class="acts"><button type="button" class="pri" id="xXlsx" hidden>Download spreadsheet</button><button type="button" id="xZip" hidden>Download receipts (.zip)</button><button type="button" id="xCopy">Copy CSV</button><button type="button" id="xSave" hidden>Download CSV</button><button type="button" id="xClose">Close</button></div>
 </div></dialog>
 
 <div class="toast" id="toast" role="status"></div>
@@ -419,11 +417,11 @@ function renderCat(list){
  $('view').innerHTML=`<button class="back ghost" type="button" id="back">← Home</button>
  ${S.set.mileage&&ct.m?`<p class="mi">${num(ct.m)} mi logged · worth ${money(ct.m*S.set.rate)}</p>`:''}
  <div class="chips">${chips}</div>
- <div class="sech"><h2>${S.subF?esc(S.subs.get(S.subF).name):'All expenses'}</h2><span><button type="button" id="addHere" class="pri">+ Add here</button> <button type="button" id="editCat">Edit category</button></span></div>
+ <div class="sech"><h2>${S.subF?esc(S.subs.get(S.subF).name):'All expenses'}</h2><span><button type="button" id="addHere" class="pri">+ Add here</button></span></div>
  ${shown.length?`<div class="list">${shown.map(e=>rowHTML(e,false)).join('')}</div>`:`<p class="empty">Nothing here ${year==='all'?'yet':'for '+esc(year)}.</p>`}`;
  $('back').onclick=()=>go(null);
  $('addHere').onclick=()=>openEntry(null,{catId:c.id,subId:S.subF});
- $('editCat').onclick=openCats;
+ 
 }
 
 $('view').addEventListener('click',e=>{
@@ -616,8 +614,17 @@ $('fSet').onsubmit=async e=>{e.preventDefault();if(!db){$('dSet').close();return
 /* ---------- receipt viewer ---------- */
 document.addEventListener('click',e=>{const t=e.target.closest('.thumb');if(!t)return;const r=t.closest('.row');const en=r&&S.ents.get(r.dataset.id);if(!en?.receiptId)return;
  e.stopPropagation();const url=window.__gtReceipt(en.receiptId);
- $('vBody').innerHTML=String(en.receiptType).startsWith('image/')?`<img src="${esc(url)}" data-gtreceipt="${esc(en.receiptId)}" alt="Receipt">`:'<p>This receipt is a PDF.</p>';$('vOpen').href=url;$('vOpen').dataset.gtreceipt=en.receiptId;$('dView').showModal()},true);
+ $('vBody').innerHTML=String(en.receiptType).startsWith('image/')?`<img src="${esc(url)}" data-gtreceipt="${esc(en.receiptId)}" alt="Receipt">`:'<p>This receipt is a PDF.</p>';$('vOpen').href=url;$('vOpen').dataset.gtreceipt=en.receiptId;
+ vEnt=en;$('vDown').hidden=!(downloads&&window.__gtReceipts);$('vDown').disabled=false;$('vDown').textContent='Download';$('dView').showModal()},true);
 $('vClose').onclick=()=>$('dView').close();
+/* Receipt file names: "2026-03-02 Diesel Co-op $120.50.jpg", in the zip under "Farm/Fuel - Schedule F line 19/" */
+let vEnt=null;
+const RC_EXT={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','image/heic':'heic','image/heif':'heif','application/pdf':'pdf'};
+const rcFile=e=>`${e.date||'no date'} ${(e.title||e.vendor||'Expense').replace(/[\/]/g,' ')}${e.title&&e.vendor?' '+e.vendor.replace(/[\/]/g,' '):''} ${money(+e.amount||0)}.${RC_EXT[e.receiptType]||String(e.receiptType||'').split('/')[1]||'jpg'}`;
+const rcFolder=e=>{const s=S.subs.get(e.subId),t=taxLabel(s);return[(S.cats.get(e.catId)?.name||'No category'),s?(t?`${s.name} - ${t}`:s.name):'No subcategory'].map(x=>x.replace(/\//g,' ')).join('/')};
+$('vDown').onclick=async()=>{const e=vEnt,b=$('vDown');if(!e?.receiptId)return;b.disabled=true;b.textContent='Downloading…';
+ try{const blob=await window.__gtReceipts.one({id:e.receiptId,name:rcFile(e)});await downloads.save({filename:rcFile(e),data:blob});b.textContent='Downloaded'}
+ catch(x){toast(x.message||'Download did not happen.');b.textContent='Download'}finally{b.disabled=false}};
 
 /* ---------- export ----------
    Categories to export (all ticked at first; remembered while the page is open), then:
@@ -676,15 +683,23 @@ function xInfo(){
  const es=xEnts(),k=new Set(es.map(e=>e.catId)).size,yr=year==='all'?'from all years':'from '+year;
  $('xInfo').textContent=es.length?`${es.length} expense${es.length===1?'':'s'} in ${k} categor${k===1?'y':'ies'} ${yr}, ${money(sum(es).a)}. The spreadsheet has a Summary sheet, then a sheet for each category with its expenses grouped by subcategory / tax line and a subtotal under each group.`:'Tick at least one category to export.';
  for(const id of['xXlsx','xCopy','xSave'])$(id).disabled=!es.length;
+ const nr=es.filter(e=>e.receiptId).length;$('xZip').disabled=!nr;$('xZip').textContent=nr?`Download ${nr} receipt${nr===1?'':'s'} (.zip)`:'No receipts to download';
 }
 $('bExp').onclick=()=>{if(!xSel)xSel=new Set(catList().map(c=>c.id));for(const c of catList())if(!S.cats.has(c.id))xSel.delete(c.id);
- $('xSave').hidden=!downloads;$('xXlsx').hidden=!(downloads&&window.__gtXlsx);xDraw();$('dExp').showModal()};
+ $('xSave').hidden=!downloads;$('xXlsx').hidden=!(downloads&&window.__gtXlsx);$('xZip').hidden=!(downloads&&window.__gtReceipts);xDraw();$('dExp').showModal()};
 $('xCats').addEventListener('change',e=>{const b=e.target;if(b.type!=='checkbox')return;b.checked?xSel.add(b.value):xSel.delete(b.value);xInfo()});
 $('xAll').onclick=()=>{xSel=new Set(catList().map(c=>c.id));xDraw()};
 $('xNone').onclick=()=>{xSel=new Set();xDraw()};
 $('xClose').onclick=()=>$('dExp').close();
 $('xCopy').onclick=async()=>{try{await navigator.clipboard.writeText(csv());toast('CSV copied. Paste it into a spreadsheet.')}catch(e){toast('Copy was blocked by the browser.')}};
 $('xSave').onclick=async()=>{try{await downloads.save({filename:`expenses-${year}.csv`,data:csv()})}catch(e){toast('Download did not happen.')}};
+$('xZip').onclick=async()=>{const es=xEnts().filter(e=>e.receiptId),b=$('xZip');if(!es.length)return;
+ const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+ const files=es.map(e=>({id:e.receiptId,name:`${rcFolder(e)}/${rcFile(e)}`}));
+ const index=[['Date','Category','Subcategory / tax line','Title','Vendor','Amount','Receipt file'],...es.map((e,i)=>{const s=S.subs.get(e.subId),t=taxLabel(s);return[e.date,S.cats.get(e.catId)?.name,s?(t?`${s.name} / ${t}`:s.name):'',e.title,e.vendor,(+e.amount||0).toFixed(2),files[i].name]})].map(r=>r.map(q).join(',')).join('\n');
+ b.disabled=true;b.textContent='Building the zip…';toast(`Gathering ${es.length} receipt${es.length===1?'':'s'}. A big year can take a minute.`);
+ try{const blob=await window.__gtReceipts.zip(files,index);await downloads.save({filename:`receipts-${year}.zip`,data:blob});toast('Receipts saved.')}
+ catch(x){toast(x.message||'Download did not happen.')}finally{b.disabled=false;b.textContent='Download receipts (.zip)';xInfo()}};
 $('xXlsx').onclick=async()=>{try{await downloads.save({filename:`expenses-${year}.xlsx`,data:window.__gtXlsx(workbook())});toast('Spreadsheet saved.')}catch(e){toast('Download did not happen.')}};
 
 /* ---------- data ---------- */
