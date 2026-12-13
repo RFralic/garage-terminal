@@ -311,7 +311,7 @@ header a.gt-home:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
   <div class="xbtns"><button type="button" class="ghost" id="xAll">All</button><button type="button" class="ghost" id="xNone">None</button></div>
  </fieldset>
  <p class="empty" id="xInfo" aria-live="polite"></p>
- <div class="acts"><button type="button" class="pri" id="xXlsx" hidden>Download spreadsheet</button><button type="button" id="xZip" hidden>Download receipts (.zip)</button><button type="button" id="xCopy">Copy CSV</button><button type="button" id="xSave" hidden>Download CSV</button><button type="button" id="xClose">Close</button></div>
+ <div class="acts"><button type="button" class="pri" id="xXlsx" hidden>Download spreadsheet</button><button type="button" id="xZip" hidden>Download receipts (.zip)</button><button type="button" id="xPrint">Print</button><button type="button" id="xCopy">Copy CSV</button><button type="button" id="xSave" hidden>Download CSV</button><button type="button" id="xClose">Close</button></div>
 </div></dialog>
 
 <div class="toast" id="toast" role="status"></div>
@@ -682,7 +682,7 @@ function xDraw(){
 function xInfo(){
  const es=xEnts(),k=new Set(es.map(e=>e.catId)).size,yr=year==='all'?'from all years':'from '+year;
  $('xInfo').textContent=es.length?`${es.length} expense${es.length===1?'':'s'} in ${k} categor${k===1?'y':'ies'} ${yr}, ${money(sum(es).a)}. The spreadsheet has a Summary sheet, then a sheet for each category with its expenses grouped by subcategory / tax line and a subtotal under each group.`:'Tick at least one category to export.';
- for(const id of['xXlsx','xCopy','xSave'])$(id).disabled=!es.length;
+ for(const id of['xXlsx','xCopy','xSave','xPrint'])$(id).disabled=!es.length;
  const nr=es.filter(e=>e.receiptId).length;$('xZip').disabled=!nr;$('xZip').textContent=nr?`Download ${nr} receipt${nr===1?'':'s'} (.zip)`:'No receipts to download';
 }
 $('bExp').onclick=()=>{if(!xSel)xSel=new Set(catList().map(c=>c.id));for(const c of catList())if(!S.cats.has(c.id))xSel.delete(c.id);
@@ -700,6 +700,52 @@ $('xZip').onclick=async()=>{const es=xEnts().filter(e=>e.receiptId),b=$('xZip');
  b.disabled=true;b.textContent='Building the zip…';toast(`Gathering ${es.length} receipt${es.length===1?'':'s'}. A big year can take a minute.`);
  try{const blob=await window.__gtReceipts.zip(files,index);await downloads.save({filename:`receipts-${year}.zip`,data:blob});toast('Receipts saved.')}
  catch(x){toast(x.message||'Download did not happen.')}finally{b.disabled=false;b.textContent='Download receipts (.zip)';xInfo()}};
+/* Print: the same report as the spreadsheet (summary, then each category grouped by subcategory /
+   tax line with subtotals), as a page in a new tab that opens the print dialog (or Save as PDF). */
+function printHtml(){
+ const list=xEnts(),rate=+S.set.rate||0,yr=year==='all'?'All years':String(year),miles=list.some(e=>+e.miles);
+ const cats=catList().filter(c=>list.some(e=>e.catId===c.id));
+ const tot=es=>{const t=sum(es);return{a:t.a,m:t.m,mv:t.m*rate,n:es.length}};
+ const mcols=t=>miles?`<td class="n">${t.m||''}</td><td class="n">${t.m?money(t.mv):''}</td>`:'';
+ const mhead=miles?'<th class="n">Miles</th><th class="n">Mileage value</th>':'';
+ let sumRows='';
+ for(const c of cats){const es=list.filter(e=>e.catId===c.id);
+  for(const g of xGroups(es)){const t=tot(g.es);sumRows+=`<tr><td>${esc(c.name)}</td><td>${esc(g.name)}</td><td class="n">${t.n}</td><td class="n">${money(t.a)}</td>${mcols(t)}</tr>`}
+  const t=tot(es);sumRows+=`<tr class="sub"><td colspan="2">${esc(c.name)} total</td><td class="n">${t.n}</td><td class="n">${money(t.a)}</td>${mcols(t)}</tr>`}
+ const T=tot(list);
+ const summary=`<h1>Expenses · ${esc(yr)}</h1>${miles?`<p class="meta">Mileage at ${money(rate)} a mile</p>`:''}
+  <table><thead><tr><th>Category</th><th>Subcategory / tax line</th><th class="n">Expenses</th><th class="n">Amount</th>${mhead}</tr></thead>
+  <tbody>${sumRows}<tr class="grand"><td colspan="2">Grand total</td><td class="n">${T.n}</td><td class="n">${money(T.a)}</td>${mcols(T)}</tr></tbody></table>`;
+ const fmtD=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')?new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):(d||'');
+ const pages=cats.map(c=>{const es=list.filter(e=>e.catId===c.id);
+  const body=xGroups(es).map(g=>{const t=tot(g.es);
+   const rows=g.es.map(e=>`<tr><td>${esc(fmtD(e.date))}</td><td>${esc(e.title||'')}${e.purpose?`<div class="sm">For ${esc(e.purpose)}</div>`:''}${e.note?`<div class="sm">${esc(e.note)}</div>`:''}</td><td>${esc(e.vendor||'')}</td>${miles?`<td class="n">${+e.miles||''}</td>`:''}<td class="n">${money(+e.amount||0)}</td><td class="c">${e.receiptId?'✓':''}</td></tr>`).join('');
+   return`<tr class="gh"><td colspan="${miles?6:5}">${esc(g.name)}</td></tr>${rows}<tr class="sub"><td colspan="${miles?4:3}">Subtotal${t.m?` · ${t.m} miles (${money(t.mv)})`:''}</td><td class="n">${money(t.a)}</td><td></td></tr>`}).join('');
+  const t=tot(es);
+  return`<section><h2>${esc(c.name)} <span>${esc(yr)}</span></h2><table><thead><tr><th>Date</th><th>Title</th><th>Vendor</th>${miles?'<th class="n">Miles</th>':''}<th class="n">Amount</th><th class="c">Receipt</th></tr></thead>
+   <tbody>${body}<tr class="grand"><td colspan="${miles?4:3}">Total: ${esc(c.name)}${t.m?` · ${t.m} miles (${money(t.mv)})`:''}</td><td class="n">${money(t.a)}</td><td></td></tr></tbody></table></section>`}).join('');
+ return`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Expenses ${esc(yr)}</title><style>
+  @page{size:letter;margin:0.6in}
+  body{font:11pt/1.35 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#111;margin:0;padding:16px}
+  h1{font-size:18pt;margin:0 0 4px}h2{font-size:15pt;margin:0 0 8px}h2 span{font-size:11pt;color:#555;font-weight:400}
+  .meta{color:#555;margin:0 0 10px}
+  table{width:100%;border-collapse:collapse;margin:8px 0 0}
+  th,td{text-align:left;padding:5px 6px;border-bottom:1px solid #ddd;vertical-align:top}
+  th{font-size:9.5pt;text-transform:uppercase;letter-spacing:.04em;color:#444;border-bottom:1.5px solid #333}
+  .n{text-align:right;white-space:nowrap}.c{text-align:center}
+  .gh td{font-weight:700;background:#f0f2f4;border-bottom:1px solid #bbb;padding-top:8px}
+  .sub td{font-weight:700;border-bottom:1.5px solid #999}
+  .grand td{font-weight:800;border-top:2px solid #111;border-bottom:0;padding-top:8px}
+  .sm{font-size:9pt;color:#555}
+  section{break-before:page;padding-top:4px}
+  tr{break-inside:avoid}thead{display:table-header-group}
+  .bar{margin:0 0 14px}.bar button{font:inherit;padding:8px 14px;margin-right:8px}
+  @media print{.bar{display:none}body{padding:0}}
+ </style></head><body><div class="bar"><button onclick="print()">Print</button><button onclick="close()">Close</button></div>${summary}${pages}
+ <script>addEventListener('load',()=>setTimeout(()=>print(),300))<\/script></body></html>`;
+}
+$('xPrint').onclick=()=>{const w=window.open('','_blank');if(!w){toast('Allow pop-ups for garageterminal.com to print.');return}
+ w.document.open();w.document.write(printHtml());w.document.close();toast('The print view opened in a new tab.')};
 $('xXlsx').onclick=async()=>{try{await downloads.save({filename:`expenses-${year}.xlsx`,data:window.__gtXlsx(workbook())});toast('Spreadsheet saved.')}catch(e){toast('Download did not happen.')}};
 
 /* ---------- data ---------- */

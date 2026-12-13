@@ -137,6 +137,9 @@ first, All / None), then:
   first, a subtotal under each group and the category total at the end. Mileage columns only when
   some expense has miles.
 - **Copy CSV / Download CSV**: the same expenses, one row each.
+- **Print**: the same report as the spreadsheet (summary page, then a page per category grouped by
+  subcategory / tax line with subtotals and a receipt ✓) in a new tab that opens the print dialog
+  (or Save as PDF).
 - **Download receipts (.zip)**: the receipt photos and PDFs of those expenses, in folders by category
   and subcategory / tax line, named like `2026-03-02 Diesel Co-op $120.50.jpg`, with a `receipts.csv`
   list. Built and streamed by the `expenseReceipts` function (`functions/receipts-zip.js`), because
