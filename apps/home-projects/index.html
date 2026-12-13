@@ -96,7 +96,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .desc{max-width:65ch}
 .status{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin-bottom:18px}
 .stat{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:4px;padding:8px 12px;background:var(--surface)}
-.stat.ok{border-left-color:var(--ok)}.stat.warn{border-left-color:var(--warn)}.stat.hot{border-left-color:var(--accent)}
+.stat.ok{border-left-color:var(--ok)}
+button.stat{text-align:left;font:inherit;color:inherit;cursor:pointer;min-height:0}button.stat:hover{border-color:var(--accent)}
+.stbtn{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;background:none;border:0;padding:6px 0;min-height:44px;cursor:pointer;color:var(--muted);font:600 .8rem var(--f-display)}
+.stbtn:hover .hint{color:var(--accent);text-decoration:underline}
+.donehint{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;border-left:4px solid var(--ok)}
+.donesec{margin-top:18px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.donesec .grid{width:100%}
+.shopform.p6{grid-template-columns:1.4fr 2fr .6fr .8fr 1.2fr 1.4fr auto}.stat.warn{border-left-color:var(--warn)}.stat.hot{border-left-color:var(--accent)}
 .stat small{display:block;color:var(--muted);font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;font-weight:600}
 .stat b{font-family:var(--f-mono);font-weight:500;font-size:1.15rem}
 section.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px;display:grid;gap:18px}
@@ -107,7 +114,7 @@ textarea{min-height:160px;resize:vertical;line-height:1.5}
 .span2{grid-column:1/-1}
 .addrow{display:flex;gap:8px}.addrow input{flex:1}
 .addrow button{flex:none}
-.shopform{display:grid;grid-template-columns:2fr .6fr .8fr 1.2fr auto;gap:8px;align-items:end;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:12px}
+.shopform{display:grid;grid-template-columns:2fr .6fr .8fr 1.2fr 1.4fr auto;gap:8px;align-items:end;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:12px}
 .shopform input{background:var(--surface)}
 .vsec{display:grid;gap:10px}
 .confirm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.9rem}
@@ -187,7 +194,7 @@ dl.kv dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-weight:600;z-index:40;max-width:calc(100% - 32px)}
 .saving{font-size:.8rem;color:var(--muted);min-height:1.2em}
 @media (prefers-reduced-motion:no-preference){.card{transition:transform .12s ease,box-shadow .12s ease}.card:hover{transform:translateY(-2px);box-shadow:0 6px 16px rgba(0,0,0,.08)}}
-@media (max-width:640px){.shopform{grid-template-columns:1fr 1fr}.shopform .nm,.shopform button{grid-column:1/-1}.linkform{grid-template-columns:1fr}}
+@media (max-width:640px){.shopform,.shopform.p6{grid-template-columns:1fr 1fr}.shopform .nm,.shopform .lk,.shopform .tk,.shopform button{grid-column:1/-1}.linkform{grid-template-columns:1fr}}
 @media (max-width:520px){.tabs button,.kindtabs button{font-size:.95rem;padding:10px 7px}.tabs .cnt{margin-left:2px;padding:1px 6px}h1{font-size:1.6rem}.logo{width:42px;height:42px}section.panel{padding:14px}}
 </style>
 <style>
@@ -357,7 +364,7 @@ function render(){
 }
 
 function renderList(){
-  const count=k=>k==="shop"?items.reduce((n,p)=>n+stats(p).shopLeft,0):k==="upkeep"?upkeepDue():items.filter(p=>p.kind===k&&!roomOf(p)).length;
+  const count=k=>k==="shop"?items.reduce((n,p)=>n+stats(p).shopLeft,0):k==="upkeep"?upkeepDue():items.filter(p=>p.kind===k&&!roomOf(p)&&p.status!=="Done").length;
   const tabs=`<nav class="tabs kindtabs" role="tablist">${[["room","Rooms"],["project","Projects"],["upkeep","Upkeep"],["shop","Shopping"]].map(([k,l])=>`<button role="tab" data-act="ltab" data-v="${k}" aria-selected="${k===listTab}">${l} <span class="cnt ${k==="upkeep"&&count(k)?"hot":""}" ${k==="upkeep"?'title="Due soon or overdue"':""}>${count(k)}</span></button>`).join("")}</nav>`;
   if(listTab==="shop"){app.innerHTML=tabs+renderShopAll();return}
   if(listTab==="upkeep"){app.innerHTML=tabs+renderUpkeepList();if(view.newKind==="upkeep")setTimeout(()=>{const i=$("#nu-name");i&&!i.value&&i.focus()},0);return}
@@ -371,15 +378,18 @@ function renderList(){
       </div>
       <div class="actions"><button class="primary" type="submit">Create ${kindWord(k)}</button><button type="button" class="ghost" data-act="new-cancel">Cancel</button></div>
     </form></section>`:"";
-  const list=items.filter(p=>p.kind===k&&!roomOf(p)).sort((a,b)=>((a.status==="Done")-(b.status==="Done"))||(a.name||"").localeCompare(b.name||""));
-  if(!list.length){
+  const all=items.filter(p=>p.kind===k&&!roomOf(p)).sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+  /* done ones come off the list, kept under Show done */
+  const list=all.filter(p=>p.status!=="Done"),done=all.filter(p=>p.status==="Done");
+  if(!all.length){
     const moved=k==="project"?items.filter(x=>roomOf(x)).length:0;
     app.innerHTML=tabs+newForm+(view.newKind===k?"":`<div class="empty"><h2>No ${moved?"projects outside a room":kindWord(k,1)+" yet"}</h2>${moved?`<p class="muted desc">${moved===1?"Your project is":"All "+moved+" of your projects are"} inside a room. Open the room on the Rooms tab to find ${moved===1?"it":"them"}.</p>`:""}
       <p class="muted desc">${k==="room"?"Add a room like the kitchen or garage, then break it into tasks, each with its own to-dos, shopping list, notes, links and photos.":"Add a project like a deck rebuild or a shed, then break it into tasks, each with its own to-dos, shopping list, notes, links and photos."}</p>
       <div class="actions"><button class="primary" data-act="new" data-kind="${k}">+ Add ${kindWord(k)}</button><button data-act="example" data-kind="${k}">Load an example</button></div></div>`);
     return;
   }
-  app.innerHTML=tabs+newForm+`<div class="grid">${list.map(card).join("")}</div>`;
+  const doneSec=done.length?`<div class="donesec"><button class="ghost" data-act="show-done" data-v="${k}" aria-expanded="${!!view["showDone_"+k]}">${view["showDone_"+k]?"Hide":"Show"} done ${kindWord(k,done.length===1?0:1)} (${done.length})</button>${view["showDone_"+k]?`<div class="grid">${done.map(card).join("")}</div>`:""}</div>`:"";
+  app.innerHTML=tabs+newForm+(list.length?`<div class="grid">${list.map(card).join("")}</div>`:`<div class="empty"><p class="muted desc">All your ${kindWord(k,1)} are done. Nice work.</p></div>`)+doneSec;
   if(view.newKind===k)setTimeout(()=>{const i=$("#np-name");i&&i.focus()},0);
 }
 function card(p){
@@ -429,23 +439,62 @@ function renderShopAll(){
   :`<div class="empty"><p class="muted">Everything here is bought. Turn on "Show bought" to see it.</p></div>`}`;
 }
 
+/* ---------- one shopping list for a whole project or room (its tasks, and for a room the projects in it) ---------- */
+function pShopRows(p){
+  const rows=[];const add=pp=>(pp.tasks||[]).forEach(t=>(t.shop||[]).forEach(s=>rows.push({p:pp,t,s})));
+  add(p);if(p.kind==="room")projectsIn(p).forEach(add);return rows;
+}
+function pShopStats(p){const left=pShopRows(p).filter(r=>!r.s.got);return{left:left.length,est:left.reduce((n,r)=>n+cost(r.s),0)}}
+function projectShop(p){
+  const rows=pShopRows(p),left=rows.filter(r=>!r.s.got),got=rows.filter(r=>r.s.got);
+  const srcs=[p,...(p.kind==="room"?projectsIn(p):[])].filter(x=>(x.tasks||[]).length);
+  const opt=(pp,t)=>{const k=pp.id+"|"+t.id;return `<option value="${esc(k)}" ${view.pshopTask===k?"selected":""}>${esc(t.title)}</option>`};
+  const taskSel=srcs.length===1?srcs[0].tasks.map(t=>opt(srcs[0],t)).join(""):srcs.map(pp=>`<optgroup label="${esc(pp.name||"Untitled")}">${pp.tasks.map(t=>opt(pp,t)).join("")}</optgroup>`).join("");
+  const form=srcs.length?`<form data-form="add-pshop" class="shopform p6">
+      <label class="tk">For task<select id="ps-task" name="task">${taskSel}</select></label>
+      <label class="nm">Item<input id="ps-name" name="name" required maxlength="120" placeholder="2x4x8 stud"></label>
+      <label>Qty<input id="ps-qty" name="qty" type="number" inputmode="decimal" min="0" step="any" value="1"></label>
+      <label>Price each<input id="ps-price" name="price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
+      <label>Store<input id="ps-store" name="store" list="stores" maxlength="60" placeholder="Home Depot"></label>
+      <label class="lk">Link<input id="ps-url" name="url" type="text" inputmode="url" autocomplete="off" maxlength="500" placeholder="Product page (optional)"></label>
+      <button class="primary" type="submit">+ Add item</button>
+    </form>${storeList()}`:`<p class="muted">Every item belongs to a task. Add a task on the Tasks tab first.</p>`;
+  const shown=rows.filter(r=>view.pshowGot||!r.s.got);
+  const groups={};shown.forEach(r=>{const k=(r.s.store||"").trim()||"Any store";(groups[k]=groups[k]||[]).push(r)});
+  const gk=Object.keys(groups).sort((a,b)=>(a==="Any store")-(b==="Any store")||a.localeCompare(b));
+  const where=r=>(r.p.id!==p.id?esc(r.p.name||"Untitled")+" › ":"")+esc(r.t.title);
+  return `<section class="panel">
+    <div class="totals"><span>Still to buy <b>${left.length}</b> · <b>${money(left.reduce((n,r)=>n+cost(r.s),0))}</b></span><span>Bought <b>${money(got.reduce((n,r)=>n+cost(r.s),0))}</b></span></div>
+    ${form}
+    ${got.length?`<div class="pills" role="group" aria-label="Show"><button class="pill" data-act="pshop-got" aria-pressed="${!!view.pshowGot}">Show bought (${got.length})</button></div>`:""}
+    ${gk.length?gk.map(k=>{const g=groups[k];const sub=g.filter(r=>!r.s.got).reduce((n,r)=>n+cost(r.s),0);
+      return `<div class="vsec"><div class="storehead"><h3>${esc(k)}</h3><span class="mono small muted">${money(sub)}</span></div><div class="list">${g.map(({p:pp,t,s})=>`<div class="item">
+        ${checkBox(s.got,"shop-toggle",`data-pid="${esc(pp.id)}" data-tid="${esc(t.id)}" data-id="${esc(s.id)}"`,(s.got?"Mark not bought: ":"Mark bought: ")+s.name)}
+        <button class="main" data-act="shop-go" data-pid="${esc(pp.id)}" data-tid="${esc(t.id)}"><span class="t ${s.got?"done":""}">${esc(s.name)}</span>
+        <span class="m"><span>${where({p:pp,t})}</span><span>qty ${esc(s.qty||1)}</span>${s.price!==""&&s.price!=null?`<span>${money(s.price)} each</span>`:""}</span></button>
+        <div class="side">${safeUrl(s.url)?`<a class="btn ghost" href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener noreferrer" aria-label="Open product page for ${esc(s.name)}">↗</a>`:""}<span class="price">${s.price!==""&&s.price!=null?money(cost(s)):""}</span></div></div>`).join("")}</div></div>`}).join("")
+    :`<p class="muted">${rows.length?"Everything here is bought.":"Nothing on the list yet. Add items here or on a task's Shopping tab."}</p>`}
+  </section>`;
+}
+
 function renderProject(p){
-  const s=stats(p);
+  const s=stats(p);const ps=pShopStats(p);
   const planned=s.est+s.spent;const budget=num(p.budget,0);
   const statBoxes=`<div class="status">
     <div class="stat ${s.tasks&&s.done===s.tasks?"ok":""}"><small>Tasks done</small><b>${s.done} of ${s.tasks}</b></div>
     <div class="stat ${s.todoOpen?"warn":""}"><small>Open to-dos</small><b>${s.todoOpen}</b></div>
-    <div class="stat ${s.shopLeft?"hot":""}"><small>Still to buy</small><b>${money(s.est)}</b></div>
+    <button type="button" class="stat ${ps.left?"hot":""}" data-act="ptab" data-v="shop" aria-label="Still to buy: ${ps.left} items, ${money(ps.est)}. Open the shopping list"><small>Still to buy</small><b>${money(ps.est)}</b></button>
     <div class="stat ${budget&&planned>budget?"hot":budget?"ok":""}"><small>${budget?"Planned of budget":"Bought so far"}</small><b>${budget?`${money(planned)} / ${money(budget)}`:money(s.spent)}</b></div></div>`;
-  const tabs=[["tasks","Tasks",s.tasks],["media","Inspiration",(p.photos||[]).length+(p.links||[]).length],["notes","Notes",null]];
+  const tabs=[["tasks","Tasks",s.tasks],["shop","Shopping",ps.left],["media","Inspiration",(p.photos||[]).length+(p.links||[]).length],["notes","Notes",null]];
+  const allDone=s.tasks&&s.done===s.tasks&&p.status!=="Done"&&!view.edit;
   app.innerHTML=`<div class="head"><div class="t">
       <span class="eyebrow">${p.kind==="room"?"Room":"Project"}${roomOf(p)?` · in <button type="button" class="linkbtn" data-act="open-p" data-id="${esc(roomOf(p).id)}">${esc(roomOf(p).name||"a room")}</button>`:""}${p.area?" · "+esc(p.area):""}</span>
       <h2>${esc(p.name||"Untitled")}</h2>
-      <div class="meta"><span class="st ${P_CLS[p.status]||"plan"}">${esc(p.status||"Planning")}</span>${p.target?`<span>Target <span class="mono">${fmtDate(p.target)}</span></span>`:""}${isLate(p)?'<span class="st late">Past due</span>':""}${p.example?'<span class="tag ex">Example</span>':""}</div>
+      <div class="meta"><button type="button" class="stbtn" data-act="p-done" aria-label="Status: ${esc(p.status||"Planning")}. ${p.status==="Done"?"Tap to mark it not done":"Tap to mark it done"}"><span class="st ${P_CLS[p.status]||"plan"}">${esc(p.status||"Planning")}</span><span class="hint">${p.status==="Done"?"Not done?":"Mark done"}</span></button>${p.target?`<span>Target <span class="mono">${fmtDate(p.target)}</span></span>`:""}${isLate(p)?'<span class="st late">Past due</span>':""}${p.example?'<span class="tag ex">Example</span>':""}</div>
       ${p.desc?`<p class="desc">${esc(p.desc)}</p>`:""}
     </div>${view.edit||view.move?"":`<div class="actions">${p.kind==="project"?`<button data-act="move">${roomOf(p)?"Move…":"Move to a room"}</button>`:""}<button data-act="edit">Edit details</button></div>`}</div>
-    ${view.move&&p.kind==="project"?moveForm(p):""}${view.edit?editProject(p):statBoxes+`<nav class="tabs" role="tablist">${tabs.map(([k,l,n])=>`<button role="tab" data-act="ptab" data-v="${k}" aria-selected="${view.ptab===k}">${l}${n!=null?` <span class="cnt">${n}</span>`:""}</button>`).join("")}</nav>
-    ${view.ptab==="tasks"?taskList(p):view.ptab==="media"?`<section class="panel">${media(p)}</section>`:notesPanel(p.notes,"Project notes","Measurements, paint colors, contractor quotes, what's behind the wall…")}`}`;
+    ${view.move&&p.kind==="project"?moveForm(p):""}${allDone?`<section class="panel donehint"><span>All ${s.tasks} task${s.tasks===1?" is":"s are"} done. Mark the ${p.kind==="room"?"room":"project"} done?</span><button class="primary" data-act="p-done">Mark it done</button></section>`:""}${view.edit?editProject(p):statBoxes+`<nav class="tabs" role="tablist">${tabs.map(([k,l,n])=>`<button role="tab" data-act="ptab" data-v="${k}" aria-selected="${view.ptab===k}">${l}${n!=null?` <span class="cnt">${n}</span>`:""}</button>`).join("")}</nav>
+    ${view.ptab==="tasks"?taskList(p):view.ptab==="shop"?projectShop(p):view.ptab==="media"?`<section class="panel">${media(p)}</section>`:notesPanel(p.notes,"Project notes","Measurements, paint colors, contractor quotes, what's behind the wall…")}`}`;
 }
 function moveForm(p){
   const rs=rooms(),cur=roomOf(p);
@@ -485,8 +534,9 @@ function taskList(p){
 }
 function roomProjects(r){
   if(r.kind!=="room")return "";
-  const ps=projectsIn(r);if(!ps.length)return "";
-  return `<section class="panel" style="margin-top:16px"><div class="secthead"><h3>Projects in this room</h3></div><div class="list">${ps.map(x=>{const s=stats(x);
+  const allIn=projectsIn(r);if(!allIn.length)return "";
+  const doneIn=allIn.filter(x=>x.status==="Done"),ps=view.showDone_in?allIn:allIn.filter(x=>x.status!=="Done");
+  return `<section class="panel" style="margin-top:16px"><div class="secthead"><h3>Projects in this room</h3>${doneIn.length?`<button class="ghost" data-act="show-done" data-v="in" aria-expanded="${!!view.showDone_in}">${view.showDone_in?"Hide":"Show"} done (${doneIn.length})</button>`:""}</div>${ps.length?"":`<p class="muted">Every project in this room is done.</p>`}<div class="list">${ps.map(x=>{const s=stats(x);
     return `<div class="item"><button class="main" data-act="open-p" data-id="${esc(x.id)}"><span class="t ${x.status==="Done"?"done":""}">${esc(x.name||"Untitled")}</span>
       <span class="m"><span>${s.done} of ${s.tasks} tasks done</span>${s.todoOpen?`<span>${s.todoOpen} open to-dos</span>`:""}${s.shopLeft?`<span>${s.shopLeft} to buy · ${money(s.est)}</span>`:""}</span></button>
       <div class="side"><span class="st ${P_CLS[x.status]||"plan"}">${esc(x.status||"Planning")}</span><span class="muted" aria-hidden="true">›</span></div></div>`}).join("")}</div></section>`;
@@ -527,6 +577,7 @@ function shopPanel(t){
       <label>Qty<input id="ns-qty" name="qty" type="number" inputmode="decimal" min="0" step="any" value="1"></label>
       <label>Price each<input id="ns-price" name="price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
       <label>Store<input id="ns-store" name="store" list="stores" maxlength="60" placeholder="Home Depot"></label>
+      <label class="lk">Link<input id="ns-url" name="url" type="text" inputmode="url" autocomplete="off" maxlength="500" placeholder="Product page (optional)"></label>
       <button class="primary" type="submit">Add item</button>
     </form>${storeList()}
     ${sh.length?`<div class="list">${sh.map(x=>view.editShop===x.id?`<form class="editor" data-form="edit-shop" data-id="${esc(x.id)}">
@@ -788,6 +839,10 @@ document.addEventListener("click",async e=>{
     case"back-list":listTab=p?p.kind:listTab;go({pid:null,tid:null});break;
     case"back-p":go({tid:null});break;
     case"ptab":view.ptab=d.v;render();break;
+    case"p-done":{if(!p)break;if(p.status!=="Done"){p.prevStatus=p.status||"In progress";p.status="Done";toast(`${p.name||"It"} is done. Find it under Show done.`)}
+      else{p.status=p.prevStatus&&p.prevStatus!=="Done"?p.prevStatus:"In progress";delete p.prevStatus;toast("Back to "+p.status)}save(p,true);render();break}
+    case"show-done":view["showDone_"+d.v]=!view["showDone_"+d.v];render();break;
+    case"pshop-got":view.pshowGot=!view.pshowGot;render();break;
     case"ttab":view.ttab=d.v;view.editShop=null;render();break;
     case"move":view.move=true;view.edit=false;render();setTimeout(()=>{const i=$("#mv-room");i&&i.focus()},0);break;
     case"move-cancel":view.move=false;render();break;
@@ -837,7 +892,9 @@ document.addEventListener("submit",e=>{
     case"add-task":if(!v.title)return;(p.tasks=p.tasks||[]).push({id:uid(),title:v.title,status:"To do",notes:"",todos:[],shop:[],links:[],photos:[]});save(p);render();refocus("#nt-title");break;
     case"edit-t":if(!v.title)return;t.title=v.title;save(p);view.edit=false;view.confirm=null;render();break;
     case"add-todo":if(!v.text)return;(t.todos=t.todos||[]).push({id:uid(),text:v.text,done:false});save(p);render();refocus("#nd-text");break;
-    case"add-shop":if(!v.name)return;(t.shop=t.shop||[]).push({id:uid(),name:v.name,qty:num(v.qty,1)||1,price:v.price===""?"":num(v.price,""),store:v.store,got:false,url:""});save(p);render();refocus("#ns-name");break;
+    case"add-shop":if(!v.name)return;(t.shop=t.shop||[]).push({id:uid(),name:v.name,qty:num(v.qty,1)||1,price:v.price===""?"":num(v.price,""),store:v.store,got:false,url:v.url?safeUrl(v.url):""});save(p);render();refocus("#ns-name");break;
+    case"add-pshop":{const[pid,tid]=String(v.task||"").split("|");const pp=getP(pid),tt=pp&&getT(pp,tid);if(!tt||!v.name)return;
+      (tt.shop=tt.shop||[]).push({id:uid(),name:v.name,qty:num(v.qty,1)||1,price:v.price===""?"":num(v.price,""),store:v.store,got:false,url:v.url?safeUrl(v.url):""});view.pshopTask=v.task;save(pp);render();refocus("#ps-name");break}
     case"edit-shop":{const x=t.shop.find(y=>y.id===f.dataset.id);if(!x)break;Object.assign(x,{name:v.name||x.name,qty:num(v.qty,1)||1,price:v.price===""?"":num(v.price,""),store:v.store,url:v.url});view.editShop=null;save(p);render();break}
     case"add-link":{const u=safeUrl(v.url);if(!u){toast("That link doesn't look right. Paste a full web address.");return}const o=mediaTarget();(o.links=o.links||[]).push({id:uid(),label:v.label,url:u});save(p);render();refocus("#nl-url");break}
   }
