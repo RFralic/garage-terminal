@@ -22,6 +22,8 @@ Live site: https://garageterminal.com (also https://garage-terminal-15499.web.ap
 | `src/apps/repclock-sync.js` | Saves RepClock workouts and settings to the signed-in member's account |
 | `apps/home-projects/index.html` | Home Projects, built from its Claude artifact by `scripts/import-home-projects.mjs` (don't edit by hand) |
 | `src/apps/homeprojects-backend.js` | Home Projects storage on this site: sign-in, projects (Firestore) and photos (Storage) |
+| `apps/expenses/index.html` | Expense Tracker, adapted from its Claude artifact (edit this file directly) |
+| `src/apps/expenses-backend.js` | Expense Tracker storage on this site: sign-in, expenses (Firestore) and receipts (Storage) |
 | `apps/logbook/index.html`, `apps/job-board/index.html` | Engine & Vehicle Logbook and Job_Board (renamed from Project Tracker, Nov 2026; moved from `/apps/project-tracker`, which now redirects), built from the Logbook repo by `scripts/import-logbook.mjs` (don't edit by hand) |
 | `src/apps/logbook-backend.js` | Logbook and Job_Board sign-in and storage on this site (Firestore) |
 | `public/apps/sw.js` | Keeps the Logbook and Job_Board pages for offline use |
@@ -111,6 +113,18 @@ Google sign-in (`src/apps/homeprojects-backend.js`): projects in Firestore at
 to the member (see the HOME PROJECTS sections of `firestore.rules` and `storage.rules`). Signed out, it
 keeps projects in the browser; the first sign-in adds them to the account. To update from a newer
 artifact: `node scripts/import-home-projects.mjs path/to/file.html`.
+
+## Expense Tracker
+
+The Expense Tracker (`/apps/expenses`) was built on claude.ai
+(https://claude.ai/artifact/FPbrrSAJhyiVwVmDwaSgGt), where it stores data through
+`window.claude.use("db" | "assets" | "downloads")`. On this site the page provides those with the
+site's sign-in (`src/apps/expenses-backend.js`): categories, subcategories, expenses and settings in
+Firestore at `expenses/{uid}/{cats|subs|entries|settings}/{id}`, receipt photos and PDFs in Storage at
+`expenses/{uid}/receipts/{id}`, all private to the member (see the EXPENSE TRACKER sections of
+`firestore.rules` and `storage.rules`). Signed out, the page asks people to sign in. The artifact's
+"Read receipt" button (Claude reads the photo) stays hidden here. Unlike Home Projects there is no
+import script: edit `apps/expenses/index.html` directly.
 
 ## Engine & Vehicle Logbook and Job_Board
 

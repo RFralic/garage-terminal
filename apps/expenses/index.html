@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+<!--
+  Expense Tracker, served at /apps/expenses. Adapted from the Claude artifact
+  https://claude.ai/artifact/FPbrrSAJhyiVwVmDwaSgGt (edit this file directly).
+  Garage Terminal changes from the artifact:
+    1. page head: title, site icons, web manifest
+    2. a thin bar at the top of the header: "< garage_terminal" link + account sync status
+    3. storage: a small window.claude stand-in (before the app's script) that hands the
+       app the site's sign-in, Firestore, Storage and downloads, from src/apps/expenses-backend.js
+    4. receipts: shown from this site's Storage (window.__gtReceipt) instead of claude.ai's /_blob/ addresses
+    5. wording: messages that said "sign in on claude.ai" talk about this site's sign-in
+  "Read receipt" (Claude reading the photo) stays hidden here: the backend gives no "sample".
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Expense Tracker · Garage Terminal</title>
+<meta name="description" content="Track expenses by your own categories and subcategories, with receipt photos, running totals and optional trip mileage.">
+<meta name="theme-color" content="#0B0E12">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;700;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root,:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark;
+--bg:#0E1116;--panel:#161B22;--ink:#E6EDF3;--mute:#9AA4B2;--line:#262D38;--line2:#3A4352;
+--band:#0B0E12;--bandink:#E6EDF3;--acc:#5BE49B;--acchi:#8BF0B9;--on:#0E1116;--acc2:#16261E;--bar:#3A4352;--field:#0B0E12;--amber:#F2B45A;--red:#FF8A80;
+--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;--sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.1;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:0 16px;font-weight:600;background:var(--panel);border:1px solid var(--line)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.cat:focus-visible,.row:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+.ghost{background:transparent;border-color:transparent;color:inherit}
+.danger{color:var(--acc)}
+input,select,textarea{font-size:16px;min-height:44px;width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--field)}
+textarea{min-height:64px;resize:vertical}
+label{display:block;font-size:14px;font-weight:600;color:var(--mute)}
+label>input,label>select,label>textarea{margin-top:4px;color:var(--ink);font-weight:400}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+header{background:var(--band);color:var(--bandink);padding:20px 0 28px}
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.top h1{font-size:22px;font-weight:800}
+.tools{display:flex;flex-wrap:wrap;gap:8px}
+header button:not(.pri),header select{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.25);color:#fff}
+header select{width:auto}
+header select option{color:#000}
+.hero{display:flex;flex-wrap:wrap;gap:12px 40px;align-items:flex-end;margin-top:22px}
+.big{font:800 clamp(40px,8vw,64px)/1 "Red Hat Display",sans-serif;letter-spacing:-.02em}
+.stat{font-size:15px;opacity:.85}
+.stat b{display:block;font:700 24px/1.2 "Red Hat Display",sans-serif;opacity:1}
+.cta{margin-top:20px;display:flex;gap:10px;flex-wrap:wrap}
+.cta .pri{font-size:17px;padding:0 22px;min-height:50px}
+main{padding:24px 0 80px}
+.tabs{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.tabs .wrap{display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin}
+.tab{flex:none;border:0;border-bottom:4px solid transparent;border-radius:0;background:transparent;min-height:56px;padding:6px 16px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;line-height:1.2}
+.tab span{font:700 16px "Red Hat Display",sans-serif}
+.tab em{font-style:normal;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.tab[aria-selected=true]{border-bottom-color:var(--acc)}
+.tab[aria-selected=true] em{color:var(--acc);font-weight:600}
+.tab.add{color:var(--acc)}
+.note{background:var(--acc2);border-radius:10px;padding:10px 14px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px}
+.cat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;cursor:pointer;text-align:left;display:block;width:100%;font-weight:400;min-height:0}
+.cat:hover{border-color:var(--acc)}
+.cath{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:12px}
+.cath h2{font-size:22px}
+.cath .amt{font:800 32px/1 "Red Hat Display",sans-serif;color:var(--acc);white-space:nowrap;text-align:right}
+.cath .amt small,.chead .amt small{display:block;font:600 13px/1.4 "Red Hat Text",sans-serif;color:var(--mute);margin-bottom:2px}
+.sub{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:6px 0;font-size:15px}
+.sub .bar{grid-column:1/-1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.sub .bar i{display:block;height:100%;background:var(--bar)}
+.sub .bar i.hi{background:var(--acc)}
+.sub span:last-of-type{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.mi{color:var(--mute);font-size:13px;font-weight:400}
+.empty{color:var(--mute);font-size:15px}
+section{margin-top:32px}
+.sech{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.sech h2{font-size:22px}
+.list{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.row{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);cursor:pointer}
+.row:first-child{border-top:0}
+.row:hover{background:var(--acc2)}
+.thumb{width:56px;height:56px;border-radius:8px;background:var(--bg);display:grid;place-items:center;overflow:hidden;color:var(--mute);font-size:12px;border:1px solid var(--line)}
+.thumb img{width:100%;height:100%;object-fit:cover}
+.row b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row small{color:var(--mute);font-size:13px;display:block}
+.row .r{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.back{margin-bottom:12px}
+.chead{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-end}
+.chead h2{font-size:clamp(32px,6vw,48px);line-height:1.05}
+.chead .amt{font:800 clamp(28px,5vw,40px)/1 "Red Hat Display",sans-serif;color:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.chip{border-radius:999px;min-height:40px;padding:0 14px;font-weight:600;font-size:15px}
+.chip[aria-pressed=true]{background:var(--band);color:#fff;border-color:var(--band)}
+.chip em{font-style:normal;opacity:.75;margin-left:6px;font-weight:500}
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:var(--panel);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(5,12,30,.6)}
+dialog form,.dbody{padding:20px;display:grid;gap:14px}
+dialog h3{font-size:22px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:4px}
+.acts .sp{margin-right:auto}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.drop img{max-height:120px;max-width:120px;border-radius:8px}
+.drop .hint{color:var(--mute);font-size:14px;flex:1 1 160px}
+.filebtn{position:relative;overflow:hidden;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);font-weight:600;cursor:pointer;background:var(--panel)}
+.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.filebtn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+fieldset{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0;display:grid;gap:12px}
+legend{font-weight:700;padding:0 6px}
+.mgr{display:grid;gap:12px}
+.mcat{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px}
+.mline{display:flex;gap:8px;align-items:center}
+.mline input{flex:1}
+.mline.s{padding-left:18px}
+.switch{display:flex;align-items:center;gap:12px;font-size:16px;color:var(--ink);font-weight:600;min-height:44px}
+.switch input{width:24px;height:24px;min-height:0;accent-color:var(--acc)}
+.viewer img{display:block;max-width:100%;max-height:75dvh;margin:0 auto;border-radius:8px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--band);color:#fff;padding:12px 18px;border-radius:10px;z-index:9;max-width:calc(100vw - 32px);display:none}
+.sample{font-size:13px;color:var(--mute);margin-top:8px}
+[hidden]{display:none!important}
+header{border-bottom:1px solid var(--line)}
+.top h1{color:var(--acc)}
+.top h1::before{content:"> ";color:var(--mute)}
+.pri{color:var(--on);background:var(--acc);border-color:var(--acc)}
+.pri:hover{background:var(--acchi);border-color:var(--acchi)}
+.danger{color:var(--red)}
+.chip[aria-pressed=true]{background:var(--acc);color:var(--on);border-color:var(--acc)}
+.chip[aria-pressed=true] em{opacity:.85}
+.cat:hover{border-color:var(--acc)}
+.tabs{background:var(--band);box-shadow:none}
+.toast{border:1px solid var(--acc)}
+button{border-radius:8px}
+#homeLink{color:inherit;text-decoration:none}
+#homeLink:focus-visible{outline:3px solid var(--acc);outline-offset:2px;border-radius:4px}
+@media(max-width:600px){header #bHome{order:1}}
+.pg{font:800 clamp(30px,6vw,44px)/1.05 "Red Hat Display",sans-serif;margin-top:18px}
+.ov{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{font-size:19px;margin-bottom:12px}
+.share{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line);margin-bottom:8px}
+.share i{display:block;height:100%}
+.orow{display:grid;grid-template-columns:12px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.orow[data-cat]{cursor:pointer}
+.orow[data-cat]:hover b{color:var(--acc)}
+.orow small{display:block;color:var(--mute);font-size:13px}
+.orow .r{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sw{width:12px;height:12px;border-radius:3px}
+.pct{color:var(--mute);font-size:14px;font-variant-numeric:tabular-nums}
+.orow.top{grid-template-columns:minmax(0,1fr) auto}
+#editCat{min-height:36px;padding:0 10px;font-size:14px;font-weight:500;background:transparent;color:var(--mute)}
+#editCat:hover{color:var(--ink);border-color:var(--line2)}
+.sech>span{display:flex;align-items:center;gap:8px}
+.top h1{flex:1 1 auto}
+header .gear{width:40px;min-height:40px;padding:0;display:grid;place-items:center;flex:none;background:transparent;border-color:transparent;color:var(--mute)}
+header .gear:hover{color:var(--acc)}
+@media(max-width:600px){header .gear{order:1}.tools{order:2}}
+@media(max-width:600px){.tools{flex-wrap:nowrap;gap:6px;width:100%}.tools>*{flex:1 1 auto;min-height:40px;padding:0 8px;font-size:14px}.tools select{flex:0 1 84px;padding:0 4px 0 8px}}
+@media(prefers-reduced-motion:no-preference){.cat,.row{transition:border-color .15s,background .15s}}
+/* Garage Terminal additions: back link + sync status bar */
+.gt-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-8px 0 8px;font-size:14px;font-weight:600}
+.gt-back{display:inline-flex;align-items:center;min-height:44px;color:var(--mute);text-decoration:none;font-family:var(--mono);white-space:nowrap;flex:none}
+.gt-back:hover{color:var(--ink)}
+.gt-back:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
+.gt-sync{color:var(--mute);text-align:right;overflow-wrap:anywhere}
+.gt-sync a{color:var(--acc);display:inline-flex;align-items:center;min-height:44px}
+.gt-sync[data-state="ok"]{color:var(--acc)}
+</style>
+<script type="module" src="/src/apps/expenses-backend.js"></script>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <!-- Garage Terminal: back link + account sync status (src/apps/expenses-backend.js) -->
+  <div class="gt-bar"><a class="gt-back" href="/#apps">&lt; garage_terminal</a><span class="gt-sync" id="gtSync" aria-live="polite"></span></div>
+  <div class="top">
+   <h1><a href="#home" id="homeLink">Expense tracker</a></h1>
+   <button id="bHome" type="button" class="gear" aria-label="Home" title="Home" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg></button>
+   <div class="tools">
+    <select id="year" aria-label="Year"></select>
+    <button id="bCats" type="button">Categories</button>
+    <button id="bExp" type="button">Export</button>
+   </div>
+   <button id="bSet" type="button" class="gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+  </div>
+  <div class="pg" id="pg" hidden></div>
+  <div class="hero">
+   <div><div class="stat" id="totLbl">Total spent</div><div class="big" id="tot">$0.00</div></div>
+   <div class="stat"><b id="nRec">0</b>expenses</div>
+   <div class="stat" id="miStat" hidden><b id="nMi">0 mi</b><span id="miVal"></span></div>
+  </div>
+  <div class="cta"><button class="pri" id="bAdd" type="button">+ Add expense</button></div>
+ </div>
+</header>
+<nav class="tabs" aria-label="Categories"><div class="wrap" id="tabs" role="tablist"></div></nav>
+<main class="wrap">
+ <div class="note" id="status">Loading your expenses…</div>
+ <div id="view"></div>
+</main>
+
+<dialog id="dEntry"><form id="fEntry" method="dialog">
+ <h3 id="eTitle">Add expense</h3>
+ <div class="drop">
+  <img id="ePrev" alt="Receipt preview" hidden>
+  <span class="hint" id="eHint">Add a photo of the receipt (optional).</span>
+  <label class="filebtn">Choose photo<input type="file" id="eFile" accept="image/*,application/pdf"></label>
+  <button type="button" id="eRead" hidden>Read receipt</button>
+  <button type="button" id="eRm" class="ghost danger" hidden>Remove</button>
+ </div>
+ <div class="two">
+  <label>Category<select id="eCat" required></select></label>
+  <label>Subcategory<select id="eSub" required></select></label>
+ </div>
+ <div class="two" id="eNewRow" hidden>
+  <label id="eNewCatL">New category name<input id="eNewCat" placeholder="e.g. Farm" autocomplete="off"></label>
+  <label id="eNewSubL">New subcategory name<input id="eNewSub" placeholder="e.g. Fuel" autocomplete="off"></label>
+ </div>
+ <div class="two">
+  <label>Amount ($)<input id="eAmt" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00"></label>
+  <label>Date<input id="eDate" type="date" required></label>
+ </div>
+ <label>Title<input id="eName" autocomplete="off" placeholder="e.g. Diesel fill-up"></label>
+ <label>What it was bought for<input id="ePur" autocomplete="off" placeholder="e.g. Spring planting, north field"></label>
+ <label>Vendor / store<input id="eVen" autocomplete="off" placeholder="e.g. Co-op"></label>
+ <fieldset id="eTrip" hidden><legend>Trip mileage</legend>
+  <div class="two">
+   <label>Miles<input id="eMi" type="number" inputmode="decimal" step="0.1" min="0" placeholder="0"></label>
+   <label>Odometer start (optional)<input id="eOdo" type="number" inputmode="decimal" step="0.1" min="0"></label>
+  </div>
+  <div class="two">
+   <label>From<input id="eFrom" autocomplete="off"></label>
+   <label>To<input id="eTo" autocomplete="off"></label>
+  </div>
+ </fieldset>
+ <label>Note<textarea id="eNote"></textarea></label>
+ <div class="acts">
+  <button type="button" id="eDel" class="ghost danger sp" hidden>Delete</button>
+  <button type="button" id="eCancel">Cancel</button>
+  <button type="submit" class="pri" id="eSave">Save</button>
+ </div>
+</form></dialog>
+
+<dialog id="dCats"><div class="dbody">
+ <h3>Categories</h3>
+ <form id="fCat" class="mline"><input id="nCat" placeholder="New category, e.g. Farm" autocomplete="off" aria-label="New category name"><button class="pri" type="submit">Add</button></form>
+ <div class="mgr" id="mgr"></div>
+ <div class="acts"><button type="button" id="cDone">Done</button></div>
+</div></dialog>
+
+<dialog id="dSet"><form id="fSet" method="dialog">
+ <h3>Settings</h3>
+ <label class="switch"><input type="checkbox" id="sMi"> Track trip mileage</label>
+ <label>Mileage rate ($ per mile)<input id="sRate" type="number" step="0.001" min="0" inputmode="decimal"></label>
+ <p class="sample">The IRS business rate for 2026 is $0.725 per mile. Mileage value is shown beside your totals, not added to them.</p>
+ <div class="acts"><button type="button" id="sCancel">Cancel</button><button class="pri" type="submit">Save</button></div>
+</form></dialog>
+
+<dialog id="dAsk"><div class="dbody">
+ <h3 id="aMsg"></h3><p id="aSub" class="empty"></p>
+ <div class="acts"><button type="button" id="aNo">Cancel</button><button type="button" class="pri" id="aYes">Delete</button></div>
+</div></dialog>
+
+<dialog id="dView" class="viewer"><div class="dbody">
+ <div id="vBody"></div>
+ <div class="acts"><a id="vOpen" target="_blank" rel="noopener" class="filebtn">Open full size</a><button type="button" id="vClose">Close</button></div>
+</div></dialog>
+
+<dialog id="dExp"><div class="dbody">
+ <h3>Export</h3>
+ <p class="empty" id="xInfo"></p>
+ <div class="acts"><button type="button" id="xCopy">Copy CSV</button><button type="button" class="pri" id="xSave" hidden>Download CSV</button><button type="button" id="xClose">Close</button></div>
+</div></dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+// Garage Terminal: the app asks for window.claude.use("db" | "assets" | "downloads" | "sample").
+// Here those come from src/apps/expenses-backend.js once it knows who's signed in;
+// until then the app's own "Loading your expenses…" shows.
+(function(){
+  var ready=new Promise(function(r){window.__gtReady=r});
+  window.claude={use:function(name){return ready.then(function(b){return b.use(name)})}};
+  var BLANK='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  window.__gtReceipt=window.__gtReceipt||function(){return BLANK};
+  window.__gtReceiptKnown=window.__gtReceiptKnown||function(){return ''};
+})();
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n||0);
+const num=n=>new Intl.NumberFormat('en-US',{maximumFractionDigits:1}).format(n||0);
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const nice=s=>{if(!s)return'';const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})};
+const byName=(a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'});
+const S={cats:new Map(),subs:new Map(),ents:new Map(),set:{mileage:false,rate:0.725},ready:{c:0,s:0,e:0},view:null,subF:null};
+let db=null,assets=null,sample=null,downloads=null,sampleImg=false;
+let year;try{year=localStorage.getItem('exp-year')||String(new Date().getFullYear())}catch(e){year=String(new Date().getFullYear())}
+const NOSAVE='Sign in to add and save expenses.';
+
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',3500)}
+function status(m){const s=$('status');s.hidden=!m;s.textContent=m||''}
+
+const inYear=e=>year==='all'||(e.date||'').slice(0,4)===year;
+function ents(){return[...S.ents.values()].filter(inYear).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.created||0)-(a.created||0))}
+function sum(list){let a=0,m=0;for(const e of list){a+=+e.amount||0;m+=+e.miles||0}return{a,m}}
+const catList=()=>[...S.cats.values()].sort(byName);
+const subsOf=cid=>[...S.subs.values()].filter(s=>s.catId===cid).sort(byName);
+const miTxt=m=>S.set.mileage&&m?` <span class="mi">· ${num(m)} mi</span>`:'';
+const thumb=e=>e.receiptId?(String(e.receiptType||'').startsWith('image/')?`<span class="thumb"><img src="${esc(window.__gtReceipt(e.receiptId))}" data-gtreceipt="${esc(e.receiptId)}" alt="" loading="lazy"></span>`:'<span class="thumb">PDF</span>'):'<span class="thumb">—</span>';
+
+function rowHTML(e,showCat){
+ const c=S.cats.get(e.catId),s=S.subs.get(e.subId);
+ const where=showCat?[c?.name,s?.name].filter(Boolean).join(' › '):(s?.name||'');
+ const trip=S.set.mileage&&+e.miles?` · ${num(e.miles)} mi${e.from||e.to?' ('+esc([e.from,e.to].filter(Boolean).join(' → '))+')':''}`:'';
+ return`<div class="row" tabindex="0" role="button" data-id="${esc(e.id)}">${thumb(e)}<span><b>${esc(e.title||e.vendor||where||'Expense')}</b><small>${e.purpose?'For '+esc(e.purpose)+' · ':''}${esc(nice(e.date))} · ${esc(where)}${e.title&&e.vendor?' · '+esc(e.vendor):''}${trip}</small></span><span class="r">${+e.amount?money(e.amount):''}</span></div>`;
+}
+
+function renderYears(){
+ const ys=new Set([String(new Date().getFullYear())]);for(const e of S.ents.values())if(e.date)ys.add(e.date.slice(0,4));
+ if(year!=='all')ys.add(year);
+ const sel=$('year');sel.innerHTML=[...ys].sort().reverse().map(y=>`<option value="${esc(y)}">${esc(y)}</option>`).join('')+'<option value="all">All years</option>';sel.value=year;
+}
+
+function renderTabs(list,t){
+ const tabs=catList().map(c=>`<button class="tab" type="button" role="tab" data-tab="${esc(c.id)}" aria-selected="${S.view===c.id}"><span>${esc(c.name)}</span><em>${money(sum(list.filter(e=>e.catId===c.id)).a)}</em></button>`);
+ tabs.push('<button class="tab add" type="button" data-tab="+"><span>+ Category</span><em>&nbsp;</em></button>');
+ $('tabs').innerHTML=tabs.join('');
+ $('tabs').querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
+$('bHome').onclick=()=>go(null);
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('.tab');if(!b)return;if(b.dataset.tab==='+'){openCats();return}go(b.dataset.tab||null)});
+function go(id){const h=id&&/^[A-Za-z0-9-]+$/.test(id)?'c-'+id:'home';if(location.hash.slice(1)!==h){location.hash=h;return}S.view=id||null;S.subF=null;render();scrollTo(0,0)}
+function fromHash(){const h=location.hash.slice(1);S.view=h.startsWith('c-')?h.slice(2):null;S.subF=null}
+addEventListener('hashchange',()=>{fromHash();render();scrollTo(0,0)});
+$('tabs').addEventListener('keydown',e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;const bs=[...$('tabs').querySelectorAll('.tab')],i=bs.indexOf(document.activeElement);if(i<0)return;bs[(i+(e.key==='ArrowRight'?1:-1)+bs.length)%bs.length].focus()});
+function render(){
+ renderYears();
+ const list=ents(),t=sum(list);
+ if(S.view&&S.ready.c&&!S.cats.has(S.view))S.view=null;
+ renderTabs(list,t);
+ const cur=S.view?S.cats.get(S.view):null,scope=cur?list.filter(e=>e.catId===cur.id):list,st=sum(scope);
+ $('pg').hidden=!cur;$('bHome').hidden=!cur;$('pg').textContent=cur?cur.name:'';
+ $('tot').textContent=money(st.a);$('totLbl').textContent=(cur?'Running total':'Total spent')+(year==='all'?', all years':' in '+year);
+ $('nRec').textContent=scope.length;
+ $('miStat').hidden=!S.set.mileage;$('nMi').textContent=num(st.m)+' mi';$('miVal').textContent=`worth ${money(st.m*(+S.set.rate||0))} at $${(+S.set.rate||0).toFixed(3).replace(/0$/,'')}/mi`;
+ cur?renderCat(list):renderHome(list);
+}
+
+function renderHome(list){
+ const cats=catList();
+ if(!cats.length){$('view').innerHTML=`<div class="list"><div class="dbody"><h2>Start with a category</h2><p class="empty">Make a category like “Farm”, then add subcategories under it like “Fuel” and “Fertilizer”. Every expense you add lands in one subcategory and its total updates right away.</p><div><button class="pri" id="first" type="button">Create a category</button></div></div></div>`;$('first').onclick=openCats;return}
+ const cards=cats.map(c=>{
+  const ce=list.filter(e=>e.catId===c.id),ct=sum(ce),subs=subsOf(c.id);
+  const st=subs.map(s=>({s,t:sum(ce.filter(e=>e.subId===s.id))}));const max=Math.max(0,...st.map(x=>x.t.a));
+  const rows=st.length?st.map(({s,t})=>`<div class="sub"><span>${esc(s.name)}${miTxt(t.m)}</span><span>${money(t.a)}</span><span class="bar"><i class="${t.a&&t.a===max?'hi':''}" style="width:${max?Math.round(t.a/max*100):0}%"></i></span></div>`).join(''):'<p class="empty">No subcategories yet.</p>';
+  return`<div class="cat" tabindex="0" role="button" data-cat="${esc(c.id)}"><div class="cath"><h2>${esc(c.name)}</h2><span class="amt"><small>Running total${year==='all'?'':' · '+esc(year)}</small>${money(ct.a)}</span></div>${rows}${S.set.mileage&&ct.m?`<p class="mi">${num(ct.m)} mi logged · ${money(ct.m*S.set.rate)}</p>`:''}</div>`;
+ }).join('');
+ const recent=list.slice(0,12),tot=sum(list).a,pal=['var(--acc)','#8EB8FF','#F2B45A','#E58BFF','#FF8A80','#C9D1DB'];
+ const sh=cats.map(c=>{const ce=list.filter(e=>e.catId===c.id);return{c,a:sum(ce).a,n:ce.length}}).sort((x,y)=>y.a-x.a);
+ const share=tot?`<div class="share" aria-hidden="true">${sh.filter(s=>s.a>0).map((s,i)=>`<i style="width:${s.a/tot*100}%;background:${pal[i%pal.length]}"></i>`).join('')}</div>`:'';
+ const orows=sh.map((s,i)=>`<div class="orow" role="button" tabindex="0" data-cat="${esc(s.c.id)}"><span class="sw" style="background:${s.a?pal[sh.filter(x=>x.a>0).indexOf(s)%pal.length]:'var(--line)'}"></span><span><b>${esc(s.c.name)}</b><small>${s.n} expense${s.n===1?'':'s'}</small></span><span class="pct">${tot?Math.round(s.a/tot*100):0}%</span><span class="r">${money(s.a)}</span></div>`).join('');
+ const tops=[...S.subs.values()].map(s=>({s,a:sum(list.filter(e=>e.subId===s.id)).a})).filter(x=>x.a>0).sort((x,y)=>y.a-x.a).slice(0,6);
+ const trows=tops.length?tops.map(x=>`<div class="orow top" role="button" tabindex="0" data-cat="${esc(x.s.catId)}"><span><b>${esc(x.s.name)}</b><small>${esc(S.cats.get(x.s.catId)?.name||'')}</small></span><span class="r">${money(x.a)}</span></div>`).join(''):'<p class="empty">Nothing spent yet.</p>';
+ $('view').innerHTML=`<div class="ov"><div class="card"><h2>Where the money went</h2>${share}${orows}</div><div class="card"><h2>Biggest subcategories</h2>${trows}</div></div><section><div class="sech"><h2>Categories</h2></div><div class="grid">${cards}</div></section><section><div class="sech"><h2>Recent expenses</h2></div>${recent.length?`<div class="list">${recent.map(e=>rowHTML(e,true)).join('')}</div>`:`<p class="empty">No expenses ${year==='all'?'yet':'in '+esc(year)}. Tap “Add expense” to log your first receipt.</p>`}</section>`;
+}
+
+function renderCat(list){
+ const c=S.cats.get(S.view),subs=subsOf(c.id),ce=list.filter(e=>e.catId===c.id),ct=sum(ce);
+ if(S.subF&&!S.subs.has(S.subF))S.subF=null;
+ const shown=S.subF?ce.filter(e=>e.subId===S.subF):ce;
+ const chips=`<button class="chip" type="button" data-sub="" aria-pressed="${!S.subF}">All<em>${money(ct.a)}</em></button>`+subs.map(s=>{const t=sum(ce.filter(e=>e.subId===s.id));return`<button class="chip" type="button" data-sub="${esc(s.id)}" aria-pressed="${S.subF===s.id}">${esc(s.name)}<em>${money(t.a)}${S.set.mileage&&t.m?' · '+num(t.m)+' mi':''}</em></button>`}).join('');
+ $('view').innerHTML=`<button class="back ghost" type="button" id="back">← Home</button>
+ ${S.set.mileage&&ct.m?`<p class="mi">${num(ct.m)} mi logged · worth ${money(ct.m*S.set.rate)}</p>`:''}
+ <div class="chips">${chips}</div>
+ <div class="sech"><h2>${S.subF?esc(S.subs.get(S.subF).name):'All expenses'}</h2><span><button type="button" id="addHere" class="pri">+ Add here</button> <button type="button" id="editCat">Edit category</button></span></div>
+ ${shown.length?`<div class="list">${shown.map(e=>rowHTML(e,false)).join('')}</div>`:`<p class="empty">Nothing here ${year==='all'?'yet':'for '+esc(year)}.</p>`}`;
+ $('back').onclick=()=>go(null);
+ $('addHere').onclick=()=>openEntry(null,{catId:c.id,subId:S.subF});
+ $('editCat').onclick=openCats;
+}
+
+$('view').addEventListener('click',e=>{
+ const ch=e.target.closest('.chip');if(ch){S.subF=ch.dataset.sub||null;render();return}
+ const r=e.target.closest('.row');if(r){openEntry(S.ents.get(r.dataset.id));return}
+ const c=e.target.closest('[data-cat]');if(c)go(c.dataset.cat)
+});
+$('view').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.row,.cat,.orow')){e.preventDefault();e.target.click()}});
+$('year').onchange=e=>{year=e.target.value;try{localStorage.setItem('exp-year',year)}catch(x){}render()};
+
+/* ---------- ask dialog ---------- */
+function ask(msg,sub,yes='Delete'){return new Promise(res=>{const d=$('dAsk');$('aMsg').textContent=msg;$('aSub').textContent=sub||'';$('aYes').textContent=yes;
+ const done=v=>{d.close();res(v)};$('aYes').onclick=()=>done(true);$('aNo').onclick=()=>done(false);d.oncancel=()=>res(false);d.showModal()})}
+
+async function guard(p,what){try{return await p}catch(e){console.error(e);toast((what||'Could not save')+(e&&e.code==='quota_exceeded'?': storage is full.':'. Please try again.'));throw e}}
+
+/* ---------- entry dialog ---------- */
+let editing=null,pending=null,removeReceipt=false;
+const NEW='__new';
+function fillCats(sel){const cs=catList();$('eCat').innerHTML='<option value="">Choose…</option>'+cs.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')+`<option value="${NEW}">+ New category…</option>`;$('eCat').value=sel&&S.cats.has(sel)?sel:(cs.length===1?cs[0].id:'');}
+function fillSubs(sel){const cid=$('eCat').value;const ss=cid&&cid!==NEW?subsOf(cid):[];$('eSub').innerHTML='<option value="">Choose…</option>'+ss.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')+`<option value="${NEW}">+ New subcategory…</option>`;$('eSub').value=sel&&ss.some(s=>s.id===sel)?sel:(cid===NEW?NEW:'');syncNew()}
+function syncNew(){const nc=$('eCat').value===NEW,ns=$('eSub').value===NEW;$('eNewRow').hidden=!(nc||ns);$('eNewCatL').hidden=!nc;$('eNewSubL').hidden=!ns}
+$('eCat').onchange=()=>{fillSubs();if($('eCat').value===NEW)$('eNewCat').focus()};
+$('eSub').onchange=()=>{syncNew();if($('eSub').value===NEW)$('eNewSub').focus()};
+
+function setPreview(url,type,name){
+ const img=$('ePrev');
+ if(url&&String(type).startsWith('image/')){img.src=url;img.hidden=false;$('eHint').textContent=name||'Receipt attached.'}
+ else if(url){img.hidden=true;$('eHint').textContent=(name||'PDF receipt')+' attached.'}
+ else{img.hidden=true;img.removeAttribute('src');$('eHint').textContent='Add a photo of the receipt (optional).'}
+ $('eRm').hidden=!url;$('eRead').hidden=!(url&&sample&&sampleImg&&(pending?pending.blob.type.startsWith('image/'):String(type).startsWith('image/')));
+}
+
+function openEntry(e,pre){
+ if(!db){toast(NOSAVE);return}
+ editing=e||null;pending=null;removeReceipt=false;$('eFile').value='';
+ $('eTitle').textContent=e?'Edit expense':'Add expense';$('eDel').hidden=!e;
+ fillCats(e?e.catId:pre?.catId||S.view);fillSubs(e?e.subId:pre?.subId);
+ $('eNewCat').value='';$('eNewSub').value='';
+ $('eAmt').value=e&&+e.amount?e.amount:'';$('eDate').value=e?.date||today();$('eVen').value=e?.vendor||'';$('eName').value=e?.title||'';$('ePur').value=e?.purpose||'';$('eNote').value=e?.note||'';
+ $('eTrip').hidden=!S.set.mileage;$('eMi').value=e&&+e.miles?e.miles:'';$('eOdo').value=e?.odo||'';$('eFrom').value=e?.from||'';$('eTo').value=e?.to||'';
+ $('ePrev').dataset.gtreceipt=e?.receiptId||'';
+ setPreview(e?.receiptId?window.__gtReceipt(e.receiptId):null,e?.receiptType);
+ $('dEntry').showModal();
+}
+$('bAdd').onclick=()=>openEntry(null,{catId:S.view,subId:S.subF});
+$('eCancel').onclick=()=>$('dEntry').close();
+
+async function shrink(file){
+ if(!file.type.startsWith('image/')||file.type==='image/gif'||file.type==='image/svg+xml')return file;
+ try{
+  const bmp=await createImageBitmap(file);const k=Math.min(1,1800/Math.max(bmp.width,bmp.height));
+  const cv=document.createElement('canvas');cv.width=Math.round(bmp.width*k);cv.height=Math.round(bmp.height*k);cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
+  const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.82));return b&&b.size<file.size?b:file;
+ }catch(e){return file}
+}
+$('eFile').onchange=async ev=>{
+ const f=ev.target.files[0];if(!f)return;
+ if(!assets){toast('Receipt uploads are not available right now.');ev.target.value='';return}
+ $('eHint').textContent='Preparing…';
+ const blob=await shrink(f);pending={blob,name:f.name};removeReceipt=false;
+ $('ePrev').dataset.gtreceipt='';
+ setPreview(URL.createObjectURL(blob),blob.type,f.name);
+};
+$('eRm').onclick=()=>{pending=null;removeReceipt=true;$('eFile').value='';$('ePrev').dataset.gtreceipt='';setPreview(null)};
+
+$('eRead').onclick=async()=>{
+ const btn=$('eRead');btn.disabled=true;btn.textContent='Reading…';
+ try{
+  let blob=pending?.blob;if(!blob&&editing?.receiptId)blob=await (await fetch(window.__gtReceipt(editing.receiptId))).blob();
+  const subs=$('eCat').value&&$('eCat').value!==NEW?subsOf($('eCat').value).map(s=>s.name):[];
+  const r=await sample(`Read this receipt photo. Reply with only a JSON object: {"total": number or null (the final amount paid, in dollars), "date": "YYYY-MM-DD" or null, "vendor": string or null (store or business name)${subs.length?`, "subcategory": one of ${JSON.stringify(subs)} that best fits the items, or null`:''}}. No other text.`,{images:[blob],modelTier:'quick'});
+  const m=r.text.match(/\{[\s\S]*\}/);if(!m)throw new Error('no json');const j=JSON.parse(m[0]);
+  if(typeof j.total==='number'&&j.total>=0)$('eAmt').value=j.total.toFixed(2);
+  if(typeof j.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(j.date))$('eDate').value=j.date;
+  if(typeof j.vendor==='string'&&j.vendor&&!$('eVen').value)$('eVen').value=j.vendor.slice(0,80);
+  if(typeof j.subcategory==='string'&&!$('eSub').value){const s=subsOf($('eCat').value).find(s=>s.name===j.subcategory);if(s){$('eSub').value=s.id;syncNew()}}
+  toast('Filled in from the receipt. Check the numbers before saving.');
+ }catch(e){console.error(e);toast(e&&e.code==='not_granted'?'Receipt reading is not available here.':'Could not read that receipt. Enter it by hand.')}
+ btn.disabled=false;btn.textContent='Read receipt';
+};
+
+$('fEntry').onsubmit=async ev=>{
+ ev.preventDefault();
+ let cid=$('eCat').value,sid=$('eSub').value;
+ const nc=$('eNewCat').value.trim(),ns=$('eNewSub').value.trim();
+ const amt=Math.round((parseFloat($('eAmt').value)||0)*100)/100,mi=S.set.mileage?(parseFloat($('eMi').value)||0):(+editing?.miles||0);
+ if(!cid||(cid===NEW&&!nc))return toast('Pick or name a category.');
+ if(!sid||(sid===NEW&&!ns))return toast('Pick or name a subcategory.');
+ if(!amt&&!mi)return toast(S.set.mileage?'Enter an amount or trip miles.':'Enter an amount.');
+ if(!$('eDate').value)return toast('Pick a date.');
+ const btn=$('eSave');btn.disabled=true;btn.textContent='Saving…';
+ try{
+  if(cid===NEW){const ex=catList().find(c=>c.name.toLowerCase()===nc.toLowerCase());if(ex)cid=ex.id;else{const r=db.collection('cats').doc();await guard(r.set({name:nc,created:Date.now()}));cid=r.id}}
+  if(sid===NEW){const ex=subsOf(cid).find(s=>s.name.toLowerCase()===ns.toLowerCase());if(ex)sid=ex.id;else{const r=db.collection('subs').doc();await guard(r.set({catId:cid,name:ns,created:Date.now()}));sid=r.id}}
+  let rid=editing?.receiptId||null,rtype=editing?.receiptType||null;const old=rid;
+  if(pending){btn.textContent='Uploading…';const a=await guard(assets.upload(pending.blob),'Could not upload the receipt');rid=a.id;rtype=a.contentType||pending.blob.type}
+  else if(removeReceipt){rid=null;rtype=null}
+  const body={catId:cid,subId:sid,amount:amt,date:$('eDate').value,vendor:$('eVen').value.trim(),title:$('eName').value.trim(),purpose:$('ePur').value.trim(),note:$('eNote').value.trim(),
+   miles:mi,odo:S.set.mileage?$('eOdo').value:(editing?.odo||''),from:S.set.mileage?$('eFrom').value.trim():(editing?.from||''),to:S.set.mileage?$('eTo').value.trim():(editing?.to||''),
+   receiptId:rid,receiptType:rtype,created:editing?.created||Date.now(),edited:Date.now()};
+  const ref=editing?db.collection('entries').doc(editing.id):db.collection('entries').doc();
+  await guard(ref.set(body));
+  if(old&&old!==rid)assets.delete(old).catch(()=>{});
+  $('dEntry').close();toast(editing?'Expense updated.':'Expense saved.');
+  if(!editing&&year!=='all'&&body.date.slice(0,4)!==year){year=body.date.slice(0,4);try{localStorage.setItem('exp-year',year)}catch(x){}render()}
+ }catch(e){}
+ btn.disabled=false;btn.textContent='Save';
+};
+
+$('eDel').onclick=async()=>{
+ const e=editing;if(!e)return;
+ $('dEntry').close();
+ if(!await ask('Delete this expense?',`${e.title||e.vendor||'Expense'} · ${money(e.amount)} · ${nice(e.date)}${e.receiptId?'. Its receipt photo is deleted too.':''}`))return;
+ try{await guard(db.collection('entries').doc(e.id).delete(),'Could not delete');if(e.receiptId)assets?.delete(e.receiptId).catch(()=>{});toast('Expense deleted.')}catch(x){}
+};
+
+/* ---------- category manager ---------- */
+function renderMgr(){
+ const cs=catList();
+ $('mgr').innerHTML=cs.length?cs.map(c=>`<div class="mcat"><div class="mline"><input value="${esc(c.name)}" data-rc="${esc(c.id)}" aria-label="Category name"><button type="button" class="ghost danger" data-dc="${esc(c.id)}">Delete</button></div>
+ ${subsOf(c.id).map(s=>`<div class="mline s"><input value="${esc(s.name)}" data-rs="${esc(s.id)}" aria-label="Subcategory name"><button type="button" class="ghost danger" data-ds="${esc(s.id)}">Delete</button></div>`).join('')}
+ <form class="mline s" data-as="${esc(c.id)}"><input placeholder="Add subcategory, e.g. Fuel" aria-label="New subcategory under ${esc(c.name)}" autocomplete="off"><button type="submit">Add</button></form></div>`).join(''):'<p class="empty">No categories yet. Add one above.</p>';
+}
+function openCats(){if(!db){toast(NOSAVE);return}renderMgr();$('dCats').showModal();setTimeout(()=>{if(!S.cats.size)$('nCat').focus()},50)}
+$('bCats').onclick=openCats;$('cDone').onclick=()=>$('dCats').close();
+$('fCat').onsubmit=async e=>{e.preventDefault();const n=$('nCat').value.trim();if(!n)return;
+ if(catList().some(c=>c.name.toLowerCase()===n.toLowerCase()))return toast('That category already exists.');
+ try{await guard(db.collection('cats').add({name:n,created:Date.now()}));$('nCat').value='';renderMgr();[...$('mgr').querySelectorAll('[data-rc]')].find(i=>i.value===n)?.closest('.mcat').querySelector('form input').focus()}catch(x){}};
+$('mgr').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,cid=f.dataset.as,inp=f.querySelector('input'),n=inp.value.trim();if(!n)return;
+ if(subsOf(cid).some(s=>s.name.toLowerCase()===n.toLowerCase()))return toast('That subcategory already exists.');
+ try{await guard(db.collection('subs').add({catId:cid,name:n,created:Date.now()}));renderMgr();$('mgr').querySelector(`form[data-as="${CSS.escape(cid)}"] input`).focus()}catch(x){}});
+$('mgr').addEventListener('change',async e=>{const i=e.target,n=i.value.trim();
+ if(i.dataset.rc){const c=S.cats.get(i.dataset.rc);if(!c)return;if(!n){i.value=c.name;return}if(n!==c.name)try{await guard(db.collection('cats').doc(c.id).update({name:n}))}catch(x){i.value=c.name}}
+ if(i.dataset.rs){const s=S.subs.get(i.dataset.rs);if(!s)return;if(!n){i.value=s.name;return}if(n!==s.name)try{await guard(db.collection('subs').doc(s.id).update({name:n}))}catch(x){i.value=s.name}}});
+$('mgr').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.dc){const c=S.cats.get(b.dataset.dc);if(!c)return;const es=[...S.ents.values()].filter(x=>x.catId===c.id),ss=subsOf(c.id);
+  $('dCats').close();
+  if(await ask(`Delete “${c.name}”?`,es.length?`This also deletes its ${ss.length} subcategories and ${es.length} expenses (${money(sum(es).a)}) with their receipts. This can’t be undone.`:`Its ${ss.length} subcategories go with it.`)){
+   try{for(const x of es){await db.collection('entries').doc(x.id).delete();if(x.receiptId)assets?.delete(x.receiptId).catch(()=>{})}for(const s of ss)await db.collection('subs').doc(s.id).delete();await guard(db.collection('cats').doc(c.id).delete(),'Could not delete');toast('Category deleted.')}catch(x){toast('Could not finish deleting. Please try again.')}}
+  openCats()}
+ if(b.dataset.ds){const s=S.subs.get(b.dataset.ds);if(!s)return;const es=[...S.ents.values()].filter(x=>x.subId===s.id);
+  $('dCats').close();
+  if(await ask(`Delete “${s.name}”?`,es.length?`This also deletes its ${es.length} expenses (${money(sum(es).a)}) with their receipts. This can’t be undone.`:'')){
+   try{for(const x of es){await db.collection('entries').doc(x.id).delete();if(x.receiptId)assets?.delete(x.receiptId).catch(()=>{})}await guard(db.collection('subs').doc(s.id).delete(),'Could not delete');toast('Subcategory deleted.')}catch(x){toast('Could not finish deleting. Please try again.')}}
+  openCats()}
+});
+
+/* ---------- settings ---------- */
+$('bSet').onclick=()=>{if(!db){toast(NOSAVE);return}$('sMi').checked=!!S.set.mileage;$('sRate').value=S.set.rate;$('dSet').showModal()};
+$('sCancel').onclick=()=>$('dSet').close();
+$('fSet').onsubmit=async e=>{e.preventDefault();const v={mileage:$('sMi').checked,rate:Math.max(0,parseFloat($('sRate').value)||0)};
+ try{await guard(db.doc('settings/app').set(v));$('dSet').close()}catch(x){}};
+
+/* ---------- receipt viewer ---------- */
+document.addEventListener('click',e=>{const t=e.target.closest('.thumb');if(!t)return;const r=t.closest('.row');const en=r&&S.ents.get(r.dataset.id);if(!en?.receiptId)return;
+ e.stopPropagation();const url=window.__gtReceipt(en.receiptId);
+ $('vBody').innerHTML=String(en.receiptType).startsWith('image/')?`<img src="${esc(url)}" data-gtreceipt="${esc(en.receiptId)}" alt="Receipt">`:'<p>This receipt is a PDF.</p>';$('vOpen').href=url;$('vOpen').dataset.gtreceipt=en.receiptId;$('dView').showModal()},true);
+$('vClose').onclick=()=>$('dView').close();
+
+/* ---------- export ---------- */
+function csv(){
+ const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+ const head=['Date','Title','Bought for','Category','Subcategory','Vendor','Amount','Miles','Mileage value','From','To','Note','Receipt'];
+ const rows=ents().map(e=>[e.date,e.title,e.purpose,S.cats.get(e.catId)?.name,S.subs.get(e.subId)?.name,e.vendor,(+e.amount||0).toFixed(2),+e.miles||'',+e.miles?(e.miles*S.set.rate).toFixed(2):'',e.from,e.to,e.note,e.receiptId?(window.__gtReceiptKnown(e.receiptId)||'yes'):'']);
+ return[head,...rows].map(r=>r.map(q).join(',')).join('\n');
+}
+$('bExp').onclick=()=>{const n=ents().length;$('xInfo').textContent=`${n} expenses ${year==='all'?'from all years':'from '+year}, one row each, with category, subcategory, amount and mileage.`;$('xSave').hidden=!downloads;$('dExp').showModal()};
+$('xClose').onclick=()=>$('dExp').close();
+$('xCopy').onclick=async()=>{try{await navigator.clipboard.writeText(csv());toast('CSV copied. Paste it into a spreadsheet.')}catch(e){toast('Copy was blocked by the browser.')}};
+$('xSave').onclick=async()=>{try{await downloads.save({filename:`expenses-${year}.csv`,data:csv()})}catch(e){toast('Download did not happen.')}};
+
+/* ---------- data ---------- */
+function listen(col,map,key){
+ db.collection(col).onSnapshot(snap=>{map.clear();for(const d of snap.docs)map.set(d.id,{id:d.id,...d.data()});if(!snap.metadata.fromCache)S.ready[key]=1;loaded();render();
+  if($('dCats').open&&!$('mgr').contains(document.activeElement))renderMgr()},
+ err=>{console.error(err);status('Your expenses could not be loaded. Reopen the page to try again.')});
+}
+let timer;
+function loaded(){if(S.ready.c&&S.ready.s&&S.ready.e){clearTimeout(timer);status('')}}
+(async()=>{
+ const C=window.claude;
+ if(!C||!C.use){status('Saving is not available right now.');render();return}
+ db=await C.use('db');
+ if(!db){status('Sign in (link at the top) to keep your expenses and receipts in your account, on any device.');render();return}
+ timer=setTimeout(()=>status('Still reaching your saved expenses… what you see may be out of date.'),10000);
+ listen('cats',S.cats,'c');listen('subs',S.subs,'s');listen('entries',S.ents,'e');
+ db.doc('settings/app').onSnapshot(s=>{if(s.exists){const d=s.data();S.set={mileage:!!d.mileage,rate:typeof d.rate==='number'?d.rate:0.725}}render()},()=>{});
+ C.use('assets').then(a=>{assets=a}).catch(()=>{});
+ C.use('downloads').then(d=>{downloads=d}).catch(()=>{});
+ C.use('sample').then(async s=>{if(!s)return;try{const l=await s.limits();if(l&&l.images){sample=s;sampleImg=true}}catch(e){}}).catch(()=>{});
+})();
+fromHash();
+render();
+}
+</script>
+</body>
+</html>
