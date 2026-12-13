@@ -259,6 +259,13 @@ header a.gt-home:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 
 <dialog id="dSet"><form id="fSet" method="dialog">
  <h3>Settings</h3>
+ <fieldset id="acct" hidden><legend>Account</legend>
+  <p class="sample" id="aWho" style="margin:0"></p>
+  <label class="switch" id="aStayL"><input type="checkbox" id="aStay"> Stay signed in on this device</label>
+  <div class="acts" style="justify-content:flex-start;margin:0"><button type="button" id="aIn" class="pri">Sign in</button><button type="button" id="aPw">Set a password</button><button type="button" id="aOut" class="ghost danger">Sign out</button></div>
+  <p class="sample" id="aNote" style="margin:0"></p>
+ </fieldset>
+ <div id="appSet">
  <label class="switch"><input type="checkbox" id="sMi"> Track trip mileage</label>
  <label>Mileage rate ($ per mile)<input id="sRate" type="number" step="0.001" min="0" inputmode="decimal"></label>
  <p class="sample">The IRS business rate for 2026 is $0.725 per mile. Mileage value is shown beside your totals, not added to them.</p>
@@ -270,7 +277,8 @@ header a.gt-home:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
   </div>
   <div class="acts"><button type="button" id="tAdd">Add tax lines</button></div>
  </fieldset>
- <div class="acts"><button type="button" id="sCancel">Cancel</button><button class="pri" type="submit">Save</button></div>
+ </div>
+ <div class="acts"><button type="button" id="sCancel">Cancel</button><button class="pri" type="submit" id="sSave">Save</button></div>
 </form></dialog>
 
 <dialog id="dAsk"><div class="dbody">
@@ -566,9 +574,19 @@ $('tAdd').onclick=async()=>{const cid=$('tCat').value,c=S.cats.get(cid),sch=TAX[
  btn.disabled=false;btn.textContent='Add tax lines'};
 
 /* ---------- settings ---------- */
-$('bSet').onclick=()=>{if(!db){toast(NOSAVE);return}$('sMi').checked=!!S.set.mileage;$('sRate').value=S.set.rate;fillTaxCats();$('dSet').showModal()};
+function fillAcct(){const A=window.__gtAccount;$('acct').hidden=!A;if(!A)return;
+ $('aWho').textContent=A.signedIn?`Signed in as ${A.who}${A.email&&A.email!==A.who?' ('+A.email+')':''}.`:'Not signed in. Sign in to keep your expenses on all your devices.';
+ $('aIn').hidden=A.signedIn;$('aOut').hidden=!A.signedIn;$('aPw').hidden=!A.canPassword;
+ $('aStay').checked=A.stay();
+ $('aNote').textContent=A.signedIn&&!A.canPassword?'You sign in with Google, so there is no password to set. Google keeps you signed in.':'“Stay signed in” covers all of Garage Terminal on this device. Turn it off on a shared computer.'}
+$('aStay').onchange=async()=>{const A=window.__gtAccount,on=$('aStay').checked;try{await A.setStay(on);toast(on?'You’ll stay signed in on this device.':'You’ll be signed out when this browser closes.')}catch(e){console.error(e);$('aStay').checked=!on;toast('Could not change that setting.')}};
+$('aIn').onclick=()=>{$('dSet').close();window.__gtAccount?.signIn()};
+$('aPw').onclick=()=>{$('dSet').close();window.__gtAccount?.setPassword()};
+$('aOut').onclick=async()=>{$('dSet').close();if(await ask('Sign out?','Your expenses stay saved in your account.','Sign out'))window.__gtAccount?.signOut()};
+$('bSet').onclick=()=>{fillAcct();$('appSet').hidden=!db;$('sSave').hidden=!db;if(!db&&!window.__gtAccount){toast(NOSAVE);return}
+ if(db){$('sMi').checked=!!S.set.mileage;$('sRate').value=S.set.rate;fillTaxCats()}$('dSet').showModal()};
 $('sCancel').onclick=()=>$('dSet').close();
-$('fSet').onsubmit=async e=>{e.preventDefault();const v={mileage:$('sMi').checked,rate:Math.max(0,parseFloat($('sRate').value)||0)};
+$('fSet').onsubmit=async e=>{e.preventDefault();if(!db){$('dSet').close();return}const v={mileage:$('sMi').checked,rate:Math.max(0,parseFloat($('sRate').value)||0)};
  try{await guard(db.doc('settings/app').set(v));$('dSet').close()}catch(x){}};
 
 /* ---------- receipt viewer ---------- */
