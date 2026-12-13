@@ -11,7 +11,10 @@
 //                               (openSetPassword: the Password button at the top right of every page,
 //                               and Settings → Account in the shop app), so signing back in doesn't
 //                               need a new email or Google. Same account, same data. A Google-only
-//                               account gets the password linked to it (linkWithCredential).
+//                               account gets the password linked to it (linkWithCredential). If
+//                               Firebase wants a recent sign-in first, we ask to sign out and back
+//                               in (no Google pop-up: on Android it can come back in the installed
+//                               app and stop on "missing initial state", Dec 12).
 //                               Forgot it? The email link still works, then set a new one.
 // finishEmailLink() (run by session.js on every page load) completes a link: it signs in, asks
 // for the address if the link was opened on another device, and tidies the address bar.
@@ -22,7 +25,7 @@
 //
 // The window brings its own styles (it opens on every kind of page on the site).
 
-import { EmailAuthProvider, GoogleAuthProvider, isSignInWithEmailLink, linkWithCredential, reauthenticateWithCredential, reauthenticateWithPopup, sendSignInLinkToEmail, signInWithEmailAndPassword, signInWithEmailLink, updatePassword } from 'firebase/auth';
+import { EmailAuthProvider, isSignInWithEmailLink, linkWithCredential, reauthenticateWithCredential, sendSignInLinkToEmail, signInWithEmailAndPassword, signInWithEmailLink, signOut, updatePassword } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { auth, functions } from './firebase.js';
 
@@ -185,14 +188,8 @@ export function openSetPassword({ done } = {}) {
         if (old) await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old.value));
         if (linked) await updatePassword(user, nw.value);
         else {
-          // Google-only: add email + password to the same account. Firebase wants a recent sign-in,
-          // so if it's been a while, Google confirms it's you first (a pop-up), then we try again.
-          try { await linkWithCredential(user, EmailAuthProvider.credential(user.email, nw.value)); }
-          catch (e) {
-            if (!(e && e.code === 'auth/requires-recent-login' && google)) throw e;
-            await reauthenticateWithPopup(user, new GoogleAuthProvider());
-            await linkWithCredential(user, EmailAuthProvider.credential(user.email, nw.value));
-          }
+          // Google-only: add email + password to the same account
+          await linkWithCredential(user, EmailAuthProvider.credential(user.email, nw.value));
         }
         open(`<h2 id="gtsH">Password saved</h2>
           <p>Next time, tap <b>Sign in with a password</b> and use <b>${esc(user.email)}</b> with your new password.</p>
@@ -204,6 +201,17 @@ export function openSetPassword({ done } = {}) {
         const c = (err && err.code) || '';
         if (c === 'auth/provider-already-linked') { msg.textContent = 'This account already has a password. Sign out and back in, then try again to change it.'; return; }
         if (c === 'auth/email-already-in-use' || c === 'auth/credential-already-in-use') { msg.textContent = 'That email already has its own Garage Terminal sign-in. Sign in with it by email link instead.'; return; }
+        if (c === 'auth/requires-recent-login' && !linked) {
+          // Firebase wants a fresh sign-in before adding a password. Sign out and back in, then
+          // the Password button again (a fresh sign-in counts for a few minutes).
+          open(`<h2 id="gtsH">Sign in again first</h2>
+            <p>For safety, Google wants a fresh sign-in before a password is added. Sign out, sign back in${google ? ' with Google' : ''}, then tap <b>Password</b> again right away.</p>
+            <button type="button" class="gts-btn primary" data-re>Sign out and back in</button>
+            <div class="gts-row"><span></span><button type="button" class="gts-link" data-x>Cancel</button></div>`);
+          box().querySelector('[data-x]').onclick = close;
+          box().querySelector('[data-re]').onclick = async () => { try { await signOut(auth); } catch { /* already out */ } openSignIn({ note: 'Then tap Password at the top right to create your password.' }); };
+          return;
+        }
         if (c === 'auth/requires-recent-login' && !needOld && linked) {
           needOld = true;
           draw('For safety, confirm it’s you first. Type your current password. No password yet? Sign out, sign back in with your email link, and set it straight away.');
