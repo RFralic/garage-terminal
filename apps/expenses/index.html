@@ -5,7 +5,7 @@
   https://claude.ai/artifact/FPbrrSAJhyiVwVmDwaSgGt (edit this file directly).
   Garage Terminal changes from the artifact:
     1. page head: title, site icons, web manifest
-    2. a thin bar at the top of the header: "< garage_terminal" link + account sync status
+    2. a back-to-site icon button in the top corner (like the shop app's) + an account sync status line
     3. storage: a small window.claude stand-in (before the app's script) that hands the
        app the site's sign-in, Firestore, Storage and downloads, from src/apps/expenses-backend.js
     4. receipts: shown from this site's Storage (window.__gtReceipt) instead of claude.ai's /_blob/ addresses
@@ -165,11 +165,11 @@ header .gear:hover{color:var(--acc)}
 @media(max-width:600px){header .gear{order:1}.tools{order:2}}
 @media(max-width:600px){.tools{flex-wrap:nowrap;gap:6px;width:100%}.tools>*{flex:1 1 auto;min-height:40px;padding:0 8px;font-size:14px}.tools select{flex:0 1 84px;padding:0 4px 0 8px}}
 @media(prefers-reduced-motion:no-preference){.cat,.row{transition:border-color .15s,background .15s}}
-/* Garage Terminal additions: back link + sync status bar */
-.gt-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-8px 0 8px;font-size:14px;font-weight:600}
-.gt-back{display:inline-flex;align-items:center;min-height:44px;color:var(--mute);text-decoration:none;font-family:var(--mono);white-space:nowrap;flex:none}
-.gt-back:hover{color:var(--ink)}
-.gt-back:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:4px}
+/* Garage Terminal additions: back-to-site button + sync status bar */
+header a.gt-home{text-decoration:none;width:44px;min-height:44px;border:1px solid var(--line);border-radius:12px;color:var(--ink)}
+header a.gt-home:hover{color:var(--acc);border-color:var(--acc)}
+header a.gt-home:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.gt-bar{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:-8px 0 8px;font-size:14px;font-weight:600}
 .gt-sync{color:var(--mute);text-align:right;overflow-wrap:anywhere}
 .gt-sync a{color:var(--acc);display:inline-flex;align-items:center;min-height:44px}
 .gt-sync[data-state="ok"]{color:var(--acc)}
@@ -179,8 +179,8 @@ header .gear:hover{color:var(--acc)}
 <body>
 <header>
  <div class="wrap">
-  <!-- Garage Terminal: back link + account sync status (src/apps/expenses-backend.js) -->
-  <div class="gt-bar"><a class="gt-back" href="/#apps">&lt; garage_terminal</a><span class="gt-sync" id="gtSync" aria-live="polite"></span></div>
+  <!-- Garage Terminal: account sync status (src/apps/expenses-backend.js) -->
+  <div class="gt-bar"><span class="gt-sync" id="gtSync" aria-live="polite"></span></div>
   <div class="top">
    <h1><a href="#home" id="homeLink">Expense tracker</a></h1>
    <button id="bHome" type="button" class="gear" aria-label="Home" title="Home" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg></button>
@@ -190,6 +190,8 @@ header .gear:hover{color:var(--acc)}
     <button id="bExp" type="button">Export</button>
    </div>
    <button id="bSet" type="button" class="gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+   <!-- Garage Terminal: back to the site, same icon as the shop app -->
+   <a class="gear gt-home" href="/" aria-label="Garage Terminal website" title="Garage Terminal website"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-5-6-5"></path><path d="M12 19h8"></path></svg></a>
   </div>
   <div class="pg" id="pg" hidden></div>
   <div class="hero">
