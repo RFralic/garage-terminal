@@ -12,7 +12,8 @@
 //                         expenses/{uid}/settings/app   { mileage, rate }
 //                       (null for guests: the page asks them to sign in)
 //   use("assets")    -> receipt photos and PDFs in Storage: expenses/{uid}/receipts/{id}
-//   use("downloads") -> saves the CSV or spreadsheet export as a file
+//   use("downloads") -> saves the CSV or spreadsheet export, or receipts, as a file
+//   window.__gtReceipts -> receipts as a .zip, or one receipt (the expenseReceipts function)
 //   window.__gtXlsx(sheets) -> the spreadsheet export as an .xlsx Blob (src/lib/xlsx.js)
 //   use("sample")    -> null: "Read receipt" (Claude) is not available on this site
 //
@@ -202,6 +203,24 @@ function dbFor(uid) {
 }
 
 // ---------- CSV download ------------------------------------------------------------
+
+// Receipts out of Storage (the expenseReceipts function, functions/receipts-zip.js): the bucket
+// has no CORS, so the browser can't fetch the files itself.
+//   window.__gtReceipts.zip([{id, name}], indexCsv) -> a .zip Blob (folders by category / subcategory)
+//   window.__gtReceipts.one({id, name})              -> that receipt as a Blob
+async function receiptsCall(body) {
+  const user = auth.currentUser;
+  if (!user) throw Object.assign(new Error('Sign in first.'), { code: 'signed_out' });
+  const token = await user.getIdToken();
+  const url = `https://us-east1-${auth.app.options.projectId}.cloudfunctions.net/expenseReceipts`;
+  const res = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.text().catch(() => '')) || `The receipts couldn't be fetched (${res.status}).`);
+  return res.blob();
+}
+window.__gtReceipts = {
+  zip: (files, index) => receiptsCall({ files, index }),
+  one: (file) => receiptsCall({ files: [file], single: true }),
+};
 
 // The export's spreadsheet: one sheet per category (built by the page, written by src/lib/xlsx.js).
 window.__gtXlsx = (sheets) => new Blob([makeXlsx(sheets)], { type: XLSX_TYPE });

@@ -5,7 +5,7 @@
 export function deletionPlan(uid, email = '') {
   const e = String(email || '').toLowerCase();
   return {
-    trees: [`logbook/${uid}`, `homeprojects/${uid}`, `cutlist/${uid}`, `repclock/${uid}`, `shops/${uid}`],
+    trees: [`logbook/${uid}`, `homeprojects/${uid}`, `cutlist/${uid}`, `repclock/${uid}`, `shops/${uid}`, `expenses/${uid}`],
     docs: [
       `users/${uid}`, `private/${uid}`,
       `briefs/${uid}`, `briefStatus/${uid}`, `seen/${uid}`, `upgradeInterest/${uid}`,
@@ -15,7 +15,7 @@ export function deletionPlan(uid, email = '') {
       `bbsKeys/${uid}`, `bbsKeyBackups/${uid}`, `bbsReads/${uid}`, `bbsTyping/${uid}`,
       ...(e ? [`shopInvites/${e}`] : []),
     ],
-    storage: [`homeprojects/${uid}/`, `bbs/files/${uid}/`, `bbs/posts/${uid}/`, `bbs/chat/${uid}/`, `bbs/dm/${uid}/`],
+    storage: [`homeprojects/${uid}/`, `expenses/${uid}/`, `bbs/files/${uid}/`, `bbs/posts/${uid}/`, `bbs/chat/${uid}/`, `bbs/dm/${uid}/`],
     access: e ? `access/${e}` : '',
   };
 }

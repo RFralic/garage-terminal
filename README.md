@@ -137,6 +137,14 @@ first, All / None), then:
   first, a subtotal under each group and the category total at the end. Mileage columns only when
   some expense has miles.
 - **Copy CSV / Download CSV**: the same expenses, one row each.
+- **Download receipts (.zip)**: the receipt photos and PDFs of those expenses, in folders by category
+  and subcategory / tax line, named like `2026-03-02 Diesel Co-op $120.50.jpg`, with a `receipts.csv`
+  list. Built and streamed by the `expenseReceipts` function (`functions/receipts-zip.js`), because
+  the Storage bucket has no CORS for the browser to fetch the files itself.
+
+A receipt's viewer (tap its picture on an expense) has **Download** (the same function, one file) and
+Open full size. Receipts live in Storage at `expenses/{uid}/receipts/{id}`; Delete account removes
+them with `expenses/{uid}`.
 
 Still to do: a date range (not just a whole year), filter by subcategory or tax schedule/line, with
 or without receipts or mileage, and other sort orders.
