@@ -7,9 +7,11 @@
 //                               sent by the signInLink function from noreply@garageterminal.com.
 //                               The address is kept in localStorage gt-signin-email so the link
 //                               can finish on this device without asking again.
-//   Sign in with password       optional: anyone who signed in by email link can set a password
-//                               (openSetPassword, from Settings → Account in the shop app), so
-//                               signing back in doesn't need a new email. Same account, same data.
+//   Sign in with password       optional: any signed-in account with an email can set a password
+//                               (openSetPassword: the Password button at the top right of every page,
+//                               and Settings → Account in the shop app), so signing back in doesn't
+//                               need a new email or Google. Same account, same data. A Google-only
+//                               account gets the password linked to it (linkWithCredential).
 //                               Forgot it? The email link still works, then set a new one.
 // finishEmailLink() (run by session.js on every page load) completes a link: it signs in, asks
 // for the address if the link was opened on another device, and tidies the address bar.
@@ -20,7 +22,7 @@
 //
 // The window brings its own styles (it opens on every kind of page on the site).
 
-import { EmailAuthProvider, isSignInWithEmailLink, reauthenticateWithCredential, sendSignInLinkToEmail, signInWithEmailAndPassword, signInWithEmailLink, updatePassword } from 'firebase/auth';
+import { EmailAuthProvider, GoogleAuthProvider, isSignInWithEmailLink, linkWithCredential, reauthenticateWithCredential, reauthenticateWithPopup, sendSignInLinkToEmail, signInWithEmailAndPassword, signInWithEmailLink, updatePassword } from 'firebase/auth';
 import { httpsCallable } from 'firebase/functions';
 import { auth, functions } from './firebase.js';
 
@@ -138,10 +140,12 @@ export function openSignIn({ note = '', message = '', password = false } = {}) {
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
 }
 
-/** True when the signed-in account uses an email address (link or password), so a password can be set. */
+/** True when the signed-in account has an email address, so a password can be set (or added to Google). */
 export function canSetPassword(user = auth.currentUser) {
-  return !!(user && user.email && (user.providerData || []).some((p) => p.providerId === 'password'));
+  return !!(user && user.email);
 }
+/** True when the account already signs in by email (link or password). */
+export const hasEmailSignIn = (user = auth.currentUser) => !!(user && (user.providerData || []).some((p) => p.providerId === 'password'));
 
 /**
  * "Set a password" window: after it, the account can sign in with email + password as well as the
@@ -150,11 +154,13 @@ export function canSetPassword(user = auth.currentUser) {
  */
 export function openSetPassword({ done } = {}) {
   const user = auth.currentUser;
-  if (!user) return;
+  if (!user || !user.email) return;
   let needOld = false;
+  const linked = hasEmailSignIn(user); // false: a Google-only account, the password gets added to it
+  const google = (user.providerData || []).some((p) => p.providerId === 'google.com');
   const draw = (message = '') => {
-    open(`<h2 id="gtsH">Set a password</h2>
-      <p>Then you can sign in as <b>${esc(user.email)}</b> with this password, without waiting for an email. The email link still works too.</p>
+    open(`<h2 id="gtsH">${linked ? 'Set a password' : 'Create a password'}</h2>
+      <p>Then you can sign in as <b>${esc(user.email)}</b> with this password${linked ? ', without waiting for an email. The email link still works too.' : ' (tap <b>Sign in with a password</b>). Continue with Google still works too.'}</p>
       <input type="email" autocomplete="username" value="${esc(user.email)}" hidden>
       ${needOld ? `<label class="gts-label" for="gtsOld">Current password</label>
       <input class="gts-in" id="gtsOld" type="password" autocomplete="current-password" maxlength="128">` : ''}
@@ -177,7 +183,17 @@ export function openSetPassword({ done } = {}) {
       const btn = b.querySelector('[data-save]'); btn.disabled = true; msg.textContent = '';
       try {
         if (old) await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, old.value));
-        await updatePassword(user, nw.value);
+        if (linked) await updatePassword(user, nw.value);
+        else {
+          // Google-only: add email + password to the same account. Firebase wants a recent sign-in,
+          // so if it's been a while, Google confirms it's you first (a pop-up), then we try again.
+          try { await linkWithCredential(user, EmailAuthProvider.credential(user.email, nw.value)); }
+          catch (e) {
+            if (!(e && e.code === 'auth/requires-recent-login' && google)) throw e;
+            await reauthenticateWithPopup(user, new GoogleAuthProvider());
+            await linkWithCredential(user, EmailAuthProvider.credential(user.email, nw.value));
+          }
+        }
         open(`<h2 id="gtsH">Password saved</h2>
           <p>Next time, tap <b>Sign in with a password</b> and use <b>${esc(user.email)}</b> with your new password.</p>
           <div class="gts-row"><span></span><button type="button" class="gts-btn" data-ok autofocus style="width:auto">OK</button></div>`);
@@ -186,7 +202,9 @@ export function openSetPassword({ done } = {}) {
       } catch (err) {
         btn.disabled = false;
         const c = (err && err.code) || '';
-        if (c === 'auth/requires-recent-login' && !needOld) {
+        if (c === 'auth/provider-already-linked') { msg.textContent = 'This account already has a password. Sign out and back in, then try again to change it.'; return; }
+        if (c === 'auth/email-already-in-use' || c === 'auth/credential-already-in-use') { msg.textContent = 'That email already has its own Garage Terminal sign-in. Sign in with it by email link instead.'; return; }
+        if (c === 'auth/requires-recent-login' && !needOld && linked) {
           needOld = true;
           draw('For safety, confirm it’s you first. Type your current password. No password yet? Sign out, sign back in with your email link, and set it straight away.');
           return;
