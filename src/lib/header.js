@@ -5,6 +5,9 @@
 //   member:       logged in as {handle} · Log off
 //   sysop:        logged in as {handle} SYSOP · /mod · Log off
 //
+// Signed in with an email: a Password button at the top right of the menu bar (set or change a
+// password, src/lib/signin.js openSetPassword), so signing in doesn't need Google or an email link.
+//
 // Also updates any element with [data-welcome] (the home page's
 // "CONNECT 115200 ▸ welcome, guest" line).
 //
@@ -12,6 +15,7 @@
 // handle can't inject markup.
 
 import { watchSession, logOff } from './session.js';
+import { canSetPassword, hasEmailSignIn, openSetPassword } from './signin.js';
 
 /** Small helper: make an element with optional class and text. */
 function el(tag, className, text) {
@@ -39,6 +43,23 @@ function logOffButton() {
 
 const sep = () => el('span', 'session-sep', '·');
 
+const KEY_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 21 2M16 7l3 3M18.5 4.5l2 2"/></svg>';
+/** The Password button at the top right (built once; shown while signed in with an email). */
+function pwButton() {
+  let b = document.getElementById('pwBtn');
+  const nav = document.querySelector('header nav');
+  if (!b && nav) {
+    b = el('button', 'pw-btn');
+    b.id = 'pwBtn';
+    b.type = 'button';
+    b.innerHTML = KEY_SVG; // fixed markup, no user text
+    b.append(el('span', '', 'Password'));
+    b.addEventListener('click', () => openSetPassword({ done: () => pwButton() }));
+    nav.querySelector('.logo')?.after(b);
+  }
+  return b;
+}
+
 export function mountHeader() {
   const slot = document.getElementById('session');
   const welcome = document.querySelector('[data-welcome]');
@@ -65,6 +86,16 @@ export function mountHeader() {
         slot.append(mod);
       }
       slot.append(sep(), logOffButton());
+    }
+
+    const pw = pwButton();
+    if (pw) {
+      const show = (s.state === 'member' || s.state === 'needs-handle') && canSetPassword(s.user);
+      pw.hidden = !show;
+      if (show) {
+        const label = hasEmailSignIn(s.user) ? 'Set or change your password' : 'Create a password';
+        pw.setAttribute('aria-label', label); pw.title = label;
+      }
     }
 
     if (welcome) {
