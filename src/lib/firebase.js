@@ -14,6 +14,12 @@
 // Pull request previews (garage-terminal-15499--pr12-name-abc.web.app) get a new address
 // every time, so they can't be listed there: previews use the project's own
 // {project}.firebaseapp.com sign-in page (always allowed) and a pop-up instead of the redirect.
+//
+// Android does the same (Dec 1). A phone with garageterminal.com installed as an app (the
+// website's own manifest has scope /) hands every garageterminal.com link to that app, including
+// Google's return to /__/auth/handler, so sign-in started in Chrome (or the shop app) finished in
+// the other app and stopped on Firebase's "missing initial state". No app claims
+// {project}.firebaseapp.com, and Google sign-in is a pop-up there (session.js).
 
 import { initializeApp } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
@@ -31,6 +37,7 @@ import { getStorage, connectStorageEmulator } from 'firebase/storage';
 const isLocal = import.meta.env.DEV;
 /** True on a pull request preview address (not the live site). */
 export const isPreviewSite = /--/.test(location.hostname) && location.hostname.endsWith('.web.app');
+const onAndroid = /Android/i.test(navigator.userAgent || '');
 
 // Bot protection (App Check): proves requests come from this website, using a
 // reCAPTCHA v3 *site* key. The site key is public by design (every browser gets
@@ -51,7 +58,7 @@ async function loadConfig() {
   const res = await fetch('/__/firebase/init.json');
   if (!res.ok) throw new Error('Could not load Firebase config');
   const config = await res.json();
-  config.authDomain = isPreviewSite ? `${config.projectId}.firebaseapp.com` : location.host;
+  config.authDomain = isPreviewSite || onAndroid ? `${config.projectId}.firebaseapp.com` : location.host;
   return config;
 }
 
