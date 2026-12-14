@@ -630,7 +630,7 @@ $('fSet').onsubmit=async e=>{e.preventDefault();if(!db){$('dSet').close();return
    function builds it; 2,000 receipts a zip, so a very big account comes in parts). No receipts:
    just the CSV.
    Backup email (window.__gtBackupEmail, expenseBackups/{uid}): weekly or monthly, every expense
-   as a CSV from reminder@garageterminal.com to the member's own sign-in email. Saved as soon as
+   as a CSV from backup@garageterminal.com to the member's own sign-in email. Saved as soon as
    it changes. */
 const BK_MAX=2000;
 $('bkDown').onclick=async()=>{const b=$('bkDown'),all=[...S.ents.values()].sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.created||0)-(b.created||0));
@@ -659,7 +659,7 @@ function bkShow(){const v=$('bkFreq').value;$('bkDayL').hidden=v!=='weekly';$('b
  const last=bk.lastSentAt?` Last sent ${new Date(bk.lastSentAt).toLocaleDateString()}.`:'';
  $('bkNote').textContent=!bk.verified?'Backup emails go to a confirmed email address. Sign in with Google or an email link to turn them on.'
   :(v==='off'?`Off. Turn it on to get every expense emailed to ${bk.email} as a spreadsheet file (CSV).`
-  :`From reminder@garageterminal.com to ${bk.email}, ${when}, with every expense as a spreadsheet file (CSV). Receipt photos are too big for email, so use Download my backup for those.`)+last;
+  :`From backup@garageterminal.com to ${bk.email}, ${when}, with every expense as a spreadsheet file (CSV). Receipt photos are too big for email, so use Download my backup for those.`)+last;
  $('bkTest').disabled=!bk.verified;$('bkFreq').disabled=$('bkDay').disabled=$('bkHour').disabled=!bk.verified}
 async function fillBackup(){const B=window.__gtBackupEmail;$('bkMail').hidden=!B;if(!B)return;
  try{bk=await B.get();$('bkFreq').value=bk.enabled?bk.kind:'off';$('bkDay').value=String(bk.weekday);$('bkHour').value=String(bk.hour);bkShow()}
