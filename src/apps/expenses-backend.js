@@ -225,7 +225,7 @@ window.__gtReceipts = {
 };
 
 // Backup email (Settings → Backups): expenseBackups/{uid}, sent by scripts/send-expense-backups.mjs
-// from reminder@garageterminal.com to the member's own verified sign-in email.
+// from backup@garageterminal.com to the member's own verified sign-in email.
 //   window.__gtBackupEmail.get() -> { email, verified, enabled, kind, hour, weekday, lastResult, lastSentAt }
 //   window.__gtBackupEmail.set({ enabled, kind, hour, weekday, sendNow })
 function backupEmailFor(user) {

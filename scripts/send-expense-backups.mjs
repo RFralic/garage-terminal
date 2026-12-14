@@ -1,7 +1,7 @@
 // send-expense-backups.mjs: the Expense Tracker's backup email (Expense Tracker → Settings →
 // Backups, expenseBackups/{uid}). Weekly (on the chosen weekday) or monthly (on the 1st), at the
 // chosen hour: a short summary with every expense attached as a CSV, from
-// reminder@garageterminal.com to the member's own verified sign-in email. Receipt photos stay in
+// backup@garageterminal.com to the member's own verified sign-in email. Receipt photos stay in
 // the app ("Download my backup"), since email can't carry that much. Status in
 // expenseBackupStatus/{uid}. Run every 30 minutes by .github/workflows/morning-brief.yml.
 // Logs counts only.
@@ -15,7 +15,7 @@ import { MANAGE_PATH, backupCsv, backupDue, backupFilename, renderBackupEmail } 
 import { sendMail } from './lib/resend.mjs';
 
 const SITE = 'https://garageterminal.com';
-const FROM = 'Garage Terminal <reminder@garageterminal.com>';
+const FROM = 'Garage Terminal <backup@garageterminal.com>';
 const REPLY_TO = 'support@garageterminal.com';
 const apiKey = (process.env.RESEND_API_KEY || '').trim();
 if (!apiKey) { console.error('Add the RESEND_API_KEY secret first.'); process.exit(1); }

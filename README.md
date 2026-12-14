@@ -163,12 +163,12 @@ Settings → **Backups**:
 - **Backup email**: Off / Weekly (pick the day) / Monthly (on the 1st), at the hour picked, in the
   member's time zone. Every expense as a CSV attachment, a summary by category for this year, and a
   link back to the app for the receipt photos (too big for email). From
-  `reminder@garageterminal.com` (reply-to support@) to the member's own verified sign-in email only.
+  `backup@garageterminal.com` (reply-to support@) to the member's own verified sign-in email only.
   **Send a test now** sends one at the next run. Settings in `expenseBackups/{uid}`, status in
   `expenseBackupStatus/{uid}` (written only by the sender); sent by `scripts/send-expense-backups.mjs`
   from the Morning Brief workflow (every 30 minutes); the email is built by
   `src/apps/expense-backup.js` (tested in `tests/expense-backup.test.js`). garageterminal.com is
-  already verified in Resend, so the reminder@ address needs no DNS change.
+  already verified in Resend, so the backup@ address needs no DNS change.
 
 #### To do: automatic backup to a cloud or device of the member's choice
 

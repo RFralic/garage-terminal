@@ -1048,7 +1048,7 @@ service cloud.firestore {
 
     // expenseBackups/{uid}: the Expense Tracker's backup email (Settings → Backups). kind
     // 'weekly' (on weekday) or 'monthly' (on the 1st), at hour in tz; every expense as a CSV to the
-    // person's own verified sign-in email, from reminder@garageterminal.com. Sent by
+    // person's own verified sign-in email, from backup@garageterminal.com. Sent by
     // scripts/send-expense-backups.mjs, which alone writes expenseBackupStatus/{uid}.
     match /expenseBackups/{uid} {
       allow read, delete: if isSelf(uid);

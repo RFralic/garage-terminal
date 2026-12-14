@@ -1,7 +1,7 @@
 # Sends Morning Brief emails (scripts/send-briefs.mjs), daily shop emails
 # (scripts/send-shop-emails.mjs), maintenance emails (scripts/send-maint-emails.mjs) and Fleet reading
 # reminders and late alerts (scripts/send-fleet-emails.mjs) and Expense Tracker backup emails
-# (scripts/send-expense-backups.mjs, from reminder@garageterminal.com). Runs every 30 minutes;
+# (scripts/send-expense-backups.mjs, from backup@garageterminal.com). Runs every 30 minutes;
 # each member's brief goes out on the first run after their chosen time.
 # GitHub may start scheduled runs a few minutes late, which is fine here.
 #
