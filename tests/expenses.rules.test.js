@@ -3,7 +3,7 @@
 
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, collection, collectionGroup, setDoc, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocs, collection, collectionGroup, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { startEnv, guestOf, asOf, seed as seedRaw, seedMember } from './helpers.js';
 
 let env;
@@ -80,5 +80,35 @@ describe('Expense Tracker: receipts (Storage)', { skip: !hasStorage && 'Storage 
     const st = env.authenticatedContext('bob').storage();
     await assertFails(receipt('bob', st, 'z1').put(new Uint8Array([1, 2, 3]), { contentType: 'application/zip' }));
     await assertFails(receipt('bob', st, 'big').put(new Uint8Array(15 * 1024 * 1024 + 1), { contentType: 'image/jpeg' }));
+  });
+});
+
+describe('Expense Tracker: backup email (expenseBackups)', () => {
+  const b = (o = {}) => ({ enabled: true, kind: 'weekly', hour: 7, weekday: 1, tz: 'America/New_York', sendNow: false, updatedAt: serverTimestamp(), ...o });
+  test('your own: set, read, turn off; bad values refused', async () => {
+    const db = as('bob');
+    await assertSucceeds(setDoc(doc(db, 'expenseBackups', 'bob'), b()));
+    await assertSucceeds(setDoc(doc(db, 'expenseBackups', 'bob'), b({ kind: 'monthly', sendNow: true })));
+    await assertSucceeds(setDoc(doc(db, 'expenseBackups', 'bob'), b({ enabled: false })));
+    await assertSucceeds(getDoc(doc(db, 'expenseBackups', 'bob')));
+    await assertSucceeds(getDoc(doc(db, 'expenseBackupStatus', 'bob')));
+    await assertFails(setDoc(doc(db, 'expenseBackups', 'bob'), b({ kind: 'daily' })));
+    await assertFails(setDoc(doc(db, 'expenseBackups', 'bob'), b({ hour: 24 })));
+    await assertFails(setDoc(doc(db, 'expenseBackups', 'bob'), b({ to: 'someone@example.com' })));
+    await assertFails(setDoc(doc(db, 'expenseBackups', 'bob'), b({ updatedAt: new Date(0) })));
+    await assertFails(setDoc(doc(db, 'expenseBackupStatus', 'bob'), { lastResult: 'x' }));
+    await assertSucceeds(deleteDoc(doc(db, 'expenseBackups', 'bob')));
+  });
+  test('needs a verified email', async () => {
+    const db = env.authenticatedContext('bob', { email: 'bob@example.com', email_verified: false }).firestore();
+    await assertFails(setDoc(doc(db, 'expenseBackups', 'bob'), b()));
+  });
+  test("nobody else's", async () => {
+    await seedRaw(env, (db) => setDoc(doc(db, 'expenseBackups', 'bob'), { enabled: true, kind: 'weekly', hour: 7, weekday: 1, tz: 'UTC', sendNow: false }));
+    for (const db of [guest(), as('mallory'), as('boss')]) {
+      await assertFails(getDoc(doc(db, 'expenseBackups', 'bob')));
+      await assertFails(setDoc(doc(db, 'expenseBackups', 'bob'), b()));
+      await assertFails(getDoc(doc(db, 'expenseBackupStatus', 'bob')));
+    }
   });
 });

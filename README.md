@@ -152,6 +152,36 @@ them with `expenses/{uid}`.
 Still to do: a date range (not just a whole year), filter by subcategory or tax schedule/line, with
 or without receipts or mileage, and other sort orders.
 
+#### Backups
+
+Settings → **Backups**:
+
+- **Download my backup**: one .zip with `expenses.csv` (every expense from every year, with a
+  "Receipt file" column) and every receipt photo under `receipts/Category/Subcategory/`. Built by the
+  same `expenseReceipts` function (2,000 receipts a zip, so a very big account downloads in parts).
+  With no receipts it is just the CSV.
+- **Backup email**: Off / Weekly (pick the day) / Monthly (on the 1st), at the hour picked, in the
+  member's time zone. Every expense as a CSV attachment, a summary by category for this year, and a
+  link back to the app for the receipt photos (too big for email). From
+  `reminder@garageterminal.com` (reply-to support@) to the member's own verified sign-in email only.
+  **Send a test now** sends one at the next run. Settings in `expenseBackups/{uid}`, status in
+  `expenseBackupStatus/{uid}` (written only by the sender); sent by `scripts/send-expense-backups.mjs`
+  from the Morning Brief workflow (every 30 minutes); the email is built by
+  `src/apps/expense-backup.js` (tested in `tests/expense-backup.test.js`). garageterminal.com is
+  already verified in Resend, so the reminder@ address needs no DNS change.
+
+#### To do: automatic backup to a cloud or device of the member's choice
+
+Let each member pick where an automatic backup goes, on a schedule, with receipts included:
+
+- **Cloud**: Google Drive first (Google sign-in with the `drive.file` scope, so it can only see the
+  files it made), then maybe Dropbox or OneDrive. A scheduled function writes the CSV and new receipt
+  photos into a "Garage Terminal Expenses" folder.
+- **Device**: a folder on their computer (the browser's File System Access API in Chrome/Edge: pick
+  a folder once, then the app updates it each time it is opened), or a phone's Files app via the
+  share sheet.
+- Settings → Backups shows where backups go, when the last one ran, and a way to stop.
+
 ## Engine & Vehicle Logbook and Job_Board
 
 The Logbook (`/apps/logbook`) and Job_Board (`/apps/job-board`; called the Project Tracker at `/apps/project-tracker` until Nov 2026, and that address redirects) were first built in their own

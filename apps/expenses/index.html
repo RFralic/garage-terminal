@@ -290,6 +290,19 @@ header a.gt-home:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
   </div>
   <div class="acts"><button type="button" id="tAdd">Add tax lines</button></div>
  </fieldset>
+ <fieldset id="bkSet"><legend>Backups</legend>
+  <p class="sample" style="margin:0">Save a copy of everything: one spreadsheet file (CSV) with every expense from every year, plus all your receipt photos in folders by category, in one .zip.</p>
+  <div class="acts" style="justify-content:flex-start;margin:0"><button type="button" id="bkDown" class="pri">Download my backup</button></div>
+  <div id="bkMail" hidden>
+   <div class="two">
+    <label>Backup email<select id="bkFreq"><option value="off">Off</option><option value="weekly">Weekly</option><option value="monthly">Monthly (on the 1st)</option></select></label>
+    <label id="bkDayL">Day<select id="bkDay"><option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option></select></label>
+    <label id="bkHourL">Time<select id="bkHour"></select></label>
+   </div>
+   <p class="sample" id="bkNote" style="margin:0"></p>
+   <div class="acts" style="justify-content:flex-start;margin:0"><button type="button" id="bkTest">Send a test now</button></div>
+  </div>
+ </fieldset>
  </div>
  <div class="acts"><button type="button" id="sCancel">Cancel</button><button class="pri" type="submit" id="sSave">Save</button></div>
 </form></dialog>
@@ -606,10 +619,58 @@ $('aIn').onclick=()=>{$('dSet').close();window.__gtAccount?.signIn()};
 $('aPw').onclick=()=>{$('dSet').close();window.__gtAccount?.setPassword()};
 $('aOut').onclick=async()=>{$('dSet').close();if(await ask('Sign out?','Your expenses stay saved in your account.','Sign out'))window.__gtAccount?.signOut()};
 $('bSet').onclick=()=>{fillAcct();$('appSet').hidden=!db;$('sSave').hidden=!db;if(!db&&!window.__gtAccount){toast(NOSAVE);return}
- if(db){$('sMi').checked=!!S.set.mileage;$('sRate').value=S.set.rate;fillTaxCats()}$('dSet').showModal()};
+ if(db){$('sMi').checked=!!S.set.mileage;$('sRate').value=S.set.rate;fillTaxCats();fillBackup()}$('dSet').showModal()};
 $('sCancel').onclick=()=>$('dSet').close();
 $('fSet').onsubmit=async e=>{e.preventDefault();if(!db){$('dSet').close();return}const v={mileage:$('sMi').checked,rate:Math.max(0,parseFloat($('sRate').value)||0)};
  try{await guard(db.doc('settings/app').set(v));$('dSet').close()}catch(x){}};
+
+/* ---------- backups ----------
+   Download my backup: every expense from every year as expenses.csv (with each receipt's path),
+   plus every receipt photo under receipts/Category/Subcategory/, in one .zip (the expenseReceipts
+   function builds it; 2,000 receipts a zip, so a very big account comes in parts). No receipts:
+   just the CSV.
+   Backup email (window.__gtBackupEmail, expenseBackups/{uid}): weekly or monthly, every expense
+   as a CSV from reminder@garageterminal.com to the member's own sign-in email. Saved as soon as
+   it changes. */
+const BK_MAX=2000;
+$('bkDown').onclick=async()=>{const b=$('bkDown'),all=[...S.ents.values()].sort((a,b)=>(a.date||'').localeCompare(b.date||'')||(a.created||0)-(b.created||0));
+ if(!all.length){toast('No expenses to back up yet.');return}if(!downloads){toast(NOSAVE);return}
+ const stamp=new Date().toLocaleDateString('en-CA'),rs=all.filter(e=>e.receiptId);
+ const files=rs.map(e=>({id:e.receiptId,name:`receipts/${rcFolder(e)}/${rcFile(e)}`}));
+ const fileOf=new Map(rs.map((e,i)=>[e.id,files[i].name]));
+ b.disabled=true;
+ try{
+  if(!rs.length||!window.__gtReceipts){await downloads.save({filename:`expenses-backup-${stamp}.csv`,data:csv(all)});toast('Backup saved.');return}
+  const text=csv(all,fileOf),parts=Math.ceil(files.length/BK_MAX);
+  toast(`Gathering ${rs.length} receipt${rs.length===1?'':'s'}. This can take a minute or two.`);
+  for(let i=0;i<parts;i++){b.textContent=parts>1?`Building part ${i+1} of ${parts}…`:'Building the backup…';
+   const blob=await window.__gtReceipts.zip(files.slice(i*BK_MAX,(i+1)*BK_MAX),text,'expenses.csv');
+   await downloads.save({filename:`expenses-backup-${stamp}${parts>1?`-part${i+1}`:''}.zip`,data:blob})}
+  toast(parts>1?`Backup saved in ${parts} parts.`:'Backup saved.')}
+ catch(x){toast(x.message||'The backup did not download.')}
+ finally{b.disabled=false;b.textContent='Download my backup'}};
+const BK_DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const bkHourName=h=>`${h%12||12}:00 ${h<12?'AM':'PM'}`;
+$('bkHour').innerHTML=Array.from({length:24},(_,h)=>`<option value="${h}">${bkHourName(h)}</option>`).join('');
+let bk=null;
+function bkShow(){const v=$('bkFreq').value;$('bkDayL').hidden=v!=='weekly';$('bkHourL').hidden=v==='off';
+ if(!bk)return;
+ const when=v==='weekly'?`every ${BK_DAYS[+$('bkDay').value]} at ${bkHourName(+$('bkHour').value)}`:v==='monthly'?`on the 1st of each month at ${bkHourName(+$('bkHour').value)}`:'';
+ const last=bk.lastSentAt?` Last sent ${new Date(bk.lastSentAt).toLocaleDateString()}.`:'';
+ $('bkNote').textContent=!bk.verified?'Backup emails go to a confirmed email address. Sign in with Google or an email link to turn them on.'
+  :(v==='off'?`Off. Turn it on to get every expense emailed to ${bk.email} as a spreadsheet file (CSV).`
+  :`From reminder@garageterminal.com to ${bk.email}, ${when}, with every expense as a spreadsheet file (CSV). Receipt photos are too big for email, so use Download my backup for those.`)+last;
+ $('bkTest').disabled=!bk.verified;$('bkFreq').disabled=$('bkDay').disabled=$('bkHour').disabled=!bk.verified}
+async function fillBackup(){const B=window.__gtBackupEmail;$('bkMail').hidden=!B;if(!B)return;
+ try{bk=await B.get();$('bkFreq').value=bk.enabled?bk.kind:'off';$('bkDay').value=String(bk.weekday);$('bkHour').value=String(bk.hour);bkShow()}
+ catch(e){console.error(e);bk=null;$('bkNote').textContent='The backup email setting could not be loaded.'}}
+async function bkSave(sendNow=false){const B=window.__gtBackupEmail;if(!B||!bk)return;const v=$('bkFreq').value;
+ const o={enabled:v!=='off',kind:v==='monthly'?'monthly':'weekly',hour:+$('bkHour').value,weekday:+$('bkDay').value,sendNow};
+ try{await B.set(o);Object.assign(bk,o);bkShow();
+  toast(sendNow?`A test backup email is on its way to ${bk.email}. It can take up to half an hour.`:o.enabled?'Backup email is on.':'Backup email is off.')}
+ catch(e){console.error(e);toast('Could not save the backup email setting.')}}
+for(const id of['bkFreq','bkDay','bkHour'])$(id).onchange=()=>bkSave();
+$('bkTest').onclick=()=>bkSave(true);
 
 /* ---------- receipt viewer ---------- */
 document.addEventListener('click',e=>{const t=e.target.closest('.thumb');if(!t)return;const r=t.closest('.row');const en=r&&S.ents.get(r.dataset.id);if(!en?.receiptId)return;
@@ -635,10 +696,11 @@ $('vDown').onclick=async()=>{const e=vEnt,b=$('vDown');if(!e?.receiptId)return;b
 let xSel=null; // category ids to export
 const xCatsNow=()=>catList().filter(c=>ents().some(e=>e.catId===c.id));
 function xEnts(){return ents().filter(e=>xSel.has(e.catId))}
-function csv(){
+/** The expenses as CSV, one row each (fileOf: expense id -> its receipt's path in a backup zip). */
+function csv(list=xEnts(),fileOf=null){
  const q=v=>{v=String(v??'');return/[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
- const head=['Date','Title','Bought for','Category','Subcategory','Tax line','Vendor','Amount','Miles','Mileage value','From','To','Note','Receipt'];
- const rows=xEnts().map(e=>[e.date,e.title,e.purpose,S.cats.get(e.catId)?.name,S.subs.get(e.subId)?.name,taxLabel(S.subs.get(e.subId)),e.vendor,(+e.amount||0).toFixed(2),+e.miles||'',+e.miles?(e.miles*S.set.rate).toFixed(2):'',e.from,e.to,e.note,e.receiptId?(window.__gtReceiptKnown(e.receiptId)||'yes'):'']);
+ const head=['Date','Title','Bought for','Category','Subcategory','Tax line','Vendor','Amount','Miles','Mileage value','From','To','Note','Receipt',...(fileOf?['Receipt file']:[])];
+ const rows=list.map(e=>[e.date,e.title,e.purpose,S.cats.get(e.catId)?.name,S.subs.get(e.subId)?.name,taxLabel(S.subs.get(e.subId)),e.vendor,(+e.amount||0).toFixed(2),+e.miles||'',+e.miles?(e.miles*S.set.rate).toFixed(2):'',e.from,e.to,e.note,e.receiptId?(window.__gtReceiptKnown(e.receiptId)||'yes'):'',...(fileOf?[fileOf.get(e.id)||'']:[])]);
  return[head,...rows].map(r=>r.map(q).join(',')).join('\n');
 }
 /** Subcategory groups of a list, in tax-line order (then by name; no tax line, then none, last). */

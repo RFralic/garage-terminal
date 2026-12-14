@@ -1046,6 +1046,26 @@ service cloud.firestore {
       allow read: if isSelf(uid);
     }
 
+    // expenseBackups/{uid}: the Expense Tracker's backup email (Settings → Backups). kind
+    // 'weekly' (on weekday) or 'monthly' (on the 1st), at hour in tz; every expense as a CSV to the
+    // person's own verified sign-in email, from reminder@garageterminal.com. Sent by
+    // scripts/send-expense-backups.mjs, which alone writes expenseBackupStatus/{uid}.
+    match /expenseBackups/{uid} {
+      allow read, delete: if isSelf(uid);
+      allow create, update: if isSelf(uid) && verifiedEmail()
+        && request.resource.data.keys().hasOnly(['enabled', 'kind', 'hour', 'weekday', 'tz', 'sendNow', 'updatedAt'])
+        && request.resource.data.enabled is bool
+        && request.resource.data.sendNow is bool
+        && request.resource.data.kind in ['weekly', 'monthly']
+        && request.resource.data.hour is int && request.resource.data.hour >= 0 && request.resource.data.hour <= 23
+        && request.resource.data.weekday is int && request.resource.data.weekday >= 0 && request.resource.data.weekday <= 6
+        && request.resource.data.tz is string && request.resource.data.tz.size() <= 64
+        && request.resource.data.updatedAt == request.time;
+    }
+    match /expenseBackupStatus/{uid} {
+      allow read: if isSelf(uid);
+    }
+
     // shopEmailStatus/{uid}: when the last daily shop email went out, and whether a different
     // address is confirmed. Written only by the sender. (The confirm codes themselves live in
     // shopEmailCodes/{uid}, which nobody can read from the app.)

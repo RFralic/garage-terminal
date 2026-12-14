@@ -1,6 +1,7 @@
 # Sends Morning Brief emails (scripts/send-briefs.mjs), daily shop emails
 # (scripts/send-shop-emails.mjs), maintenance emails (scripts/send-maint-emails.mjs) and Fleet reading
-# reminders and late alerts (scripts/send-fleet-emails.mjs). Runs every 30 minutes;
+# reminders and late alerts (scripts/send-fleet-emails.mjs) and Expense Tracker backup emails
+# (scripts/send-expense-backups.mjs, from reminder@garageterminal.com). Runs every 30 minutes;
 # each member's brief goes out on the first run after their chosen time.
 # GitHub may start scheduled runs a few minutes late, which is fine here.
 #
@@ -54,6 +55,11 @@ jobs:
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" node scripts/send-fleet-emails.mjs
+      - name: Send Expense Tracker backup emails that are due
+        if: ${{ !cancelled() }}
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" node scripts/send-expense-backups.mjs
       - name: Tell support about upgrade interest
         if: ${{ !cancelled() }}
         env:

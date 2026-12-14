@@ -1,6 +1,6 @@
 // receipts-zip.js: Expense Tracker receipts out of Storage (expenseReceipts, an HTTPS function).
 //
-//   POST { files: [{ id, name }], index?: "csv text" }            -> a .zip, streamed
+//   POST { files: [{ id, name }], index?: "csv text", indexName? } -> a .zip, streamed
 //   POST { files: [{ id, name }], single: true }                   -> that one receipt file
 //   Authorization: Bearer <the member's Firebase ID token>
 //
@@ -113,7 +113,9 @@ export function readRequest(body) {
   }
   if (b.single && out.length !== 1) return { error: 'One receipt at a time.' };
   const index = typeof b.index === 'string' ? b.index.slice(0, 2_000_000) : '';
-  return { files: out, index, single: !!b.single };
+  // indexName: what the CSV is called in the zip ("expenses.csv" for a full backup)
+  const indexName = typeof b.indexName === 'string' && /^[A-Za-z0-9 ._-]{1,60}\.csv$/.test(b.indexName) ? b.indexName : 'receipts.csv';
+  return { files: out, index, indexName, single: !!b.single };
 }
 
 const typeOf = (path) => ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', pdf: 'application/pdf' })[(path.split('.').pop() || '').toLowerCase()] || 'application/octet-stream';
@@ -169,7 +171,7 @@ export function receiptsHttp({ auth, bucket, logger }) {
       if (zip.size + data.length > MAX_TOTAL) { missing.push(`${path} (the zip was full)`); continue; }
       await zip.add(unique(path), data);
     }
-    if (r.index) await zip.add(unique('receipts.csv'), Buffer.from('\ufeff' + r.index, 'utf8'));
+    if (r.index) await zip.add(unique(r.indexName), Buffer.from('\ufeff' + r.index, 'utf8'));
     if (missing.length) await zip.add(unique('missing receipts.txt'), Buffer.from(`These receipts couldn't be found:\n\n${missing.join('\n')}\n`, 'utf8'));
     await zip.end();
     res.end();

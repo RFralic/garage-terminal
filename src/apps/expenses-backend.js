@@ -15,6 +15,7 @@
 //   use("downloads") -> saves the CSV or spreadsheet export, or receipts, as a file
 //   window.__gtReceipts -> receipts as a .zip, or one receipt (the expenseReceipts function)
 //   window.__gtXlsx(sheets) -> the spreadsheet export as an .xlsx Blob (src/lib/xlsx.js)
+//   window.__gtBackupEmail -> the backup email setting (expenseBackups/{uid}), signed in only
 //   use("sample")    -> null: "Read receipt" (Claude) is not available on this site
 //
 // Only the member can read or write their own expenses and receipts (see the
@@ -30,7 +31,7 @@
 
 import { makeXlsx, XLSX_TYPE } from '../lib/xlsx.js';
 import { browserLocalPersistence, browserSessionPersistence, setPersistence } from 'firebase/auth';
-import { collection, deleteDoc, doc, getDoc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { auth, db, storage } from '../lib/firebase.js';
 import { finishRedirectSignIn, logOff, signIn, watchSession } from '../lib/session.js';
@@ -206,7 +207,8 @@ function dbFor(uid) {
 
 // Receipts out of Storage (the expenseReceipts function, functions/receipts-zip.js): the bucket
 // has no CORS, so the browser can't fetch the files itself.
-//   window.__gtReceipts.zip([{id, name}], indexCsv) -> a .zip Blob (folders by category / subcategory)
+//   window.__gtReceipts.zip([{id, name}], indexCsv, indexName?) -> a .zip Blob (folders by category /
+//     subcategory; the CSV is called indexName, "receipts.csv" unless given)
 //   window.__gtReceipts.one({id, name})              -> that receipt as a Blob
 async function receiptsCall(body) {
   const user = auth.currentUser;
@@ -218,9 +220,36 @@ async function receiptsCall(body) {
   return res.blob();
 }
 window.__gtReceipts = {
-  zip: (files, index) => receiptsCall({ files, index }),
+  zip: (files, index, indexName) => receiptsCall({ files, index, ...(indexName ? { indexName } : {}) }),
   one: (file) => receiptsCall({ files: [file], single: true }),
 };
+
+// Backup email (Settings → Backups): expenseBackups/{uid}, sent by scripts/send-expense-backups.mjs
+// from reminder@garageterminal.com to the member's own verified sign-in email.
+//   window.__gtBackupEmail.get() -> { email, verified, enabled, kind, hour, weekday, lastResult, lastSentAt }
+//   window.__gtBackupEmail.set({ enabled, kind, hour, weekday, sendNow })
+function backupEmailFor(user) {
+  const ref = doc(db, 'expenseBackups', user.uid);
+  const tz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York'; } catch { return 'America/New_York'; } };
+  return {
+    async get() {
+      const [b, st] = await Promise.all([getDoc(ref), getDoc(doc(db, 'expenseBackupStatus', user.uid)).catch(() => null)]);
+      const v = b.exists() ? b.data() : {};
+      const t = st && st.exists() ? st.data() : {};
+      return {
+        email: user.email || '', verified: !!(user.email && user.emailVerified),
+        enabled: v.enabled === true, kind: v.kind === 'monthly' ? 'monthly' : 'weekly',
+        hour: Number.isInteger(v.hour) ? v.hour : 7, weekday: Number.isInteger(v.weekday) ? v.weekday : 1,
+        lastResult: t.lastResult || '', lastSentAt: t.lastSentAt && t.lastSentAt.toMillis ? t.lastSentAt.toMillis() : null,
+      };
+    },
+    set: ({ enabled, kind, hour, weekday, sendNow = false }) => setDoc(ref, {
+      enabled: !!enabled, kind: kind === 'monthly' ? 'monthly' : 'weekly',
+      hour: Math.min(23, Math.max(0, Math.round(+hour) || 0)), weekday: Math.min(6, Math.max(0, Math.round(+weekday) || 0)),
+      tz: tz().slice(0, 64), sendNow: !!sendNow, updatedAt: serverTimestamp(),
+    }),
+  };
+}
 
 // The export's spreadsheet: one sheet per category (built by the page, written by src/lib/xlsx.js).
 window.__gtXlsx = (sheets) => new Blob([makeXlsx(sheets)], { type: XLSX_TYPE });
@@ -261,6 +290,7 @@ watchSession((s) => {
 
   const uid = s.user.uid;
   receiptUid = uid;
+  window.__gtBackupEmail = backupEmailFor(s.user);
   const store = dbFor(uid);
   const files = assetsFor(uid);
   window.__gtReady({
