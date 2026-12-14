@@ -40,6 +40,9 @@ describe('Expense receipts zip', () => {
     assert.ok(readRequest({ files: [{ id: 'a/b' }] }).error);
     assert.ok(readRequest({ files: [{ id: 'a' }, { id: 'b' }], single: true }).error);
     assert.deepEqual(readRequest({ files: [{ id: 'r1', name: 'F/x.jpg' }] }).files, [{ id: 'r1', path: 'F/x.jpg' }]);
+    assert.equal(readRequest({ files: [{ id: 'r1' }] }).indexName, 'receipts.csv');
+    assert.equal(readRequest({ files: [{ id: 'r1' }], indexName: 'expenses.csv' }).indexName, 'expenses.csv');
+    assert.equal(readRequest({ files: [{ id: 'r1' }], indexName: '../x.sh' }).indexName, 'receipts.csv');
   });
 
   test('the zip opens and holds the files', async () => {

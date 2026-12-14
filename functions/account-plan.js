@@ -11,6 +11,7 @@ export function deletionPlan(uid, email = '') {
       `briefs/${uid}`, `briefStatus/${uid}`, `seen/${uid}`, `upgradeInterest/${uid}`,
       `shopEmails/${uid}`, `shopEmailStatus/${uid}`, `shopEmailCodes/${uid}`,
       `maintEmails/${uid}`, `maintEmailStatus/${uid}`, `notifyEmails/${uid}`,
+      `expenseBackups/${uid}`, `expenseBackupStatus/${uid}`,
       `bbsMembers/${uid}`, `bbsRequests/${uid}`, `bbsDenied/${uid}`, `bbsRemoved/${uid}`, `bbsKnocks/${uid}`,
       `bbsKeys/${uid}`, `bbsKeyBackups/${uid}`, `bbsReads/${uid}`, `bbsTyping/${uid}`,
       ...(e ? [`shopInvites/${e}`] : []),

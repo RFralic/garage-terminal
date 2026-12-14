@@ -9,7 +9,7 @@ describe('deletionPlan', () => {
     assert.deepEqual(p.trees, ['logbook/u1', 'homeprojects/u1', 'cutlist/u1', 'repclock/u1', 'shops/u1', 'expenses/u1']);
   });
   it('removes their own docs, emails and a waiting shop invite', () => {
-    for (const d of ['users/u1', 'private/u1', 'seen/u1', 'upgradeInterest/u1', 'shopEmails/u1', 'maintEmails/u1', 'notifyEmails/u1', 'briefs/u1', 'bbsMembers/u1', 'shopInvites/test@shop.com']) assert.ok(p.docs.includes(d));
+    for (const d of ['users/u1', 'private/u1', 'seen/u1', 'upgradeInterest/u1', 'shopEmails/u1', 'maintEmails/u1', 'expenseBackups/u1', 'expenseBackupStatus/u1', 'notifyEmails/u1', 'briefs/u1', 'bbsMembers/u1', 'shopInvites/test@shop.com']) assert.ok(p.docs.includes(d));
   });
   it('clears their uploads', () => {
     assert.ok(p.storage.includes('homeprojects/u1/'));
