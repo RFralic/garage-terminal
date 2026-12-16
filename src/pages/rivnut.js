@@ -1,6 +1,7 @@
 // Riv Nut Chart page (apps/rivnut-chart). Data and helpers in src/rivnut/rivnut.js.
 // Remembers the last size, style and thickness on this device (gt-rivnut).
 import { INCH, METRIC, STYLES, inchDrill, findSize, parseThickness, gripFor } from '../rivnut/rivnut.js';
+import { styleSvg, HOW_TO_TELL } from '../rivnut/pictures.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -21,7 +22,9 @@ $('thick').value = S.thick;
 function drawChips() {
   const f = findSize(S.size);
   $('quick').innerHTML = QUICK.map((q) => `<button type="button" class="chip" data-q="${q}" aria-pressed="${f && f.row.size === findSize(q).row.size}">${q}</button>`).join('');
-  $('styles').innerHTML = STYLES.map(([k, l]) => `<button type="button" class="chip txt" data-s="${k}" aria-pressed="${k === S.style}">${l}</button>`).join('');
+  // a picture of each body style, so you can tell which one you have
+  $('styles').innerHTML = STYLES.map(([k, l]) => `<button type="button" class="rn-style" data-s="${k}" aria-pressed="${k === S.style}">${styleSvg(k)}<span>${l}</span></button>`).join('');
+  $('tell').textContent = HOW_TO_TELL[S.style] || '';
 }
 
 function answer() {
