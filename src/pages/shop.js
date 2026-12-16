@@ -1361,6 +1361,8 @@ const TOOLS = [
     icon: '<path d="M10 2h4v3h-4zM9 5h6l-1 7h-4zM8 12h8v3H8zM10 15h4v4h-4zM12 19v3"></path>' },
   { id: 'tap', name: 'Tap Drill Chart', sub: 'Drill size for any tap', href: '/apps/tap-drill-chart?shop=1',
     icon: '<path d="M12 3v12M8 7l4-4 4 4M7 15h10l-2 6H9z"></path>' },
+  { id: 'rivnut', name: 'Riv Nut Chart', sub: 'Hole size and grip for riv nuts', href: '/apps/rivnut-chart?shop=1',
+    icon: '<path d="M6 5h12v3H6zM9 8h6v7l-1 3h-4l-1-3zM12 11v5"></path>' },
 ];
 
 function renderTools() {
