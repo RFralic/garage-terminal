@@ -6,6 +6,8 @@
 //   unit      "T-04": the unit number painted on it (up to 12 characters)
 //   readings  [{at: ISO time, v: hours or miles, by: uid, name}]: newest last, the last 60 kept
 //   down      {on: true, note, at}: out of service
+//   oilLife   true: it has an oil life monitor (the % on the dash); readings ask for it too, and it's kept
+//             as oilPct ("42") and oilPctAt ("YYYY-MM-DD"), shared with the Logbook. A reading's {oil}.
 // A reading also sets the machine's own meter (e.hours: engine hours, or miles on a vehicle), so the
 // Logbook, its Due tab, the Morning Brief and maintenance emails all see it.
 // Settings: logbook/{uid}/trackerSettings/fleet = {days: [0-6], hour: 0-23, estimate: bool, lateDays: n,
@@ -118,6 +120,14 @@ export function perDay(r, nowMs = Date.now()) {
 
 /** False for a machine set to No hour meter / No odometer in the Logbook (e.noMeter): it's never asked for readings. */
 export const hasMeter = (r) => !(r && r.noMeter);
+/** True for a unit set to track oil life % with its readings (and that has a meter to read). */
+export const hasOilLife = (r) => !!(r && r.oilLife) && hasMeter(r);
+/** Oil life % now (0-100), or null. */
+export const oilPctOf = (r) => { const n = num(r && r.oilPct); return n == null ? null : Math.max(0, Math.min(100, n)); };
+/** 'now' (5% or less: change it), 'soon' (15% or less), or ''. */
+export const oilState = (p) => (p == null ? '' : p <= 5 ? 'now' : p <= 15 ? 'soon' : '');
+/** An oil life reading's problem: '' when fine (blank is fine: it's optional). */
+export const oilProblem = (o) => (o == null ? '' : o < 0 || o > 100 ? 'Oil life is 0 to 100%.' : '');
 
 /** The meter now: {v, est, since}. Estimated from average use when on and a day or more has passed. */
 export function meterNow(r, cfg, nowMs = Date.now()) {
@@ -156,9 +166,13 @@ export function readingProblem(r, v) {
   return '';
 }
 /** The record changes for a new reading (merge into the record). */
-export function addReading(r, v, { by = '', name = '', at = new Date().toISOString() } = {}) {
-  const list = [...(Array.isArray(r.readings) ? r.readings.filter(Boolean) : []), { at, v, by, name }].slice(-MAX_READINGS);
-  return { hours: String(v), readings: list };
+export function addReading(r, v, { by = '', name = '', at = new Date().toISOString(), oil = null } = {}) {
+  const entry = { at, v, by, name };
+  if (oil != null) entry.oil = oil;
+  const list = [...(Array.isArray(r.readings) ? r.readings.filter(Boolean) : []), entry].slice(-MAX_READINGS);
+  const out = { hours: String(v), readings: list };
+  if (oil != null) { out.oilPct = String(oil); out.oilPctAt = at.slice(0, 10); }
+  return out;
 }
 
 export const fmt = (n) => (n == null ? '—' : (Math.round(n * 10) / 10).toLocaleString('en-US'));

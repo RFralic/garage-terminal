@@ -1,7 +1,7 @@
 // Fleet mode rules (src/fleet/fleet.js). Pure logic, no emulator needed.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addIssue, addReading, askGap, fixIssue, fixedIssues, openIssues, cfgOf, isUnit, lastAskDay, meterNow, nextAskDay, nextUnit, perDay, readingProblem, readingState, unitCompare } from '../src/fleet/fleet.js';
+import { addIssue, addReading, askGap, fixIssue, fixedIssues, openIssues, cfgOf, isUnit, lastAskDay, meterNow, nextAskDay, nextUnit, perDay, readingProblem, readingState, unitCompare, hasOilLife, oilPctOf, oilState, oilProblem } from '../src/fleet/fleet.js';
 
 const at = (key, h = 12) => new Date(`${key}T${String(h).padStart(2, '0')}:00:00`).toISOString();
 const ms = (key, h = 12) => Date.parse(at(key, h));
@@ -114,5 +114,38 @@ describe('fleet QR codes', async () => {
     assert.equal(unitByQr(list, 'GT-U0001').id, 'a');
     assert.equal(unitByQr(list, ''), undefined);
     assert.equal(unitByQr(list, 'GT-U0002'), undefined);
+  });
+});
+
+describe('oil life %', () => {
+  const truck = { kind: 'vehicle', hours: '1000', oilLife: true };
+  test('setting needs a meter', () => {
+    assert.equal(hasOilLife(truck), true);
+    assert.equal(hasOilLife({ ...truck, oilLife: false }), false);
+    assert.equal(hasOilLife({ ...truck, noMeter: true }), false);
+  });
+  test('stored value is clamped', () => {
+    assert.equal(oilPctOf({ oilPct: '42' }), 42);
+    assert.equal(oilPctOf({ oilPct: '140' }), 100);
+    assert.equal(oilPctOf({}), null);
+  });
+  test('warning levels', () => {
+    assert.equal(oilState(null), '');
+    assert.equal(oilState(50), '');
+    assert.equal(oilState(15), 'soon');
+    assert.equal(oilState(5), 'now');
+    assert.equal(oilProblem(101), 'Oil life is 0 to 100%.');
+    assert.equal(oilProblem(-1), 'Oil life is 0 to 100%.');
+    assert.equal(oilProblem(0), '');
+  });
+  test('a reading can carry oil life', () => {
+    const p = addReading(truck, 1200, { by: 'u1', name: 'Jake', at: at('2026-12-17'), oil: 42 });
+    assert.equal(p.hours, '1200');
+    assert.equal(p.oilPct, '42');
+    assert.equal(p.oilPctAt, '2026-12-17');
+    assert.equal(p.readings.at(-1).oil, 42);
+    const q = addReading(truck, 1300, { at: at('2026-12-18') });
+    assert.equal(q.oilPct, undefined);
+    assert.equal(q.readings.at(-1).oil, undefined);
   });
 });

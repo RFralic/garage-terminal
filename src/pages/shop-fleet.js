@@ -14,7 +14,7 @@ import { doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase.js';
 import { dueList } from '../brief/brief.js';
 import { QR_LABEL_SIZES, drawQrLabel, printQrLabels, saveQrLabels } from '../fleet/qrlabel.js';
-import { DEFAULT_CFG, SEV, nextQrNumber, qrCsv, qrKey, qrLink, qrRun, unitByQr, addIssue, addReading, fixIssue, fixedIssues, openIssues, cfgOf, hasMeter, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare } from '../fleet/fleet.js';
+import { DEFAULT_CFG, SEV, nextQrNumber, qrCsv, qrKey, qrLink, qrRun, unitByQr, addIssue, addReading, fixIssue, fixedIssues, openIssues, cfgOf, hasMeter, cleanUnit, fmt, isUnit, lastAskDay, lastReading, meterNow, meterWord, nextAskDay, nextUnit, num, perDay, readingProblem, readingState, unitCompare, hasOilLife, oilPctOf, oilState, oilProblem } from '../fleet/fleet.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -562,7 +562,7 @@ function drawList() {
   el.innerHTML = top + (noNum ? `<p class="sh-foot fl-note">${noNum} unit${noNum === 1 ? ' has' : 's have'} no unit number yet. Open one to give it a number.</p>` : '')
     + (rows.length ? rows.map(({ r, m, worst, due }) => { const p = PILL[worst]; const d = due.find((x) => x.state === worst);
       const who = peopleNames(r);
-      return `<button type="button" class="sh-card fl-row" data-funit="${esc(r.id)}">${unitChip(r, true)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${esc(meterText(r, m))}${d && worst !== 'ok' ? ' · ' + esc(d.task) : ''}${who.length && !isOperator() ? ' · ' + esc(who.join(', ')) : ''}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></button>`; }).join('')
+      return `<button type="button" class="sh-card fl-row" data-funit="${esc(r.id)}">${unitChip(r, true)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${esc(meterText(r, m))}${hasOilLife(r) && oilState(oilPctOf(r)) ? ` · oil life ${fmt(oilPctOf(r))}%` : ''}${d && worst !== 'ok' ? ' · ' + esc(d.task) : ''}${who.length && !isOperator() ? ' · ' + esc(who.join(', ')) : ''}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></button>`; }).join('')
       : `<p class="sh-empty">${all.length ? 'No units match.' : 'No units yet. Tap + Add a unit.'}</p>`);
 }
 
@@ -594,7 +594,8 @@ function unitHtml(r) {
       <span class="fl-k">${r.kind === 'vehicle' ? 'Miles' : 'Hours'}</span>
       <b class="fl-big">${m.v == null ? '—' : `${m.est ? '~' : ''}${showMeter(r, m.v)}`}${m.est ? ' <small>est.</small>' : ''}</b>
       <span class="sh-sub">${last ? `Last reading ${fmt(last.v)} ${meterWord(r)}, ${esc(ago(last.at))}${last.name ? ' by ' + esc(last.name) : ''}` : 'No readings yet'}${per ? ' · ' + per : ''}</span>
-      <label class="fl-inrow"><span class="sr">New reading</span><input name="v" inputmode="decimal" autocomplete="off" placeholder="${m.v == null ? (r.kind === 'vehicle' ? 'Odometer' : 'Hour meter') : esc(fmt(Math.ceil(m.v)))}" aria-label="New ${r.kind === 'vehicle' ? 'odometer' : 'hour meter'} reading"><button type="submit" class="sh-btn">Save reading</button></label>
+      ${oilLine(r)}
+      <label class="fl-inrow"><span class="sr">New reading</span><input name="v" inputmode="decimal" autocomplete="off" placeholder="${m.v == null ? (r.kind === 'vehicle' ? 'Odometer' : 'Hour meter') : esc(fmt(Math.ceil(m.v)))}" aria-label="New ${r.kind === 'vehicle' ? 'odometer' : 'hour meter'} reading">${oilInput(r)}<button type="submit" class="sh-btn">Save reading</button></label>
       <p class="sh-foot fl-msg" role="status">${esc(flash[r.id] || '')}</p>
     </form>`}
 
@@ -612,10 +613,14 @@ function unitHtml(r) {
       <form class="fl-inrow" data-funitnum><input name="u" maxlength="12" autocomplete="off" value="${esc(r.unit || '')}" placeholder="${esc(nextUnit(units().map((x) => x.unit).filter(Boolean)))}" aria-label="Unit number"><button type="submit" class="sh-btn ghost">Save</button></form>
       <p class="sh-foot" role="status">${esc(unitMsg || 'The number painted or stickered on it, like T-04 or TR-12. Shows everywhere in Fleet.')}</p></section>` : ''}
 
+    ${canManage() && hasMeter(r) ? `<section class="fl-sec" aria-labelledby="h-foil"><h2 class="sh-h2" id="h-foil">Oil life</h2>
+      <button type="button" class="sh-btn ghost fl-wide fl-oiltog" data-foil aria-pressed="${!!r.oilLife}">${r.oilLife ? '✓ Tracking oil life %' : 'Track oil life %'}</button>
+      <p class="sh-foot" style="margin:0">${r.oilLife ? 'Readings ask for the oil life % from the dash along with the ' + (r.kind === 'vehicle' ? 'miles' : 'hours') + '. Tap to stop.' : 'For units with an oil life monitor on the dash: readings ask for the % along with the ' + (r.kind === 'vehicle' ? 'miles' : 'hours') + '.'}</p></section>` : ''}
+
     ${down ? '' : `<section class="fl-sec">${downOpen ? `<form class="fl-inrow" data-fdown><input name="note" maxlength="120" placeholder="What's wrong? (optional)" aria-label="What's wrong"><button type="submit" class="sh-btn">Mark out of service</button></form>
       <button type="button" class="sh-linkbtn" data-fdowncancel>Cancel</button>` : '<button type="button" class="sh-btn ghost fl-wide" data-fdownopen>Mark out of service</button>'}</section>`}
 
-    ${recent.length ? `<section class="fl-sec" aria-labelledby="h-frec"><h2 class="sh-h2" id="h-frec">Recent readings</h2><div class="sh-card fl-list" style="cursor:default">${recent.map((x) => `<div class="fl-li"><span>${fmt(num(x.v))} ${meterWord(r)}</span><span class="sh-sub">${esc(ago(x.at))}${x.name ? ' · ' + esc(x.name) : ''}</span></div>`).join('')}</div></section>` : ''}
+    ${recent.length ? `<section class="fl-sec" aria-labelledby="h-frec"><h2 class="sh-h2" id="h-frec">Recent readings</h2><div class="sh-card fl-list" style="cursor:default">${recent.map((x) => `<div class="fl-li"><span>${fmt(num(x.v))} ${meterWord(r)}${x.oil != null ? ` · oil ${fmt(num(x.oil))}%` : ''}</span><span class="sh-sub">${esc(ago(x.at))}${x.name ? ' · ' + esc(x.name) : ''}</span></div>`).join('')}</div></section>` : ''}
   </div>`;
 }
 
@@ -725,10 +730,19 @@ function onUnitsClick(e) {
     if (r) saveUnit(openId, fixIssue(r, id, { by: u ? u.uid : '', name: u && u.displayName ? u.displayName.split(' ')[0] : '' })).catch((err) => { flash[openId] = "Couldn't save: " + (err.code || err.message); renderUnits(); });
     return;
   }
+  if (t('[data-foil]')) { const r = units().find((x) => x.id === openId); if (r) saveUnit(openId, { oilLife: !r.oilLife }).catch((err) => { flash[openId] = "Couldn't save: " + (err.code || err.message); renderUnits(); }); return; }
   if (t('[data-fdownopen]')) { downOpen = true; renderUnits(); const i = $('p-units').querySelector('[data-fdown] input'); if (i) i.focus(); return; }
   if (t('[data-fdowncancel]')) { downOpen = false; renderUnits(); return; }
   if (t('[data-fup]')) { saveUnit(openId, { down: { on: false, note: '', at: new Date().toISOString() } }).catch((err) => { flash[openId] = "Couldn't save: " + (err.code || err.message); renderUnits(); }); }
 }
+
+/** Oil life: the % now on a unit that tracks it, with a warning when it's low. */
+function oilLine(r) {
+  if (!hasOilLife(r)) return '';
+  const p = oilPctOf(r), st = oilState(p);
+  return `<span class="fl-oil ${st}">Oil life <b>${p == null ? 'not read yet' : fmt(p) + '%'}</b>${st === 'now' ? ' · change the oil' : st === 'soon' ? ' · oil change coming up' : ''}${r.oilPctAt ? ` <span class="sh-sub">(${esc(r.oilPctAt)})</span>` : ''}</span>`;
+}
+const oilInput = (r) => (hasOilLife(r) ? `<input name="oil" class="fl-oilin" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Oil %" aria-label="Oil life % for ${esc(r.unit || nameOf(r))}">` : '');
 
 async function onSubmit(e) {
   const f = e.target;
@@ -738,6 +752,9 @@ async function onSubmit(e) {
     const r = units().find((x) => x.id === id); if (!r) return;
     const v = num(f.elements.v.value);
     const msgEl = f.querySelector('.fl-msg');
+    const oilIn = f.elements.oil, oilTxt = oilIn ? String(oilIn.value).trim() : '';
+    const oil = oilTxt === '' ? null : num(oilTxt);
+    if (oilTxt !== '' && (oil == null || oilProblem(oil))) { msgEl.textContent = oilProblem(oil) || 'Type the oil life %, like 42.'; oilIn.focus(); return; }
     const problem = String(f.elements.v.value).trim() === '' ? 'Type the number on the meter.' : readingProblem(r, v);
     if (problem && !(f.dataset.sure === String(v) && problem.startsWith('Lower'))) {
       if (problem.startsWith('Lower')) { f.dataset.sure = String(v); msgEl.textContent = problem + ' Tap Save again to save it anyway.'; } else msgEl.textContent = problem;
@@ -746,9 +763,9 @@ async function onSubmit(e) {
     const u = ctx.user();
     const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
     try {
-      await saveUnit(id, addReading(r, v, { by: u ? u.uid : '', name: u && u.displayName ? u.displayName.split(' ')[0] : '' }));
-      flash[id] = `Saved ${fmt(v)} ${meterWord(r)}.`;
-      f.elements.v.value = ''; delete f.elements.v.dataset.typed;
+      await saveUnit(id, addReading(r, v, { by: u ? u.uid : '', name: u && u.displayName ? u.displayName.split(' ')[0] : '', oil }));
+      flash[id] = `Saved ${fmt(v)} ${meterWord(r)}${oil != null ? ` and oil life ${fmt(oil)}%` : ''}.${oilState(oil) === 'now' ? ' Oil change needed.' : oilState(oil) === 'soon' ? ' Oil change coming up.' : ''}`;
+      f.elements.v.value = ''; delete f.elements.v.dataset.typed; if (oilIn) { oilIn.value = ''; delete oilIn.dataset.typed; }
       if ($('p-readings').contains(f)) {
         let nx = f.nextElementSibling; while (nx && !nx.matches('[data-fread]')) nx = nx.nextElementSibling;
         focusAfter = nx ? nx.dataset.fread : '';
@@ -804,8 +821,8 @@ export function renderReadings() {
   keepInputs(box, () => { box.innerHTML = `<p class="sh-foot fl-note">${cfg.days.length ? `Reading days: <b>${cfg.days.map((d) => LONGDAYS[d]).join(', ')}</b> at ${hm(cfg.hour)}. ${inN} of ${list.length} in since ${ask === today ? 'this morning' : esc(LONGDAYS[new Date(ask + 'T12:00:00').getDay()])}.` : 'No reading days set. Pick them in Settings → Fleet.'} Type each meter and tap Save.${noMeter ? ` ${noMeter} unit${noMeter === 1 ? ' has' : 's have'} no hour meter or odometer, so ${noMeter === 1 ? "it isn't" : "they aren't"} listed.` : ''}</p>
     ${list.length ? list.map(({ r, s, m }) => { const last = lastReading(r); const p = pill[s];
       return `<form class="sh-card fl-readrow" data-fread="${esc(r.id)}" style="cursor:default">
-        <div class="fl-rrh">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${last ? `${fmt(last.v)} ${meterWord(r)} · ${esc(ago(last.at))}` : 'No reading yet'}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></div>
-        <label class="fl-inrow"><span class="sr">${r.kind === 'vehicle' ? 'Odometer' : 'Hour meter'} for ${esc(r.unit || nameOf(r))}</span><input name="v" inputmode="decimal" autocomplete="off" placeholder="${m.v == null ? (r.kind === 'vehicle' ? 'Odometer' : 'Hour meter') : (m.est ? '~' : '') + esc(fmt(Math.ceil(m.v)))}"><span class="fl-unitword">${meterWord(r)}</span><button type="submit" class="sh-btn ghost">Save</button></label>
+        <div class="fl-rrh">${unitChip(r)}<span style="flex:1;min-width:0"><b>${esc(nameOf(r))}</b><span class="sh-sub">${last ? `${fmt(last.v)} ${meterWord(r)}${hasOilLife(r) && oilPctOf(r) != null ? ` · oil ${fmt(oilPctOf(r))}%` : ''} · ${esc(ago(last.at))}` : 'No reading yet'}</span></span><span class="sh-pill ${p[0]}">${p[1]}</span></div>
+        <label class="fl-inrow"><span class="sr">${r.kind === 'vehicle' ? 'Odometer' : 'Hour meter'} for ${esc(r.unit || nameOf(r))}</span><input name="v" inputmode="decimal" autocomplete="off" placeholder="${m.v == null ? (r.kind === 'vehicle' ? 'Odometer' : 'Hour meter') : (m.est ? '~' : '') + esc(fmt(Math.ceil(m.v)))}"><span class="fl-unitword">${meterWord(r)}</span>${oilInput(r)}<button type="submit" class="sh-btn ghost">Save</button></label>
         <div class="fl-rrf"><p class="sh-foot fl-msg" role="status">${esc(flash[r.id] || '')}</p><button type="button" class="sh-linkbtn" data-fissue="${esc(r.id)}">Report an issue${openIssues(r).length ? ` (${openIssues(r).length} open)` : ''}</button></div></form>`; }).join('') : '<p class="sh-empty">No units yet. Add them on the Units tab.</p>'}`; });
   box.scrollTop = scroll;
   if (focusAfter) { const i = box.querySelector(`[data-fread="${CSS.escape(focusAfter)}"] input`); focusAfter = ''; if (i) i.focus(); }
