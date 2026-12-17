@@ -1238,6 +1238,15 @@ async function openLabels(it, intro = '') {
   const preview = el('div', { class: 'pt-preview' });
   const sizes = el('div', { class: 'pt-sizes', role: 'group', 'aria-label': 'Label size' });
   const msg = el('p', { class: 'pt-msg', role: 'status' });
+  // Directions label only: show the batch number / made date in its footer (remembered on this phone).
+  const show = { batch: true, made: true, ...store.get('ptDirShow', {}) };
+  const shown = () => ({ ...data, batch: show.batch ? data.batch : '', made: show.made ? data.made : '' });
+  const toggles = el('div', { class: 'pt-show', role: 'group', 'aria-label': 'Show on label' },
+    el('span', { class: 'mutedt small' }, 'Show on label'),
+    ...[['batch', 'Batch number', data.batch], ['made', 'Made date', data.made]].filter((t) => t[2]).map(([k, lab]) => {
+      const box = el('input', { type: 'checkbox', checked: show[k], onchange: () => { show[k] = box.checked; store.set('ptDirShow', { ...show }); draw(); } });
+      return el('label', {}, box, lab);
+    }));
   const copies = L.totalQty(it);
   const step2 = el('li', {});
   const step5 = el('li', {});
@@ -1251,7 +1260,8 @@ async function openLabels(it, intro = '') {
   const draw = () => {
     step2.textContent = `In Katasymbol, start a new label and set it to ${sizeName()} (the size of the roll that's loaded).`;
     step5.textContent = size === DIRECTIONS.key ? 'Print as many as you need (one for the shelf or recipe binder, or one per jar).' : `Print ${copies > 0 ? copies : 'one per jar'}${copies > 0 ? (copies === 1 ? ' copy' : ' copies') : ''}.`;
-    canvases = size === DIRECTIONS.key ? renderDirections(data) : [renderLabel(data, size)];
+    toggles.hidden = size !== DIRECTIONS.key;
+    canvases = size === DIRECTIONS.key ? renderDirections(shown()) : [renderLabel(data, size)];
     canvases.forEach((c, i) => {
       c.style.width = Math.min(c.width * 2, 480) + 'px';
       c.setAttribute('role', 'img');
@@ -1269,7 +1279,7 @@ async function openLabels(it, intro = '') {
   };
   openSheet(`Labels: ${data.name}`, `Batch ${data.batch} · ${L.spacedCode(data.code)}`, [
     intro ? el('p', { class: 'pt-msg' }, intro) : null,
-    sizes, preview,
+    sizes, toggles, preview,
     el('div', { class: 'pt-btns' },
       btn('Save to phone', async (e) => {
         const b = e.currentTarget;

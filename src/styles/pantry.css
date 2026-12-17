@@ -143,6 +143,9 @@ body.pt-sheet-open{overflow:hidden}
 .pt-pick{display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto}
 .pt-pick button{text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;color:var(--fg);font:inherit;cursor:pointer;min-height:48px}
 .pt-pick button:hover{border-color:var(--line-2)}
+.pt-show{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+.pt-show label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;font-size:15px}
+.pt-show input{width:22px;height:22px;accent-color:var(--green);flex:none}
 .pt-sizes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .pt-sizes button{display:flex;flex-direction:column;align-items:flex-start;gap:0;text-align:left;background:var(--bg);border:1px solid var(--line-2);
   border-radius:8px;padding:8px 10px;color:var(--fg);font:inherit;cursor:pointer;min-height:56px}

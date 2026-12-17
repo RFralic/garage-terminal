@@ -230,7 +230,8 @@ export function renderDirections(d) {
     for (const line of pageLines) { ctx.fillText(line, m, y); y += lineH; }
     ctx.font = `400 18px ${MONO}`;
     ctx.textAlign = 'center';
-    ctx.fillText(d.batch ? `Batch ${d.batch}${d.made ? '  ·  made ' + fmtMDY(d.made) : ''}` : '', W / 2, H - footH + 6);
+    // The footer: batch number and made date (either can be turned off in the label window).
+    ctx.fillText([d.batch ? `Batch ${d.batch}` : '', d.made ? (d.batch ? 'made ' : 'Made ') + fmtMDY(d.made) : ''].filter(Boolean).join('  ·  '), W / 2, H - footH + 6);
     ctx.textAlign = 'left';
     toBlackAndWhite(ctx, W, H);
     return c;
