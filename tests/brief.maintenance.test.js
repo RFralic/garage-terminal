@@ -8,7 +8,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { buildAlert, buildBrief, dueList, renderBrief } from '../src/brief/brief.js';
+import { buildAlert, buildBrief, dueList, oilItem, renderBrief } from '../src/brief/brief.js';
 
 const page = readFileSync(new URL('../apps/logbook/index.html', import.meta.url), 'utf8');
 const briefSrc = readFileSync(new URL('../src/brief/brief.js', import.meta.url), 'utf8');
@@ -152,5 +152,41 @@ describe('the brief\'s maintenance list', () => {
   test('nothing due when everything is on schedule', () => {
     const fresh = { id: 'v2', kind: 'vehicle', name: 'Car', hours: '10,000', log: [entry('2026-11-01', '10,000', 'Oil & filter', 'Tire rotation', 'Air filter', 'Brakes')] };
     assert.deepEqual(buildBrief({ records: [fresh], nowMs: NOW, tz: TZ }).sections.maintenance, []);
+  });
+});
+
+describe('oil life % in the maintenance emails', () => {
+  const NOW = Date.parse('2026-12-17T12:00:00Z');
+  const truck = (oilPct, extra = {}) => ({ id: 't', kind: 'vehicle', name: 'Work truck', hours: '86000', oilLife: true, oilPct, oilPctAt: '2026-12-15', ...extra });
+  const oilRows = (b) => (b.sections.maintenance || []).filter((m) => m.item === 'Oil life');
+  test('default: 15% or under is coming up, 5% or under is overdue', () => {
+    assert.equal(oilItem(truck('16')), null);
+    assert.equal(oilItem(truck('15')).state, 'soon');
+    assert.match(oilItem(truck('15')).detail, /^15% left · oil change coming up · read /);
+    assert.equal(oilItem(truck('5')).state, 'over');
+    assert.match(oilItem(truck('3')).detail, /oil change needed/);
+  });
+  test('off, not tracked, no meter, never read: nothing', () => {
+    assert.equal(oilItem(truck('10'), 0), null);
+    assert.equal(oilItem(truck('10', { oilLife: false })), null);
+    assert.equal(oilItem(truck('10', { noMeter: true })), null);
+    assert.equal(oilItem(truck('')), null);
+    assert.equal(oilItem(truck(undefined)), null);
+  });
+  test('the alert uses the chosen %', () => {
+    assert.equal(oilRows(buildAlert({ records: [truck('20')], nowMs: NOW })).length, 0);
+    const a = buildAlert({ records: [truck('20')], nowMs: NOW, oilWarn: 25 });
+    assert.equal(oilRows(a).length, 1);
+    assert.equal(oilRows(a)[0].machine.includes('Work truck'), true);
+    assert.equal(oilRows(buildAlert({ records: [truck('4')], nowMs: NOW, oilWarn: 0 })).length, 0);
+    assert.equal(oilRows(buildAlert({ records: [truck('12')], nowMs: NOW, oilWarn: 'junk' })).length, 1);
+  });
+  test('customer machines are left out', () => {
+    assert.equal(oilRows(buildAlert({ records: [truck('4', { owner: { name: 'Bob' } })], nowMs: NOW })).length, 0);
+  });
+  test('it shows in the email', () => {
+    const mail = renderBrief(buildAlert({ records: [truck('4')], nowMs: NOW }));
+    assert.match(mail.text, /Oil life, 4% left · oil change needed/);
+    assert.match(mail.html, /Overdue/);
   });
 });

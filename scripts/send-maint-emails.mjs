@@ -57,14 +57,14 @@ for (const snap of (await db.collection('maintEmails').get()).docs) {
     let key = '';
     let mail;
     if (kind === 'alerts') {
-      const alert = buildAlert({ records, upkeep, nowMs, tz });
+      const alert = buildAlert({ records, upkeep, nowMs, tz, oilWarn: m.oilWarn });
       key = alertKey(alert);
       const weekOld = !st.lastAlertDate || daysBetween(st.lastAlertDate, today) >= 7;
       send = test || (key !== '' && (key !== (st.lastAlertKey || '') || weekOld));
       mail = renderBrief(alert, { siteUrl: SITE, managePath: MANAGE, source: 'From your Garage Terminal machines and Home Projects. You get this when maintenance comes due, and once a week while it stays due.' });
     } else {
       const brief = buildBrief({
-        records, projects, upkeep, nowMs, tz, frequency: kind,
+        records, projects, upkeep, nowMs, tz, frequency: kind, oilWarn: m.oilWarn,
         sections: { today: false, upcoming: false, lowStock: true, maintenance: true, projects: true, customerJobs: false, pantryExpiring: false, pantryShopping: false },
       });
       brief.title = kind === 'weekly' ? 'Weekly garage summary' : 'Garage summary';

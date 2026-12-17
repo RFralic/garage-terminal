@@ -1028,15 +1028,17 @@ service cloud.firestore {
 
     // maintEmails/{uid}: Garage Terminal's maintenance emails for your own garage (shop app →
     // Settings → Maintenance emails). Separate from the Morning Brief (briefs/{uid}). Always to the
-    // person's own verified sign-in email. kind: 'alerts' (only when something comes due),
+    // person's own verified sign-in email. oilWarn: the oil life % that counts as coming due. kind: 'alerts' (only when something comes due),
     // 'daily' or 'weekly' (a summary). Sent by scripts/send-maint-emails.mjs.
     match /maintEmails/{uid} {
       allow read, delete: if isSelf(uid);
       allow create, update: if isSelf(uid) && verifiedEmail()
-        && request.resource.data.keys().hasOnly(['enabled', 'kind', 'hour', 'weekday', 'tz', 'sendNow', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['enabled', 'kind', 'hour', 'weekday', 'tz', 'sendNow', 'updatedAt', 'oilWarn'])
         && request.resource.data.enabled is bool
         && request.resource.data.sendNow is bool
         && request.resource.data.kind in ['alerts', 'daily', 'weekly']
+        // oil life %: email at or under this (0 = off); default 15 when missing
+        && (!('oilWarn' in request.resource.data) || request.resource.data.oilWarn in [0, 5, 10, 15, 20, 25, 30])
         && request.resource.data.hour is int && request.resource.data.hour >= 0 && request.resource.data.hour <= 23
         && request.resource.data.weekday is int && request.resource.data.weekday >= 0 && request.resource.data.weekday <= 6
         && request.resource.data.tz is string && request.resource.data.tz.size() <= 64

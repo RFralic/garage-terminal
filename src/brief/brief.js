@@ -16,6 +16,9 @@
 //     "due rules" block (below); tests/brief.maintenance.test.js checks that
 //     the two copies match. Services that are snoozed, never logged, or have
 //     "Include in the Morning Brief email" unticked are left out.
+//   - oil life %: machines with "Oil life monitor" on (oilLife, oilPct) show an
+//     "Oil life" line at or under oilWarn % (default 15; Settings → Maintenance
+//     emails; 0 = off), overdue at 5% or under (OIL_NOW, as the Logbook and Fleet).
 //
 // Home Projects upkeep reminders (homeprojects/{uid}/projects, kind "upkeep")
 // follow Home Projects' own rules (apps/home-projects/index.html):
@@ -55,6 +58,11 @@ export const SECTION_OPTIONS = {
   customerJobs: { under: 'projects', label: 'Include Job_Board customer jobs' },
 };
 export const DEFAULT_SECTIONS = Object.fromEntries([...Object.keys(SECTIONS), ...Object.keys(SECTION_OPTIONS)].map((k) => [k, true]));
+/** Oil life %: the default warning, the choices in Settings → Maintenance emails (0 = off), and "change it now". */
+export const OIL_WARN = 15;
+export const OIL_WARN_CHOICES = [0, 5, 10, 15, 20, 25, 30];
+export const OIL_NOW = 5;
+export const oilWarnOf = (v) => (OIL_WARN_CHOICES.includes(v) ? v : OIL_WARN);
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** Choices for how far "Coming up" looks ahead, in days. */
@@ -193,6 +201,19 @@ function addInterval(key, n, unit) {
 }
 
 /** A reminder's next due date and state on `today`, or null when never logged. */
+/** The "Oil life" line for a machine that tracks oil life %, or null when it's fine / off. */
+export function oilItem(e, warn = OIL_WARN) {
+  if (!e || !e.oilLife || e.noMeter || !warn) return null;
+  const raw = String(e.oilPct ?? '').trim();
+  const n = raw === '' ? NaN : Number(raw);
+  if (!Number.isFinite(n)) return null;
+  const p = Math.max(0, Math.min(100, Math.round(n)));
+  if (p > warn) return null;
+  const over = p <= OIL_NOW;
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(String(e.oilPctAt || '')) ? ` · read ${fmtShortDate(e.oilPctAt)}` : '';
+  return { item: 'Oil life', detail: `${p}% left · ${over ? 'oil change needed' : 'oil change coming up'}${at}`, state: over ? 'over' : 'soon', rank: over ? 0 : 1 };
+}
+
 export function upkeepStatus(r, today) {
   const hist = (Array.isArray(r.history) ? r.history : []).map((h) => String((h && h.date) || '').slice(0, 10)).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x));
   const lastKey = hist.sort().pop() || (/^\d{4}-\d{2}-\d{2}/.test(String(r.last || '')) ? String(r.last).slice(0, 10) : '');
@@ -220,7 +241,7 @@ export function upkeepStatus(r, today) {
  * pantries: the pantries the member is in, each { name, items, shopping }
  *   (items and hand-added shopping entries as stored); none = no Pantry sections
  */
-export function buildBrief({ records = [], projects = [], upkeep = [], pantries = [], events = null, nowMs = Date.now(), tz = 'UTC', sections = DEFAULT_SECTIONS, calendar = 'none', frequency = 'daily', aheadDays }) {
+export function buildBrief({ records = [], projects = [], upkeep = [], pantries = [], events = null, nowMs = Date.now(), tz = 'UTC', sections = DEFAULT_SECTIONS, calendar = 'none', frequency = 'daily', aheadDays, oilWarn }) {
   const on = { ...DEFAULT_SECTIONS, ...(sections || {}) };
   const today = dateKey(nowMs, tz);
   const weekly = frequency === 'weekly';
@@ -293,6 +314,8 @@ export function buildBrief({ records = [], projects = [], upkeep = [], pantries 
         if ((d.state !== 'over' && d.state !== 'soon') || d.snoozed || !d.brief) continue;
         items.push({ machine: machineName(e), item: d.task, detail: d.text, state: d.state, rank: d.state === 'over' ? 0 : 1 });
       }
+      const oil = oilItem(e, oilWarnOf(oilWarn));
+      if (oil) items.push({ machine: machineName(e), ...oil });
     }
     for (const r of upkeep.filter((x) => x && x.kind === 'upkeep')) {
       const st = upkeepStatus(r, today);
@@ -400,8 +423,8 @@ export function buildBrief({ records = [], projects = [], upkeep = [], pantries 
  * own. The sender emails it when the list changes (alertKey) or once a week
  * while something is still due.
  */
-export function buildAlert({ records = [], upkeep = [], nowMs = Date.now(), tz = 'UTC' }) {
-  const brief = buildBrief({ records, upkeep, nowMs, tz, sections: { today: false, upcoming: false, lowStock: false, maintenance: true, projects: false, pantryExpiring: false, pantryShopping: false } });
+export function buildAlert({ records = [], upkeep = [], nowMs = Date.now(), tz = 'UTC', oilWarn }) {
+  const brief = buildBrief({ records, upkeep, nowMs, tz, oilWarn, sections: { today: false, upcoming: false, lowStock: false, maintenance: true, projects: false, pantryExpiring: false, pantryShopping: false } });
   const items = brief.sections.maintenance;
   brief.alert = true;
   brief.title = 'Maintenance Alert';

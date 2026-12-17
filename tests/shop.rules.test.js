@@ -328,6 +328,10 @@ describe('maintenance emails (maintEmails), separate from the Morning Brief', ()
     await assertSucceeds(getDoc(doc(db, 'maintEmailStatus', 'ryan')));
     await assertFails(setDoc(doc(db, 'maintEmails', 'ryan'), m({ kind: 'hourly' })));
     await assertFails(setDoc(doc(db, 'maintEmails', 'ryan'), m({ to: 'x@example.com' })));
+    await assertSucceeds(setDoc(doc(db, 'maintEmails', 'ryan'), m({ oilWarn: 20 })));
+    await assertSucceeds(setDoc(doc(db, 'maintEmails', 'ryan'), m({ oilWarn: 0 })));
+    await assertFails(setDoc(doc(db, 'maintEmails', 'ryan'), m({ oilWarn: 99 })));
+    await assertFails(setDoc(doc(db, 'maintEmails', 'ryan'), m({ oilWarn: '15' })));
     await assertFails(setDoc(doc(db, 'maintEmailStatus', 'ryan'), { lastResult: 'x' }));
   });
   test("nobody else's", async () => {
