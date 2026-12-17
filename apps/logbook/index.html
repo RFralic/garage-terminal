@@ -503,6 +503,7 @@ function nextOil(e){if(!e||e.kind!=="vehicle"||e.noMeter)return null;
    change is logged. 15% or less: coming up; 5% or less: change it. */
 const oilPctN=e=>{if(!e||!e.oilLife||e.noMeter)return null;const n=milesN(e.oilPct);return n==null?null:Math.max(0,Math.min(100,n))};
 const oilSt=p=>p==null?"":p<=5?"now":p<=15?"soon":"";
+const printOil=e=>e&&e.oilLife&&!e.noMeter?`<tr><th>Oil life</th><td class="m">${oilPctN(e)==null?"Not read yet":`${Math.round(oilPctN(e))}%${e.oilPctAt?` (${esc(fmtDate(e.oilPctAt))})`:""}`}</td></tr>`:"";
 const oilLifeText=e=>{const p=oilPctN(e);if(p==null)return e&&e.oilLife&&!e.noMeter?"Not read yet":"";const st=oilSt(p);return `${Math.round(p)}%${st==="now"?" · change the oil":st==="soon"?" · change soon":""}`};
 const OIL_TASKS=["Oil & filter","Oil change"];
 const oilWarn=e=>{const s=schedOf(e).find(x=>x.task==="Oil & filter");return s&&milesN(s.warnMeter)!=null?milesN(s.warnMeter):500};
@@ -2136,7 +2137,7 @@ function parseBackup(text){
 function sheetBody(e){
   const log=sortedLog(e);
   const k=K(e);
-  const rows=k.spec.filter(([f,,,pt])=>e[f]&&!pt&&!(f==="hours"&&e.noMeter)).map(([f,l])=>`<tr><th>${l}</th><td class="m">${esc(e[f])}</td></tr>`+(f==="oilCapacity"&&e.oilAdditive&&e.oilAdditive.name?`<tr><th>Oil additive</th><td>${esc(e.oilAdditive.name)}: ${esc(oaMix(e.oilAdditive))}${e.oilAdditive.src==="oiladd"?" (from calculator)":""}</td></tr>`:"")).join("")+(!e.oilCapacity&&e.oilAdditive&&e.oilAdditive.name?`<tr><th>Oil additive</th><td>${esc(e.oilAdditive.name)}: ${esc(oaMix(e.oilAdditive))}</td></tr>`:"")+(nextOil(e)?`<tr><th>Next oil change</th><td class="m">${esc(fmtMi(nextOil(e).at))}</td></tr>`:"");
+  const rows=k.spec.filter(([f,,,pt])=>e[f]&&!pt&&!(f==="hours"&&e.noMeter)).map(([f,l])=>`<tr><th>${l}</th><td class="m">${esc(e[f])}</td></tr>`+(f==="hours"?printOil(e):"")+(f==="oilCapacity"&&e.oilAdditive&&e.oilAdditive.name?`<tr><th>Oil additive</th><td>${esc(e.oilAdditive.name)}: ${esc(oaMix(e.oilAdditive))}${e.oilAdditive.src==="oiladd"?" (from calculator)":""}</td></tr>`:"")).join("")+(!e.oilCapacity&&e.oilAdditive&&e.oilAdditive.name?`<tr><th>Oil additive</th><td>${esc(e.oilAdditive.name)}: ${esc(oaMix(e.oilAdditive))}</td></tr>`:"")+(!e.hours?printOil(e):"")+(nextOil(e)?`<tr><th>Next oil change</th><td class="m">${esc(fmtMi(nextOil(e).at))}</td></tr>`:"");
   const parts=[...k.spec.filter(s=>s[3]&&e[s[0]]).map(([f,l])=>[l.replace(/ part #$/,""),e[f]+(specAlts(e,f).length?" (also "+specAlts(e,f).join(", ")+")":""),e[f+"Brand"]||""]),...(e.parts||[]).map(p=>[p.name,(p.number||"")+(splitAlts(p.alts).length?" (also "+splitAlts(p.alts).join(", ")+")":""),p.brand||""])].filter(p=>p[1]||p[0]);
   const blanks=Array.from({length:Math.max(4,10-log.length)},()=>`<tr class="blank"><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>`).join("");
   return `<div class="hd"><div><div class="eyebrow">Service record</div><h1>${esc(dname(e))}</h1>
