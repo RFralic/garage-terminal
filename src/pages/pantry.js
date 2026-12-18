@@ -1230,6 +1230,14 @@ function labelData(it) {
   };
 }
 
+// LABEL_SIZES' own hints describe the item-label fields (name, barcode, etc.),
+// which a quick label never has — these describe what actually fits instead.
+const QUICK_SIZE_HINTS = {
+  '30x20': 'Short header, a line or two of text',
+  '40x30': 'Header plus a handful of lines',
+  '50x80': 'Header plus a full list or paragraph',
+};
+
 /**
  * A label with no pantry item behind it: just a header, optional section heading
  * (Directions or Ingredients), free body text and an optional footer note. No
@@ -1269,7 +1277,7 @@ function openQuickLabel() {
     preview.replaceChildren(canvas);
     sizes.replaceChildren(...Object.entries(LABEL_SIZES).map(([k, s]) => el('button', {
       type: 'button', 'aria-pressed': String(k === size), onclick: () => { size = k; store.set('ptQuickSize', k); draw(); },
-    }, el('b', {}, s.name), el('span', {}, s.hint))));
+    }, el('b', {}, s.name), el('span', {}, QUICK_SIZE_HINTS[k]))));
     headerSeg.replaceChildren(...[['rule', 'Rule'], ['band', 'Band'], ['plain', 'Plain']].map(([k, lab]) => el('button', {
       type: 'button', 'aria-pressed': String(k === headerStyle), onclick: () => { headerStyle = k; store.set('ptQuickHeaderStyle', k); draw(); },
     }, lab)));
