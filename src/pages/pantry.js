@@ -20,7 +20,7 @@ import { el, timeAgo } from '../lib/ui.js';
 import * as L from '../pantry/logic.js';
 import * as St from '../pantry/store.js';
 import { lookupProduct } from '../pantry/off.js';
-import { DIRECTIONS, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, saveToPhone, shareImage } from '../pantry/label.js';
+import { DIRECTIONS, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
 
 mountHeader();
 
@@ -391,13 +391,14 @@ function buildTabs() {
   search.addEventListener('input', () => { S.search = search.value; renderPantry(); });
   const scan = window.GTScan ? btn('Scan', () => startScan('look'), 'primary') : null;
   if (scan) scan.prepend(ICON_SCAN());
+  const quickLabel = btn('🏷️ Quick label', openQuickLabel);
   const searchWrap = el('div', { class: 'pt-search' }, search);
   searchWrap.prepend(svgSearch());
   T.tiles = el('div', { class: 'pt-tiles' });
   T.chips = el('div', { class: 'pt-chips', role: 'group', 'aria-label': 'Show' });
   T.list = el('div', { class: 'pt-list' });
   T.adds = el('div', { class: 'pt-adds' });
-  $('tab-pantry').replaceChildren(el('div', { class: 'pt-bar' }, searchWrap, scan), T.adds, T.tiles, T.chips, T.list);
+  $('tab-pantry').replaceChildren(el('div', { class: 'pt-bar' }, searchWrap, scan, quickLabel), T.adds, T.tiles, T.chips, T.list);
 
   // Shopping tab
   T.low = el('div', {});
@@ -1227,6 +1228,83 @@ function labelData(it) {
     name: it.name, method: hm.method || '', size: it.size || '', made: hm.made || '', useBy: hm.useBy || '',
     notes: it.notes || '', directions: hm.directions || '', household: S.pantry ? S.pantry.name : '', code: L.batchCode(hm.batch), batch: hm.batch,
   };
+}
+
+/**
+ * A label with no pantry item behind it: just a header, optional section heading
+ * (Directions or Ingredients), free body text and an optional footer note. No
+ * barcode, no batch, nothing to save first — for a tool, a bin, or anything that
+ * isn't a saved pantry item.
+ */
+function openQuickLabel() {
+  let size = store.get('ptQuickSize', '40x30');
+  if (!LABEL_SIZES[size]) size = '40x30';
+  let headerStyle = store.get('ptQuickHeaderStyle', 'rule');
+  let listStyle = store.get('ptQuickListStyle', 'plain');
+
+  const header = input({ maxlength: '40', placeholder: 'e.g. Taco Seasoning' });
+  const section = input({ maxlength: '30', placeholder: 'e.g. Directions or Ingredients' });
+  const body = el('textarea', { class: 'field', rows: '6', maxlength: '800', placeholder: 'e.g.\n4 Tbsp Chili Powder\n2 Tbsp Cumin\n1 Tbsp Smoked Paprika\n1 tsp Salt\n1 tsp Oregano' });
+  const footer = input({ maxlength: '60', placeholder: 'e.g. Batch 5 · made 11/20/26' });
+  const sizes = el('div', { class: 'pt-sizes', role: 'group', 'aria-label': 'Label size' });
+  const headerSeg = el('div', { class: 'pt-sizes', role: 'group', 'aria-label': 'Header style' });
+  const listSeg = el('div', { class: 'pt-sizes', role: 'group', 'aria-label': 'List style' });
+  const preview = el('div', { class: 'pt-preview' });
+  const msg = el('p', { class: 'pt-msg', role: 'status' });
+  const data = () => ({ header: header.value.trim(), section: section.value.trim(), body: body.value, listStyle, headerStyle, footer: footer.value.trim() });
+  let canvas = null;
+
+  const shareBtn = canShareImages() ? btn('Share…', async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    try { await shareImage(await labelBlob(canvas), quickLabelFileName(data())); } catch (err) { msg.textContent = `Couldn't share it: ${errText(err)}`; }
+    b.disabled = false;
+  }) : null;
+
+  const draw = () => {
+    canvas = renderQuickLabel(data(), size);
+    canvas.style.width = Math.min(canvas.width * 2, 480) + 'px';
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', `Label preview: ${header.value.trim() || 'Label'}`);
+    preview.replaceChildren(canvas);
+    sizes.replaceChildren(...Object.entries(LABEL_SIZES).map(([k, s]) => el('button', {
+      type: 'button', 'aria-pressed': String(k === size), onclick: () => { size = k; store.set('ptQuickSize', k); draw(); },
+    }, el('b', {}, s.name), el('span', {}, s.hint))));
+    headerSeg.replaceChildren(...[['rule', 'Rule'], ['band', 'Band'], ['plain', 'Plain']].map(([k, lab]) => el('button', {
+      type: 'button', 'aria-pressed': String(k === headerStyle), onclick: () => { headerStyle = k; store.set('ptQuickHeaderStyle', k); draw(); },
+    }, el('b', {}, lab))));
+    listSeg.replaceChildren(...[['plain', 'Plain'], ['bullet', 'Bullets'], ['number', 'Numbered']].map(([k, lab]) => el('button', {
+      type: 'button', 'aria-pressed': String(k === listStyle), onclick: () => { listStyle = k; store.set('ptQuickListStyle', k); draw(); },
+    }, el('b', {}, lab))));
+  };
+  [header, section, body, footer].forEach((f) => f.addEventListener('input', draw));
+
+  openSheet('Quick label', 'No item needed — just type and print', [
+    field('Header (big title)', header),
+    field('Section label (optional)', section),
+    field('Body text (one item per line)', body),
+    el('div', { class: 'f' }, el('span', { class: 'field-label' }, 'List style'), listSeg),
+    el('div', { class: 'f' }, el('span', { class: 'field-label' }, 'Header style'), headerSeg),
+    field('Footer note (optional)', footer),
+    el('div', { class: 'f' }, el('span', { class: 'field-label' }, 'Label size'), sizes),
+    preview,
+    el('div', { class: 'pt-btns' },
+      btn('Save to phone', async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        try {
+          const name = quickLabelFileName(data());
+          saveToPhone(await labelBlob(canvas), name);
+          msg.textContent = `Saved ${name} to Downloads. In Katasymbol, start a new label at ${LABEL_SIZES[size].name}, add the saved image (its Image tool), and stretch it to fill.`;
+        } catch (err) { msg.textContent = `Couldn't save the image: ${errText(err)}`; }
+        b.disabled = false;
+      }, 'primary'),
+      shareBtn,
+      btn('Done', closeSheet, 'ghost')),
+    msg,
+  ], { focus: 'input' });
+  draw();
+  fontsReady().then(() => { if (preview.isConnected) draw(); });
 }
 
 async function openLabels(it, intro = '') {

@@ -8,6 +8,11 @@
 // pure black and white (no gray, so bars and text print sharp), with the
 // 203 dpi setting stored in the PNG. Tested Nov 16, 2026: the 30 × 20 mm label
 // printed on the T50M and scanned in the Logbook.
+//
+// renderQuickLabel (below) is the barcode-free sibling: a header plus freeform
+// body text, for anything that isn't a saved pantry item (a tool label, a bin,
+// a one-off note). Opened straight from the Pantry tab ("Quick label"), no item
+// or batch needed.
 
 import { code128cModules, code128cWidth, QUIET } from './code128.js';
 import { fmtMDY, fmtMY, spacedCode } from './logic.js';
@@ -236,6 +241,119 @@ export function renderDirections(d) {
     toBlackAndWhite(ctx, W, H);
     return c;
   });
+}
+
+// ---------- quick labels: freeform header + body, no pantry item or barcode needed -----
+
+/**
+ * A freeform label with no pantry item behind it: a header, an optional small
+ * section heading (e.g. "Directions" or "Ingredients"), free body text (plain,
+ * bulleted or numbered), and an optional small footer line. No barcode, so it
+ * never needs a saved item or a batch number.
+ *
+ * `d` = { header, section, body (one item per line), listStyle: 'plain' | 'bullet' | 'number',
+ *         headerStyle: 'rule' | 'band' | 'plain', align: 'left' | 'center' | 'right', footer }
+ */
+export function renderQuickLabel(d, sizeKey) {
+  const s = LABEL_SIZES[sizeKey];
+  const W = s.w * DOTS_PER_MM, H = s.h * DOTS_PER_MM;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = 'alphabetic';
+
+  const m = Math.round(W * 0.05);
+  const align = d.align === 'center' || d.align === 'right' ? d.align : 'left';
+  const ax = (left, right) => (align === 'center' ? (left + right) / 2 : align === 'right' ? right : left);
+  const setAlign = () => { ctx.textAlign = align; };
+  const scale = W / (40 * DOTS_PER_MM); // 40mm wide is the baseline the font sizes below are tuned for
+  const headerPx = Math.max(14, Math.round(26 * scale));
+  const sectionPx = Math.max(9, Math.round(13 * scale));
+  const bodyPx = Math.max(10, Math.round(15 * scale));
+  const footerPx = Math.max(8, Math.round(11 * scale));
+  const headerStyle = d.headerStyle === 'band' || d.headerStyle === 'plain' ? d.headerStyle : 'rule';
+
+  // header
+  ctx.font = `700 ${headerPx}px ${SANS}`;
+  const headerLines = wrap(ctx, d.header || 'Label', W - 2 * m).slice(0, 2);
+  const headerLineH = Math.round(headerPx * 1.18);
+  const headerPad = headerStyle === 'band' ? Math.round(m * 0.6) : Math.round(m * 0.35);
+  const headerBoxH = headerLines.length * headerLineH + headerPad * 2;
+  if (headerStyle === 'band') { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, headerBoxH); ctx.fillStyle = '#fff'; }
+  else ctx.fillStyle = '#000';
+  setAlign();
+  let hy = headerPad + headerPx;
+  for (const line of headerLines) { ctx.fillText(line, ax(m, W - m), hy); hy += headerLineH; }
+  ctx.fillStyle = '#000';
+  let y = headerBoxH;
+  if (headerStyle === 'rule') {
+    y += Math.round(m * 0.25);
+    ctx.fillRect(m, y, W - 2 * m, Math.max(2, Math.round(2 * scale)));
+    y += Math.round(m * 0.55);
+  } else {
+    y += Math.round(m * 0.3);
+  }
+
+  // section heading
+  if (d.section) {
+    ctx.font = `700 ${sectionPx}px ${SANS}`;
+    setAlign();
+    y += sectionPx;
+    ctx.fillText(String(d.section).toUpperCase(), ax(m, W - m), y);
+    y += Math.round(sectionPx * 0.45);
+  }
+
+  // footer: measured first so the body knows where to stop
+  const footerText = (d.footer || '').trim();
+  const footerH = footerText ? Math.round(footerPx * 1.7) + Math.round(m * 0.3) : 0;
+  const bottomLimit = H - footerH - Math.round(m * 0.3);
+
+  // body
+  ctx.font = `400 ${bodyPx}px ${SANS}`;
+  setAlign();
+  const lineH = Math.round(bodyPx * 1.32);
+  const maxW = W - 2 * m;
+  const items = String(d.body || '').split('\n').map((t) => t.trim()).filter(Boolean);
+  y += bodyPx;
+  if (!items.length) {
+    ctx.globalAlpha = 0.4;
+    for (const ln of wrap(ctx, 'Your text goes here', maxW)) { if (y > bottomLimit) break; ctx.fillText(ln, ax(m, W - m), y); y += lineH; }
+    ctx.globalAlpha = 1;
+  } else if (d.listStyle === 'bullet' || d.listStyle === 'number') {
+    ctx.textAlign = 'left';
+    items.forEach((item, i) => {
+      const prefix = d.listStyle === 'bullet' ? '\u2022  ' : `${i + 1}.  `;
+      const pw = ctx.measureText(prefix).width;
+      wrap(ctx, item, Math.max(10, maxW - pw)).forEach((ln, li) => {
+        if (y > bottomLimit) return;
+        ctx.fillText(li === 0 ? prefix + ln : ln, li === 0 ? m : m + pw, y);
+        y += lineH;
+      });
+    });
+  } else {
+    for (const item of items) {
+      for (const ln of wrap(ctx, item, maxW)) { if (y > bottomLimit) break; ctx.fillText(ln, ax(m, W - m), y); y += lineH; }
+      y += Math.round(lineH * 0.15);
+    }
+  }
+
+  if (footerText) {
+    ctx.font = `400 ${footerPx}px ${MONO}`;
+    ctx.textAlign = 'center';
+    ctx.globalAlpha = 0.75;
+    ctx.fillText(footerText, W / 2, H - Math.round(m * 0.5));
+    ctx.globalAlpha = 1;
+  }
+
+  toBlackAndWhite(ctx, W, H);
+  return c;
+}
+
+/** "quicklabel-taco-seasoning.png" */
+export function quickLabelFileName(d) {
+  const slug = String(d.header || 'label').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'label';
+  return `quicklabel-${slug}.png`;
 }
 
 function toBlackAndWhite(ctx, W, H) {
