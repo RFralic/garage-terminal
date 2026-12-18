@@ -117,7 +117,8 @@ export function drawQrLabel(lab, sizeKey, scale = 8, { upright = false } = {}) {
     const tall = sz.h > sz.w * 1.2;
     const brandPx = mm(sz.sheet ? 2.6 : 2.4);
     ctx.font = `700 ${brandPx}px ${MONO}`; ctx.textAlign = 'center'; ctx.fillText('>_ GARAGE TERMINAL', W / 2, pad + brandPx);
-    const minText = mm(tall ? 22 : 11);
+    // square: the name and the date/code each get their own line, so the date is never cut off
+    const minText = mm(tall ? 22 : lab.unit && lab.name && lab.code ? 14 : 11);
     const box = Math.min(W - pad * 2, H - pad * 2 - brandPx - minText);
     const qy = pad + brandPx + mm(0.6);
     drawQr(ctx, lab.link, Math.floor((W - box) / 2), qy, box);
@@ -130,7 +131,12 @@ export function drawQrLabel(lab, sizeKey, scale = 8, { upright = false } = {}) {
       for (const line of wrap2(ctx, sub, tw)) { ctx.fillText(line, W / 2, y + spx); y += spx + mm(0.8); }
       if (lab.unit) { ctx.font = `400 ${mm(3)}px ${MONO}`; ctx.fillText(clip(ctx, lab.code, tw), W / 2, H - pad); }
     } else {
-      ctx.fillText(clip(ctx, lab.unit ? `${lab.name || ''}${lab.name ? ' · ' : ''}${lab.code}` : sub, tw), W / 2, y + spx);
+      if (lab.unit && lab.name && lab.code) {
+        ctx.fillText(clip(ctx, lab.name, tw), W / 2, y + spx); y += spx + mm(0.8);
+        const cpx = fit(ctx, '400', MONO, lab.code, tw, spx, mm(1.8)); ctx.fillText(clip(ctx, lab.code, tw), W / 2, y + cpx);
+      } else {
+        ctx.fillText(clip(ctx, lab.unit ? lab.name || lab.code : sub, tw), W / 2, y + spx);
+      }
     }
     ctx.textAlign = 'left';
   }
