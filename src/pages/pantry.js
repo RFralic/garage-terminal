@@ -1247,8 +1247,8 @@ function openQuickLabel() {
   const body = el('textarea', { class: 'field', rows: '6', maxlength: '800', placeholder: 'e.g.\n4 Tbsp Chili Powder\n2 Tbsp Cumin\n1 Tbsp Smoked Paprika\n1 tsp Salt\n1 tsp Oregano' });
   const footer = input({ maxlength: '60', placeholder: 'e.g. Batch 5 · made 11/20/26' });
   const sizes = el('div', { class: 'pt-sizes', role: 'group', 'aria-label': 'Label size' });
-  const headerSeg = el('div', { class: 'pt-sizes', role: 'group', 'aria-label': 'Header style' });
-  const listSeg = el('div', { class: 'pt-sizes', role: 'group', 'aria-label': 'List style' });
+  const headerSeg = el('div', { class: 'pt-seg', role: 'group', 'aria-label': 'Header style' });
+  const listSeg = el('div', { class: 'pt-seg', role: 'group', 'aria-label': 'List style' });
   const preview = el('div', { class: 'pt-preview' });
   const msg = el('p', { class: 'pt-msg', role: 'status' });
   const data = () => ({ header: header.value.trim(), section: section.value.trim(), body: body.value, listStyle, headerStyle, footer: footer.value.trim() });
@@ -1272,10 +1272,10 @@ function openQuickLabel() {
     }, el('b', {}, s.name), el('span', {}, s.hint))));
     headerSeg.replaceChildren(...[['rule', 'Rule'], ['band', 'Band'], ['plain', 'Plain']].map(([k, lab]) => el('button', {
       type: 'button', 'aria-pressed': String(k === headerStyle), onclick: () => { headerStyle = k; store.set('ptQuickHeaderStyle', k); draw(); },
-    }, el('b', {}, lab))));
+    }, lab)));
     listSeg.replaceChildren(...[['plain', 'Plain'], ['bullet', 'Bullets'], ['number', 'Numbered']].map(([k, lab]) => el('button', {
       type: 'button', 'aria-pressed': String(k === listStyle), onclick: () => { listStyle = k; store.set('ptQuickListStyle', k); draw(); },
-    }, el('b', {}, lab))));
+    }, lab)));
   };
   [header, section, body, footer].forEach((f) => f.addEventListener('input', draw));
 
