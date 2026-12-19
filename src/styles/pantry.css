@@ -79,6 +79,10 @@
 .pt-group-row .pt-row-main{all:unset;flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;cursor:pointer}
 
 /* shopping */
+.pt-install{margin:18px 0 4px;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:4px 16px}
+.pt-install summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.pt-install p{margin:8px 0}
+.pt-install ul{margin:4px 0 10px;padding-left:20px;line-height:1.5}
 .pt-h2{font:600 12px var(--mono);letter-spacing:.06em;color:var(--muted);margin:18px 0 4px;text-transform:uppercase}
 .pt-h2.low{color:#FDBA74}
 .pt-check{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--line);cursor:pointer}
