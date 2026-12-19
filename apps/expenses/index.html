@@ -4,7 +4,8 @@
   Expense Tracker, served at /apps/expenses. Adapted from the Claude artifact
   https://claude.ai/artifact/FPbrrSAJhyiVwVmDwaSgGt (edit this file directly).
   Garage Terminal changes from the artifact:
-    1. page head: title, site icons, web manifest
+    1. page head: title, site icons, web manifest (public/expenses.webmanifest: installs as its own app,
+       id and scope /apps/expenses) + the one-time "it's its own app now" pop-up (src/lib/install-note.js)
     2. a back-to-site icon button in the top corner (like the shop app's) + an account sync status line
     3. storage: a small window.claude stand-in (before the app's script) that hands the
        app the site's sign-in, Firestore, Storage and downloads, from src/apps/expenses-backend.js
@@ -21,8 +22,12 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/img/expenses-180.png">
+<link rel="manifest" href="/expenses.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Expenses">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;700;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -188,6 +193,7 @@ header a.gt-home:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .gt-sync[data-state="ok"]{color:var(--acc)}
 </style>
 <script type="module" src="/src/apps/expenses-backend.js"></script>
+<script type="module" src="/src/apps/expenses-install.js"></script>
 </head>
 <body>
 <header>

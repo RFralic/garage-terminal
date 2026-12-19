@@ -20,6 +20,7 @@ import { el, timeAgo } from '../lib/ui.js';
 import * as L from '../pantry/logic.js';
 import * as St from '../pantry/store.js';
 import { lookupProduct } from '../pantry/off.js';
+import { installNote } from '../lib/install-note.js';
 import { DIRECTIONS, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
 
 mountHeader();
@@ -1623,3 +1624,6 @@ function renderActivity() {
     el('b', {}, a.who || 'Someone'), el('span', {}, a.what), el('time', {}, a.at ? timeAgo(a.at) : 'just now')))
     : [el('p', { class: 'pt-empty' }, 'Nothing yet.')]));
 }
+
+// One-time pop-up: Pantry installs as its own app now (src/lib/install-note.js).
+installNote({ key: 'pantry', app: 'Pantry', url: 'garageterminal.com/apps/pantry', icon: '/img/pantry-192.png' });
