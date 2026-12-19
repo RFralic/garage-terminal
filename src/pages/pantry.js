@@ -20,7 +20,7 @@ import { el, timeAgo } from '../lib/ui.js';
 import * as L from '../pantry/logic.js';
 import * as St from '../pantry/store.js';
 import { lookupProduct } from '../pantry/off.js';
-import { installNote } from '../lib/install-note.js';
+import { SITE_APP_WARNING, installNote } from '../lib/install-note.js';
 import { DIRECTIONS, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
 
 mountHeader();
@@ -1473,6 +1473,7 @@ function installHelp() {
       li('Open ', el('b', {}, 'garageterminal.com/apps/pantry'), ' in Safari.'),
       li('Tap ', el('b', {}, 'Share'), ' (the square with an arrow; on newer iPhones it\'s in the ', el('b', {}, '•••'), ' menu), then ', el('b', {}, 'Add to Home Screen'), ', then ', el('b', {}, 'Add'), '.')),
     el('p', {}, el('b', {}, 'Computer (Chrome or Edge).'), ' Click the install icon at the right end of the address bar.'),
+    el('p', { class: 'pt-warn', role: 'note' }, el('b', {}, '⚠ Says "already installed"? '), SITE_APP_WARNING.replace(/^If Chrome says "This app is already installed", /, 'Then ')),
     el('p', { class: 'mutedt small' }, 'Everyone in the household can install it on their own phone; they sign in once and see the same pantry.'));
 }
 
