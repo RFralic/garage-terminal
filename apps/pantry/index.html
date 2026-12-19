@@ -19,7 +19,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;500;600;700&family=Red+Hat+Display:wght@800&display=swap">
 <link rel="stylesheet" href="/src/styles/base.css">
 <link rel="stylesheet" href="/src/styles/forms.css">
 <link rel="stylesheet" href="/src/styles/pantry.css">
@@ -44,15 +44,14 @@
 
   <!-- Not signed in -->
   <section id="pt-guest" class="pt-card" hidden>
-    <p class="pt-key">&gt;_ PANTRY</p>
-    <h1>Pantry</h1>
+    <h1 class="pt-key">Pantry</h1>
     <p>Food and household supplies, shared with the people you live with. Scan things in and out, see what's expiring and running low, and print barcode labels for homemade food.</p>
     <a class="btn primary" id="pt-signin" href="/join?next=%2Fapps%2Fpantry">Sign in &gt;</a>
   </section>
 
   <!-- Signed in, not in a pantry yet (also "start another" / "join another") -->
   <section id="pt-start" class="pt-card" hidden>
-    <p class="pt-key">&gt;_ PANTRY</p>
+    <p class="pt-key">Pantry</p>
     <h1 id="pt-start-title">Set up your pantry</h1>
     <form id="pt-new" class="pt-form">
       <label class="field-label" for="pt-new-name">Start a new pantry</label>
@@ -71,7 +70,7 @@
 
   <!-- Someone opened an invite link or typed a code -->
   <section id="pt-join" class="pt-card" hidden>
-    <p class="pt-key">&gt;_ PANTRY · INVITE</p>
+    <p class="pt-key">Pantry · invite</p>
     <h1>Join <span id="pt-join-name"></span>?</h1>
     <p>You'll be able to scan things in and out, add items and use the shopping list. Everyone in the pantry sees what you change.</p>
     <div class="pt-btns">
@@ -85,7 +84,7 @@
   <section id="pt-app" hidden>
     <div class="pt-top">
       <div class="pt-title">
-        <p class="pt-key">&gt;_ PANTRY</p>
+        <p class="pt-key">Pantry</p>
         <h1 id="pt-name"></h1>
         <label class="pt-switch" id="pt-switch-wrap" hidden><span class="sr">Switch pantry</span><select class="field" id="pt-switch"></select></label>
       </div>
