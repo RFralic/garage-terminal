@@ -14,8 +14,8 @@
 // Data and who may change it: src/pantry/store.js and the PANTRY section of
 // firestore.rules. Everything is built with textContent (el()), never innerHTML.
 
-import { mountHeader } from '../lib/header.js';
-import { watchSession } from '../lib/session.js';
+import { canSetPassword, hasEmailSignIn, openSetPassword } from '../lib/signin.js';
+import { logOff, watchSession } from '../lib/session.js';
 import { el, timeAgo } from '../lib/ui.js';
 import * as L from '../pantry/logic.js';
 import * as St from '../pantry/store.js';
@@ -23,7 +23,6 @@ import { lookupProduct } from '../pantry/off.js';
 import { SITE_APP_WARNING, installNote } from '../lib/install-note.js';
 import { DIRECTIONS, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
 
-mountHeader();
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -214,6 +213,8 @@ new MutationObserver(navCheck).observe(document.body, { attributes: true, attrib
 let bootedFor = '';
 watchSession((s) => {
   if (s.state === 'loading') { show('loading'); return; }
+  S.user = s.user || null;
+  $('pt-synced').textContent = s.state === 'guest' ? '' : `Synced to ${(s.profile && s.profile.handle) || (s.user.displayName || '').trim().split(/\s+/)[0] || 'your account'}`;
   if (s.state === 'guest') {
     bootedFor = '';
     stopWatching();
@@ -1562,6 +1563,14 @@ function renderHousehold() {
   drawAlexa(alexaBox, p);
 
   parts.push(installHelp());
+
+  // Account (the site menu isn't shown in Pantry, so sign out and password live here)
+  parts.push(el('h2', { class: 'pt-h2' }, 'Account'));
+  parts.push(el('p', { class: 'mutedt', style: 'margin:0 0 8px' }, `Signed in as ${S.me.name}.`));
+  const acct = [];
+  if (S.user && canSetPassword(S.user)) acct.push(btn(hasEmailSignIn(S.user) ? 'Set or change password' : 'Create a password', () => openSetPassword({ done: () => renderHousehold() })));
+  acct.push(btn('Sign out', async () => { try { await logOff(); } catch (e) { toast(`Couldn't sign out: ${errText(e)}`); } }, 'ghost'));
+  parts.push(el('div', { class: 'pt-btns' }, ...acct));
 
   parts.push(el('h2', { class: 'pt-h2' }, 'More'));
   const more = [btn('Start or join another pantry', () => showStart())];
