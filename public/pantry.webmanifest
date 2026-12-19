@@ -1,0 +1,18 @@
+{
+  "id": "/apps/pantry",
+  "name": "Pantry · Garage Terminal",
+  "short_name": "Pantry",
+  "description": "Food and household supplies shared by your household: scan things in and out, see what's expiring and running low, and print barcode labels for homemade food.",
+  "start_url": "/apps/pantry",
+  "scope": "/apps/pantry",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B0E12",
+  "theme_color": "#0B0E12",
+  "categories": ["food", "lifestyle", "productivity"],
+  "icons": [
+    { "src": "/img/pantry-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/img/pantry-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/img/pantry-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

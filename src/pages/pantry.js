@@ -1452,6 +1452,29 @@ function renderShopping() {
 
 // ---------- Household tab ------------------------------------------------------------
 
+// Household → putting Pantry on the phone's home screen as its own app (public/pantry.webmanifest;
+// it installs from the browser, no app store).
+function installHelp() {
+  let installed = false;
+  try { installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch { /* not known */ }
+  const li = (...k) => el('li', {}, ...k);
+  return el('details', { class: 'pt-install' },
+    el('summary', {}, 'Install Pantry on your phone'),
+    installed ? el('p', {}, el('b', {}, "You're using the installed app now."), ' Nothing more to do on this phone.') : null,
+    el('p', {}, 'Pantry installs straight from the browser as its own app: no app store, nothing to pay. You get a Pantry icon on your home screen that opens it full screen.'),
+    el('p', {}, el('b', {}, 'Android (Chrome)')),
+    el('ul', {},
+      li('Open ', el('b', {}, 'garageterminal.com/apps/pantry'), ' in Chrome.'),
+      li('Tap the ', el('b', {}, '⋮'), ' menu at the top right, then ', el('b', {}, 'Add to home screen'), ' (or ', el('b', {}, 'Install app'), '), then ', el('b', {}, 'Install'), '.'),
+      li('Samsung Internet: menu, then ', el('b', {}, 'Add page to'), ', then ', el('b', {}, 'Home screen'), '.')),
+    el('p', {}, el('b', {}, 'iPhone or iPad (Safari)')),
+    el('ul', {},
+      li('Open ', el('b', {}, 'garageterminal.com/apps/pantry'), ' in Safari.'),
+      li('Tap ', el('b', {}, 'Share'), ' (the square with an arrow; on newer iPhones it\'s in the ', el('b', {}, '•••'), ' menu), then ', el('b', {}, 'Add to Home Screen'), ', then ', el('b', {}, 'Add'), '.')),
+    el('p', {}, el('b', {}, 'Computer (Chrome or Edge).'), ' Click the install icon at the right end of the address bar.'),
+    el('p', { class: 'mutedt small' }, 'Everyone in the household can install it on their own phone; they sign in once and see the same pantry.'));
+}
+
 function renderHousehold() {
   const p = S.pantry;
   if (!p || !T.house) return;
@@ -1535,6 +1558,8 @@ function renderHousehold() {
   const alexaBox = el('div', { class: 'pt-note', id: 'pt-alexa' }, el('span', { class: 'mutedt' }, 'Checking…'));
   parts.push(alexaBox);
   drawAlexa(alexaBox, p);
+
+  parts.push(installHelp());
 
   parts.push(el('h2', { class: 'pt-h2' }, 'More'));
   const more = [btn('Start or join another pantry', () => showStart())];
