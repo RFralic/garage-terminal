@@ -29,6 +29,18 @@ export function stepsFor(platform, app) {
 export const SITE_APP_WARNING = 'If Chrome says "This app is already installed", you have the whole garageterminal.com site installed (an icon that opens the home page). Uninstall that one first (long-press its icon → Uninstall), then install again. GT Shop can stay.';
 export const showsSiteWarning = (platform) => platform !== 'iphone';
 
+/** The full install steps for a settings page (every platform, the warning), as HTML. */
+export function installStepsHtml(app, url) {
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const list = (p) => `<ol style="margin:4px 0 10px;padding-left:22px">${stepsFor(p, app).map((s) => `<li style="margin:3px 0">${esc(s)}</li>`).join('')}</ol>`;
+  return `${isInstalled() ? `<p style="margin:0 0 8px"><b>You're using the installed app now.</b> Nothing more to do on this device.</p>` : ''}
+    <p style="margin:0 0 8px">${esc(app)} installs straight from the browser as its own app: no app store, nothing to pay. Open <b>${esc(url)}</b>, then:</p>
+    <p style="margin:0"><b>Android (Chrome)</b></p>${list('android')}
+    <p style="margin:0"><b>iPhone or iPad (Safari)</b></p>${list('iphone')}
+    <p style="margin:0"><b>Computer (Chrome or Edge)</b></p>${list('computer')}
+    <p role="note" style="margin:0;padding:10px 12px;border:1px solid #F2B45A;border-radius:10px;background:rgba(242,180,90,.12);color:#F7D9A6;font-size:14px"><b style="color:#F2B45A">⚠ Says "already installed"?</b> ${esc(SITE_APP_WARNING.replace(/^If Chrome says "This app is already installed", /, 'Then '))}</p>`;
+}
+
 export function installNote({ key, app, url, icon, delay = 1200 }) {
   try { if (localStorage.getItem(seenKey(key))) return; } catch { return; }
   if (isInstalled()) return;
