@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Pantry">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Inter:wght@400;500;600;700&display=swap">
@@ -32,19 +32,13 @@
 <script type="module" src="/src/lib/pageview.js"></script>
 </head>
 <body class="pt-body">
-<header>
-  <nav class="wrap" aria-label="Main">
-    <a class="logo" href="/"><img class="logo-mark" src="/logo.svg" alt="" width="28" height="28">GARAGE_TERMINAL<span class="cursor" aria-hidden="true">_</span></a>
-    <div class="links">
-      <a href="/#apps">/apps</a>
-      <a href="/forum">/forum</a>
-      <a href="/wiki">/wiki</a>
-    </div>
-  </nav>
-  <div class="wrap session" id="session" aria-live="polite"></div>
-</header>
-
 <main class="wrap pt-main" id="pt">
+  <!-- Pantry's own top bar (no site menu, like the Expense Tracker): who it's synced to, and back to the site.
+       Sign out and password are under Household → Account. -->
+  <div class="pt-bar">
+    <span class="pt-synced" id="pt-synced" aria-live="polite"></span>
+    <a class="pt-home" href="/" aria-label="Garage Terminal website" title="Garage Terminal website"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-5-6-5"></path><path d="M12 19h8"></path></svg></a>
+  </div>
   <p class="pt-offline mono" id="pt-offline" role="status" hidden>No signal. Changes are saved on this phone and sync when you're back online.</p>
   <div id="pt-loading"><p class="mutedt mono">connecting…</p></div>
 

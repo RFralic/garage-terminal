@@ -1,6 +1,11 @@
 /* pantry.css: the Pantry app (apps/pantry). Phone first; the site's dark BBS look. */
 .pt-main{padding-top:20px;padding-bottom:110px;max-width:760px;min-height:70vh}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.pt-bar{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin:0 0 10px;min-height:44px}
+.pt-synced{font-size:14px;font-weight:600;color:var(--green)}
+.pt-home{display:grid;place-items:center;width:44px;height:44px;flex:none;border:1px solid var(--line);border-radius:12px;color:var(--text,#e6edf3);text-decoration:none}
+.pt-home:hover{color:var(--green);border-color:var(--green)}
+.pt-home:focus-visible{outline:3px solid var(--green);outline-offset:2px}
 .pt-key{margin:0;font-family:var(--mono);font-size:12px;letter-spacing:.08em;color:var(--green)}
 .pt-card{display:flex;flex-direction:column;gap:14px;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:22px}
 .pt-card h1{margin:0;font-family:var(--mono);font-size:22px;line-height:1.3}
