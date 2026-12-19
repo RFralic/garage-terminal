@@ -1571,6 +1571,7 @@ function renderHousehold() {
   if (S.user && canSetPassword(S.user)) acct.push(btn(hasEmailSignIn(S.user) ? 'Set or change password' : 'Create a password', () => openSetPassword({ done: () => renderHousehold() })));
   acct.push(btn('Sign out', async () => { try { await logOff(); } catch (e) { toast(`Couldn't sign out: ${errText(e)}`); } }, 'ghost'));
   parts.push(el('div', { class: 'pt-btns' }, ...acct));
+  parts.push(el('p', { class: 'mutedt small', style: 'margin:8px 0 0' }, 'Help: ', el('a', { href: 'mailto:support@garageterminal.com' }, 'support@garageterminal.com')));
 
   parts.push(el('h2', { class: 'pt-h2' }, 'More'));
   const more = [btn('Start or join another pantry', () => showStart())];
