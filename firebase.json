@@ -19,7 +19,7 @@
         ]
       },
       {
-        "source": "/@(manifest|logbook|shop|pantry).webmanifest",
+        "source": "/@(manifest|logbook|shop|pantry|expenses).webmanifest",
         "headers": [
           {
             "key": "Cache-Control",

@@ -1,0 +1,18 @@
+{
+  "id": "/apps/expenses",
+  "name": "Expense Tracker · Garage Terminal",
+  "short_name": "Expenses",
+  "description": "Track expenses by your own categories and subcategories, with receipt photos, running totals and optional trip mileage.",
+  "start_url": "/apps/expenses",
+  "scope": "/apps/expenses",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0E1116",
+  "theme_color": "#0B0E12",
+  "categories": ["finance", "business", "productivity"],
+  "icons": [
+    { "src": "/img/expenses-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/img/expenses-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/img/expenses-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

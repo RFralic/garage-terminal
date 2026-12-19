@@ -1,7 +1,7 @@
 // sw.js (served at /apps/sw.js): lets the Engine & Vehicle Logbook, Job_Board (was the
 // Project Tracker), the Pantry, the Spark Plug Finder, Torque Chart, Fuel Mix, Oil Additive Calculator, Compression Check, Tap Drill Chart, Cut List and Riv Nut Chart open with no signal,
 // out in the garage or the basement. Registered by the Logbook, Job_Board, Pantry and Spark Plug Finder pages
-// (scripts/import-logbook.mjs; apps/pantry/index.html) and by the shop app (src/pages/shop.js, whose tabs show these pages). The records themselves are kept
+// (scripts/import-logbook.mjs; apps/pantry/index.html), the Expense Tracker (src/apps/expenses-install.js; no saved page) and by the shop app (src/pages/shop.js, whose tabs show these pages). The records themselves are kept
 // offline by Firestore (window.__gtOfflineCache); this keeps the pages.
 //
 //   - The pages: network first, saved copy when offline.
