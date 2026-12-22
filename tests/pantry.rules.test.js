@@ -119,6 +119,8 @@ describe('Pantry: items', () => {
     await assertSucceeds(setDoc(P(as('ann'), 'items', 'i2'), item('ann', { groupId: 'i1' })));
     // and clears it again to ungroup
     await assertSucceeds(setDoc(P(as('ann'), 'items', 'i1'), item('ann', { groupId: null })));
+    await assertSucceeds(setDoc(P(as('ann'), 'items', 'i1'), item('ann', { buyAt: 'Costco' })));
+    await assertFails(setDoc(P(as('ann'), 'items', 'i1'), item('ann', { buyAt: 'x'.repeat(41) })));
     // but it has to look like an id, and a viewer still can't write it
     await assertFails(setDoc(P(as('ann'), 'items', 'i1'), item('ann', { groupId: 'has a space' })));
     await assertFails(setDoc(P(as('ann'), 'items', 'i1'), item('ann', { groupId: 42 })));
@@ -147,6 +149,9 @@ describe('Pantry: activity and shopping list', () => {
   test('shopping list: viewers can add and tick things off too; outsiders can\'t', async () => {
     const s = { name: 'Coffee', done: false, by: 'val', who: 'Val', at: serverTimestamp() };
     await assertSucceeds(setDoc(P(as('val'), 'shopping', 's2'), s));
+    await assertSucceeds(setDoc(P(as('val'), 'shopping', 's4'), { ...s, buyAt: 'Aldi' }));
+    await assertFails(setDoc(P(as('val'), 'shopping', 's5'), { ...s, buyAt: 'x'.repeat(41) }));
+    await assertFails(setDoc(P(as('val'), 'shopping', 's6'), { ...s, buyAt: 5 }));
     await assertSucceeds(updateDoc(P(as('val'), 'shopping', 's1'), { done: true }));
     await assertSucceeds(deleteDoc(P(as('ann'), 'shopping', 's1')));
     await assertFails(setDoc(P(as('carol'), 'shopping', 's3'), s));

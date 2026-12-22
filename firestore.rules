@@ -769,7 +769,9 @@ service cloud.firestore {
         allow create, update: if canEditPantry(pid)
           && itemId.matches('^[A-Za-z0-9_-]{1,64}$')
           && request.resource.data.keys().hasOnly(['name', 'brand', 'size', 'location', 'keepAtLeast', 'barcodes', 'lots',
-                                                   'photo', 'notes', 'homemade', 'groupId', 'createdAt', 'updatedAt', 'updatedBy'])
+                                                   'photo', 'notes', 'homemade', 'groupId', 'buyAt', 'createdAt', 'updatedAt', 'updatedBy'])
+          // buyAt: where it's bought (Aldi, Costco…); the shopping list groups by it
+          && (!('buyAt' in request.resource.data) || (request.resource.data.buyAt is string && request.resource.data.buyAt.size() <= 40))
           && request.resource.data.name is string
           && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120
           && request.resource.data.lots is list && request.resource.data.lots.size() <= 50
@@ -796,7 +798,8 @@ service cloud.firestore {
       match /shopping/{entryId} {
         allow read, delete: if canReadPantry(pid);
         allow create, update: if canReadPantry(pid)
-          && request.resource.data.keys().hasOnly(['name', 'done', 'by', 'who', 'at'])
+          && request.resource.data.keys().hasOnly(['name', 'done', 'by', 'who', 'at', 'buyAt'])
+          && (!('buyAt' in request.resource.data) || (request.resource.data.buyAt is string && request.resource.data.buyAt.size() <= 40))
           && request.resource.data.name is string
           && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120
           && request.resource.data.done is bool;

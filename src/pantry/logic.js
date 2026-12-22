@@ -113,7 +113,7 @@ export function sameThing(a, b) {
 }
 
 /** The details copied to a new entry for the same thing in another place. */
-const COPY_KEYS = ['name', 'brand', 'size', 'barcodes', 'photo', 'notes', 'homemade', 'keepAtLeast'];
+const COPY_KEYS = ['name', 'brand', 'size', 'barcodes', 'photo', 'notes', 'homemade', 'keepAtLeast', 'buyAt'];
 export function copyFor(item, location, lots) {
   const out = { location, lots };
   for (const k of COPY_KEYS) if (item[k] !== undefined && item[k] !== null) out[k] = JSON.parse(JSON.stringify(item[k]));
@@ -398,11 +398,48 @@ export function expiringItems(items, today = todayKey()) {
 
 /** The shopping list as plain text, for "Copy list". */
 export function shoppingText(low, extra) {
-  const lines = [
-    ...low.map((it) => `- ${it.name}${it.size ? ' (' + it.size + ')' : ''}: buy ${shortBy(it)}`),
-    ...extra.filter((x) => !x.done).map((x) => `- ${x.name}`),
-  ];
-  return lines.length ? lines.join('\n') : 'Nothing on the list.';
+  const lowLine = (it) => `- ${it.name}${it.size ? ' (' + it.size + ')' : ''}: buy ${shortBy(it)}`;
+  const extraLine = (x) => `- ${x.name}`;
+  const open = extra.filter((x) => !x.done);
+  if (![...low, ...open].some((x) => buyAtOf(x))) {
+    const lines = [...low.map(lowLine), ...open.map(extraLine)];
+    return lines.length ? lines.join('\n') : 'Nothing on the list.';
+  }
+  // grouped by where it's bought, each store under its own heading
+  const out = [];
+  for (const g of groupByStore(low, open)) {
+    out.push(`${out.length ? '\n' : ''}${g.store || NO_STORE}:`, ...g.low.map(lowLine), ...g.extra.map(extraLine));
+  }
+  return out.join('\n');
+}
+
+// ---------- where it's bought ("buyAt": Aldi, Costco…) -------------------------------
+// An item (or a thing added to the shopping list by hand) can say where it's bought. The
+// shopping list then groups by store and can be filtered to one store.
+
+export const NO_STORE = 'No store set';
+export const buyAtOf = (x) => String((x && x.buyAt) || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+const storeKey = (s) => s.toLowerCase();
+
+/** Every store named in these lists, first spelling kept, A–Z. */
+export function storesIn(...lists) {
+  const seen = new Map();
+  for (const list of lists) for (const x of list || []) { const s = buyAtOf(x); if (s && !seen.has(storeKey(s))) seen.set(storeKey(s), s); }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+}
+
+/** Does this item or entry belong under `filter` ('All', a store, or NO_STORE)? */
+export function inStore(x, filter) {
+  if (!filter || filter === 'All') return true;
+  const s = buyAtOf(x);
+  return filter === NO_STORE ? !s : storeKey(s) === storeKey(filter);
+}
+
+/** [{ store ('' = none set, last), low: [...], extra: [...] }] for the stores that have something. */
+export function groupByStore(low, extra) {
+  return [...storesIn(low, extra), '']
+    .map((store) => ({ store, low: low.filter((x) => inStore(x, store || NO_STORE)), extra: extra.filter((x) => inStore(x, store || NO_STORE)) }))
+    .filter((g) => g.low.length || g.extra.length);
 }
 
 // ---------- size or count ("8 oz", "1.5 lb", "12 pieces") ----------------------------

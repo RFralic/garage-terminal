@@ -35,13 +35,14 @@ function queued(write) {
 /** Days an invite code works. */
 export const INVITE_DAYS = 7;
 
-const ITEM_KEYS = ['name', 'brand', 'size', 'location', 'keepAtLeast', 'barcodes', 'lots', 'photo', 'notes', 'homemade', 'groupId', 'createdAt'];
+const ITEM_KEYS = ['name', 'brand', 'size', 'location', 'keepAtLeast', 'barcodes', 'lots', 'photo', 'notes', 'homemade', 'groupId', 'buyAt', 'createdAt'];
 function itemData(item, me) {
   const out = {};
   for (const k of ITEM_KEYS) if (item[k] !== undefined) out[k] = item[k];
   out.name = String(out.name || '').trim().slice(0, 120) || 'Unnamed item';
   out.barcodes = (out.barcodes || []).slice(0, 20);
   out.lots = (out.lots || []).slice(0, 50);
+  if ('buyAt' in out) out.buyAt = String(out.buyAt || '').trim().slice(0, 40); // where it's bought
   out.updatedBy = me.uid;
   out.updatedAt = serverTimestamp();
   return out;
@@ -220,10 +221,11 @@ export async function addBatch(pid, me, b) {
 
 // ---------- shopping list (added by hand) -------------------------------------------
 
-export function addShopping(pid, me, name) {
-  return queued(addDoc(collection(db, 'pantries', pid, 'shopping'), {
-    name: name.trim().slice(0, 120), done: false, by: me.uid, who: String(me.name || '').slice(0, 40), at: serverTimestamp(),
-  }));
+export function addShopping(pid, me, name, buyAt = '') {
+  const row = { name: name.trim().slice(0, 120), done: false, by: me.uid, who: String(me.name || '').slice(0, 40), at: serverTimestamp() };
+  const s = String(buyAt || '').trim().slice(0, 40);
+  if (s) row.buyAt = s; // where to buy it (optional)
+  return queued(addDoc(collection(db, 'pantries', pid, 'shopping'), row));
 }
 export function setShoppingDone(pid, id, done) {
   return queued(updateDoc(doc(db, 'pantries', pid, 'shopping', id), { done }));

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {
   codeKey, findByCode, batchCode, batchFromCode, spacedCode, addMonths, daysBetween, fmtMDY, fmtMY, fmtShort,
   useByFor, sortLots, totalQty, useFromLots, addToLots, nextExpiry, expiryStatus, shortBy, lowItems,
-  expiringItems, shoppingText, makeInviteCode, normalizeInvite, spacedInvite, parseSize, formatSize, SIZE_UNITS,
+  expiringItems, shoppingText, storesIn, inStore, groupByStore, buyAtOf, NO_STORE, makeInviteCode, normalizeInvite, spacedInvite, parseSize, formatSize, SIZE_UNITS,
   similarName, groupCandidates, groupMates, groupIdFor, planGroup, planUngroup, groupedRows,
 } from '../src/pantry/logic.js';
 import { code128cValues, code128cModules, code128cWidth, decodeModules, QUIET, _PATTERNS } from '../src/pantry/code128.js';
@@ -308,5 +308,35 @@ describe('Pantry: grouping by name (different brands)', () => {
   test('groupedRows: nothing grouped stays one row per item, even with a similar name', () => {
     const rows = groupedRows([chobani(), fage()]);
     assert.ok(rows.every((r) => r.kind === 'item'), 'not grouped until a groupId says so');
+  });
+});
+
+describe('Pantry: where it is bought', () => {
+  const milk = { name: 'Milk', keepAtLeast: 2, lots: [{ qty: 1 }], buyAt: 'Aldi' };
+  const tp = { name: 'Toilet paper', size: '12 rolls', keepAtLeast: 2, lots: [{ qty: 0 }], buyAt: ' costco ' };
+  const eggs = { name: 'Eggs', keepAtLeast: 1, lots: [{ qty: 0 }] };
+  const bananas = { name: 'Bananas', done: false, buyAt: 'aldi' };
+  const foil = { name: 'Foil', done: false };
+  test('store names are tidied and listed once, A–Z', () => {
+    assert.equal(buyAtOf(tp), 'costco');
+    assert.deepEqual(storesIn([milk, tp, eggs], [bananas, foil]), ['Aldi', 'costco']);
+  });
+  test('filters: All, a store (any case), No store set', () => {
+    assert.equal(inStore(milk, 'All'), true);
+    assert.equal(inStore(bananas, 'Aldi'), true);
+    assert.equal(inStore(tp, 'Costco'), true);
+    assert.equal(inStore(milk, 'Costco'), false);
+    assert.equal(inStore(eggs, NO_STORE), true);
+    assert.equal(inStore(milk, NO_STORE), false);
+  });
+  test('grouped by store, no-store last, empty stores left out', () => {
+    const g = groupByStore([milk, tp, eggs], [bananas, foil]);
+    assert.deepEqual(g.map((x) => [x.store, x.low.map((i) => i.name), x.extra.map((i) => i.name)]),
+      [['Aldi', ['Milk'], ['Bananas']], ['costco', ['Toilet paper'], []], ['', ['Eggs'], ['Foil']]]);
+    assert.deepEqual(groupByStore([milk], []).map((x) => x.store), ['Aldi']);
+  });
+  test('copied list has a heading per store', () => {
+    assert.equal(shoppingText([milk, eggs], [bananas, foil]),
+      'Aldi:\n- Milk: buy 1\n- Bananas\n\nNo store set:\n- Eggs: buy 1\n- Foil');
   });
 });

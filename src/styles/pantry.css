@@ -54,6 +54,9 @@
 .pt-tile b{font:700 22px var(--mono)}
 .pt-tile span{font-size:13px;color:var(--soft)}
 .pt-tile.warn{background:#2A2110;border-color:#5C4513}.pt-tile.warn b,.pt-tile.warn span{color:#F5C66A}
+.pt-addshop{flex-wrap:wrap}
+.pt-addshop .pt-addat{flex:0 1 150px;min-width:120px}
+.pt-storegrp + .pt-storegrp{margin-top:6px}
 .pt-chips{display:flex;gap:8px;overflow-x:auto;padding:12px 0 4px;scrollbar-width:none}
 .pt-chips .chip{flex:none}
 .pt-chips .chip[aria-pressed="true"]{border-color:var(--green);color:var(--green)}

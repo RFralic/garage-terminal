@@ -32,7 +32,7 @@ const store = {
 
 const S = {
   me: null, pantries: [], pid: '', pantry: null, items: [], shopping: [], activity: [],
-  tab: 'pantry', filter: 'All', search: '', unsubs: [],
+  tab: 'pantry', filter: 'All', shopFilter: 'All', search: '', unsubs: [],
 };
 
 const role = () => (S.pantry && S.me && S.pantry.members ? S.pantry.members[S.me.uid] : '');
@@ -406,18 +406,21 @@ function buildTabs() {
   T.low = el('div', {});
   T.extra = el('div', {});
   const add = input({ placeholder: 'Add something to buy', 'aria-label': 'Add something to buy', maxlength: '120', autocomplete: 'off' });
-  const addForm = el('form', { class: 'pt-addrow' }, add, el('button', { type: 'submit', class: 'pt-b primary' }, 'Add'));
+  T.addAt = input({ placeholder: 'Store (optional)', 'aria-label': 'Where to buy it (optional)', maxlength: '40', autocomplete: 'off', list: storeDatalist(), class: 'field pt-addat' });
+  const addForm = el('form', { class: 'pt-addrow pt-addshop' }, add, T.addAt, el('button', { type: 'submit', class: 'pt-b primary' }, 'Add'));
   addForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = add.value.trim();
     if (!name) return;
+    const at = T.addAt.value.trim();
     add.value = '';
-    try { await St.addShopping(S.pid, S.me, name); } catch (err) { toast(`Couldn't add it: ${errText(err)}`); add.value = name; }
+    try { await St.addShopping(S.pid, S.me, name, at); } catch (err) { toast(`Couldn't add it: ${errText(err)}`); add.value = name; }
   });
   T.shopBtns = el('div', { class: 'pt-adds' });
   T.shopNote = el('div', {});
   $('tab-shopping').replaceChildren(
     el('div', { class: 'pt-top' }, el('div', { class: 'pt-title' }, el('h1', {}, 'Shopping list'))),
+    T.shopChips = el('div', { class: 'pt-chips', role: 'group', 'aria-label': 'Show stores' }),
     T.low, T.extra, addForm, T.shopBtns, T.shopNote,
   );
 
@@ -742,6 +745,8 @@ function openItem(item, prefill = {}) {
   const whereOther = input({ placeholder: 'e.g. Basement shelf', maxlength: '40', hidden: true });
   where.addEventListener('change', () => { whereOther.hidden = where.value !== '__other'; if (!whereOther.hidden) whereOther.focus(); refreshGroup(); });
   const keep = input({ type: 'number', min: '0', max: '999', inputmode: 'numeric', value: d.keepAtLeast ?? '', placeholder: 'none', disabled: ro });
+  // Where it's bought: the shopping list groups and filters by it
+  const buyAt = input({ value: d.buyAt || '', maxlength: '40', placeholder: 'e.g. Aldi, Costco', list: storeDatalist(), autocomplete: 'off', disabled: ro });
 
   // Grouping: a new item whose name matches something already in this pantry (a
   // different brand, say) is offered a group, so the list shows one combined line.
@@ -832,6 +837,7 @@ function openItem(item, prefill = {}) {
     field('Brand', brand),
     size.node,
     el('div', { class: 'pt-two' }, field('Where', el('div', { style: 'display:flex;flex-direction:column;gap:6px' }, where, whereOther)), field('Keep at least', keep)),
+    field('Where to buy', buyAt),
     el('div', { class: 'f' }, el('span', { class: 'field-label' }, 'How many, by expiration date'), lotRows,
       ro ? null : btn('+ Another date', () => { d.lots.push({ qty: 1, expires: '' }); drawLots(); }, 'ghost')),
     el('div', { class: 'f' }, el('span', { class: 'field-label' }, 'Barcodes'), codes,
@@ -851,6 +857,7 @@ function openItem(item, prefill = {}) {
     d.name = name.value.trim();
     if (!d.name) { msg.textContent = 'Give it a name.'; msg.classList.add('bad'); name.focus(); return; }
     d.brand = brand.value.trim(); d.size = size.get(); d.notes = notes.value.trim();
+    d.buyAt = buyAt.value.trim().replace(/\s+/g, ' ').slice(0, 40);
     if (hm && !ro) {
       const r = recipe.get();
       d.homemade = { ...hm };
@@ -1396,6 +1403,14 @@ async function openLabels(it, intro = '') {
 
 // ---------- Shopping tab ------------------------------------------------------------
 
+// One <datalist> of the stores already used in this pantry, for the "Where to buy" boxes.
+function storeDatalist() {
+  let dl = document.getElementById('pt-stores');
+  if (!dl) { dl = el('datalist', { id: 'pt-stores' }); document.body.append(dl); }
+  dl.replaceChildren(...L.storesIn(S.items, S.shopping).map((s) => el('option', { value: s })));
+  return 'pt-stores';
+}
+
 function renderShopping() {
   if (!S.pantry || !T.low) return;
   const low = L.lowItems(S.items);
@@ -1404,42 +1419,73 @@ function renderShopping() {
   // Restocked items drop off by themselves; forget their ticks.
   for (const id of [...cart]) if (!low.some((i) => i.id === id)) cart.delete(id);
   store.set(cartKey, [...cart]);
+  storeDatalist();
 
-  T.low.replaceChildren(
-    el('h2', { class: 'pt-h2 low' }, `Running low · automatic (${low.length})`),
-    ...(low.length ? low.map((it) => {
-      const box = el('input', { type: 'checkbox', checked: cart.has(it.id) });
-      const row = el('label', { class: 'pt-check' + (cart.has(it.id) ? ' done' : '') }, box,
-        el('span', { class: 'pt-row-main' }, el('span', { class: 'pt-row-name' }, it.name),
-          el('span', { class: 'pt-row-sub' }, `have ${L.totalQty(it)} · keep ${it.keepAtLeast}${it.size ? ' · ' + it.size : ''}`)),
-        el('span', { class: 'pt-buy' }, `buy ${L.shortBy(it)}`));
-      box.addEventListener('change', () => {
-        if (box.checked) cart.add(it.id); else cart.delete(it.id);
-        store.set(cartKey, [...cart]);
-        row.classList.toggle('done', box.checked);
-      });
-      return row;
-    }) : [el('p', { class: 'pt-empty' }, 'Nothing is below its "keep at least" number. Set one on an item to have it show up here.')]),
-  );
+  const extraAll = [...S.shopping].sort((a, b) => (a.done - b.done) || ((a.at?.toMillis?.() || 0) - (b.at?.toMillis?.() || 0)));
+  // Filter by where it's bought: All, each store, "No store set" (chips show only once a store is named)
+  const stores = L.storesIn(low, extraAll);
+  const hasNone = [...low, ...extraAll].some((x) => !L.buyAtOf(x));
+  const chips = stores.length ? ['All', ...stores, ...(hasNone ? [L.NO_STORE] : [])] : [];
+  if (!chips.some((c) => c.toLowerCase() === S.shopFilter.toLowerCase())) S.shopFilter = 'All';
+  const count = (c) => [...low, ...extraAll.filter((x) => !x.done)].filter((x) => L.inStore(x, c)).length;
+  T.shopChips.hidden = !chips.length;
+  T.shopChips.replaceChildren(...chips.map((c) => el('button', {
+    type: 'button', class: 'chip', 'aria-pressed': String(S.shopFilter.toLowerCase() === c.toLowerCase()),
+    onclick: () => { S.shopFilter = c; renderShopping(); },
+  }, `${c} (${count(c)})`)));
+  // adding by hand while a store is picked: that store goes in the box
+  if (T.addAt && !T.addAt.value && S.shopFilter !== 'All' && S.shopFilter !== L.NO_STORE) T.addAt.value = S.shopFilter;
 
-  const extra = [...S.shopping].sort((a, b) => (a.done - b.done) || ((a.at?.toMillis?.() || 0) - (b.at?.toMillis?.() || 0)));
-  T.extra.replaceChildren(
-    el('h2', { class: 'pt-h2' }, 'Added by hand'),
-    ...(extra.length ? extra.map((x) => {
-      const box = el('input', { type: 'checkbox', checked: !!x.done });
-      box.addEventListener('change', () => St.setShoppingDone(S.pid, x.id, box.checked).catch((e) => toast(`Couldn't update: ${errText(e)}`)));
-      return el('div', { class: 'pt-check' + (x.done ? ' done' : '') },
-        el('label', { style: 'display:flex;align-items:center;gap:12px;flex:1;min-height:56px;cursor:pointer' }, box,
-          el('span', { class: 'pt-row-main' }, el('span', { class: 'pt-row-name' }, x.name),
-            el('span', { class: 'pt-row-sub' }, `added by ${x.who || 'someone'}${x.at ? ' · ' + timeAgo(x.at) : ''}`))),
-        el('button', { type: 'button', class: 'pt-x', 'aria-label': `Remove ${x.name}`, onclick: () => St.deleteShopping(S.pid, x.id).catch((e) => toast(`Couldn't remove: ${errText(e)}`)) }, '✕'));
-    }) : [el('p', { class: 'pt-empty' }, 'Nothing added by hand.')]),
-  );
+  const shown = low.filter((x) => L.inStore(x, S.shopFilter));
+  const extra = extraAll.filter((x) => L.inStore(x, S.shopFilter));
+  const lowRow = (it) => {
+    const box = el('input', { type: 'checkbox', checked: cart.has(it.id) });
+    const row = el('label', { class: 'pt-check' + (cart.has(it.id) ? ' done' : '') }, box,
+      el('span', { class: 'pt-row-main' }, el('span', { class: 'pt-row-name' }, it.name),
+        el('span', { class: 'pt-row-sub' }, `running low · have ${L.totalQty(it)} · keep ${it.keepAtLeast}${it.size ? ' · ' + it.size : ''}`)),
+      el('span', { class: 'pt-buy' }, `buy ${L.shortBy(it)}`));
+    box.addEventListener('change', () => {
+      if (box.checked) cart.add(it.id); else cart.delete(it.id);
+      store.set(cartKey, [...cart]);
+      row.classList.toggle('done', box.checked);
+    });
+    return row;
+  };
+  const extraRow = (x) => {
+    const box = el('input', { type: 'checkbox', checked: !!x.done });
+    box.addEventListener('change', () => St.setShoppingDone(S.pid, x.id, box.checked).catch((e) => toast(`Couldn't update: ${errText(e)}`)));
+    return el('div', { class: 'pt-check' + (x.done ? ' done' : '') },
+      el('label', { style: 'display:flex;align-items:center;gap:12px;flex:1;min-height:56px;cursor:pointer' }, box,
+        el('span', { class: 'pt-row-main' }, el('span', { class: 'pt-row-name' }, x.name),
+          el('span', { class: 'pt-row-sub' }, `added by ${x.who || 'someone'}${x.at ? ' · ' + timeAgo(x.at) : ''}`))),
+      el('button', { type: 'button', class: 'pt-x', 'aria-label': `Remove ${x.name}`, onclick: () => St.deleteShopping(S.pid, x.id).catch((e) => toast(`Couldn't remove: ${errText(e)}`)) }, '✕'));
+  };
+
+  if (!stores.length) {
+    // nobody has named a store yet: the list as it always was
+    T.low.replaceChildren(
+      el('h2', { class: 'pt-h2 low' }, `Running low · automatic (${low.length})`),
+      ...(low.length ? low.map(lowRow) : [el('p', { class: 'pt-empty' }, 'Nothing is below its "keep at least" number. Set one on an item to have it show up here.')]),
+    );
+    T.extra.replaceChildren(
+      el('h2', { class: 'pt-h2' }, 'Added by hand'),
+      ...(extra.length ? extra.map(extraRow) : [el('p', { class: 'pt-empty' }, 'Nothing added by hand.')]),
+      el('p', { class: 'mutedt small', style: 'margin:10px 0 0' }, 'Tip: give items a "Where to buy" (Aldi, Costco…) and this list splits up by store.'),
+    );
+  } else {
+    // grouped by store: each store's running-low items, then the things added by hand for it
+    const groups = L.groupByStore(shown, extra);
+    T.low.replaceChildren(...(groups.length ? groups.map((g) => el('section', { class: 'pt-storegrp' },
+      el('h2', { class: 'pt-h2' + (g.store ? '' : ' mutedt') }, `${g.store || L.NO_STORE} (${g.low.length + g.extra.filter((x) => !x.done).length})`),
+      ...g.low.map(lowRow), ...g.extra.map(extraRow)))
+      : [el('p', { class: 'pt-empty' }, S.shopFilter === 'All' ? 'Nothing on the list.' : `Nothing to get at ${S.shopFilter}.`)]));
+    T.extra.replaceChildren();
+  }
 
   T.shopBtns.replaceChildren(
-    btn('Copy list', async () => {
-      const notInCart = low.filter((i) => !cart.has(i.id));
-      try { await navigator.clipboard.writeText(L.shoppingText(notInCart, S.shopping)); toast('Copied the list.'); } catch { toast('Couldn\'t copy on this device.'); }
+    btn(S.shopFilter === 'All' ? 'Copy list' : `Copy ${S.shopFilter} list`, async () => {
+      const notInCart = shown.filter((i) => !cart.has(i.id));
+      try { await navigator.clipboard.writeText(L.shoppingText(notInCart, extra)); toast('Copied the list.'); } catch { toast('Couldn\'t copy on this device.'); }
     }),
     btn('Clear checked', async () => {
       store.set(cartKey, []);
