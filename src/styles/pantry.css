@@ -92,6 +92,10 @@
 .pt-install{margin:18px 0 4px;background:var(--bar);border:1px solid var(--line);border-radius:12px;padding:4px 16px}
 .pt-install summary{min-height:48px;display:flex;align-items:center;cursor:pointer;font-weight:600}
 .pt-install p{margin:8px 0}
+.pt-news .pt-install{margin:8px 0}
+.pt-news summary{gap:8px}
+.pt-newslist{margin:4px 0 14px;padding-left:22px;line-height:1.5}
+.pt-newslist li{margin:6px 0}
 .pt-install .pt-warn{padding:10px 12px;border:1px solid #F2B45A;border-radius:10px;background:rgba(242,180,90,.12);color:#F7D9A6;font-size:14px}
 .pt-install .pt-warn b{color:#F2B45A}
 .pt-install ul{margin:4px 0 10px;padding-left:20px;line-height:1.5}

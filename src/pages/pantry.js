@@ -21,6 +21,7 @@ import * as L from '../pantry/logic.js';
 import * as St from '../pantry/store.js';
 import { lookupProduct } from '../pantry/off.js';
 import { SITE_APP_WARNING, installNote } from '../lib/install-note.js';
+import { UPDATES, markUpdatesSeen, unseenUpdate, updateDate } from '../pantry/updates.js';
 import { DIRECTIONS, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
 
 
@@ -344,7 +345,7 @@ function openPantry(pid) {
     const firstLoad = !S.pantry;
     S.pantry = p;
     S.pantries = S.pantries.map((x) => (x.id === p.id ? p : x));
-    if (firstLoad) { show('app'); buildTabs(); showTab(S.tab); }
+    if (firstLoad) { show('app'); buildTabs(); showTab(S.tab); setTimeout(showWhatsNew, 2500); }
     renderTop();
     renderTab();
   }, async (e) => {
@@ -1500,6 +1501,19 @@ function renderShopping() {
 
 // ---------- Household tab ------------------------------------------------------------
 
+// "What's new" pop-up: the newest note in src/pantry/updates.js, once per phone, the first time
+// Pantry opens after it's added. Waits if another pop-up (install note, an open window) is showing.
+function showWhatsNew() {
+  const u = unseenUpdate();
+  if (!u || sheet || document.getElementById('gtInstallNote')) return;
+  markUpdatesSeen();
+  openSheet(u.title, `What's new in Pantry · ${updateDate(u.date)}`, [
+    el('ul', { class: 'pt-newslist' }, ...u.points.map((p) => el('li', {}, p))),
+    el('p', { class: 'mutedt small', style: 'margin:0 0 12px' }, "See every update any time under Household → What's new."),
+    el('div', { class: 'pt-btns' }, btn('Got it', closeSheet, 'primary'), btn("See what's new", () => { closeSheet(); showTab('household'); }, 'ghost')),
+  ]);
+}
+
 // Household → putting Pantry on the phone's home screen as its own app (public/pantry.webmanifest;
 // it installs from the browser, no app store).
 function installHelp() {
@@ -1609,6 +1623,12 @@ function renderHousehold() {
   drawAlexa(alexaBox, p);
 
   parts.push(installHelp());
+
+  // What's new: every update note, newest first (the pop-up shows the newest once per phone)
+  parts.push(el('h2', { class: 'pt-h2' }, "What's new"));
+  parts.push(el('div', { class: 'pt-news' }, ...UPDATES.map((u, i) => el('details', { class: 'pt-install', open: i === 0 },
+    el('summary', {}, el('span', {}, u.title), el('small', { class: 'mutedt', style: 'margin-left:auto;padding-left:12px;font-weight:400' }, updateDate(u.date))),
+    el('ul', {}, ...u.points.map((p) => el('li', {}, p)))))));
 
   // Account (the site menu isn't shown in Pantry, so sign out and password live here)
   parts.push(el('h2', { class: 'pt-h2' }, 'Account'));
