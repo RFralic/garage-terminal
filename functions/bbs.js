@@ -23,7 +23,8 @@
 //   denied.clear     { uid }      may ask again
 //   removed.restore  { uid }      member again
 //   accounts.search  { text }     site accounts by handle (for "+ Add a member")
-//   settings.update  { doorWord?, requirePasscode?, notice? }      sysop only
+//   settings.update  { doorWord?, requirePasscode?, notice?, offgrid? }  sysop only (offgrid: the BBS home's
+//                    "Off-grid tools" box, Markdown, ≤ 2,000 characters; empty = "Nothing here yet.")
 //   board.save       { id?, name, description, order }  add (no id) or rename / reorder   sysop only
 //   board.archive    { id, archived }   archived boards leave the home grid, read-only    sysop only
 //   member.mute      { uid, minutes }   60, 1440, null = until unmuted, 0 = unmute    sysop / co-sysop
@@ -234,6 +235,11 @@ export async function bbsHandler(request) {
         const n = String(data.notice).trim();
         if (n.length > 1000) throw bad('The notice is too long (1,000 characters at most)');
         next.notice = n;
+      }
+      if (data.offgrid !== undefined) {
+        const o = String(data.offgrid).trim();
+        if (o.length > 2000) throw bad('Off-grid tools is too long (2,000 characters at most)');
+        next.offgrid = o;
       }
       await ref.set(next);
       const changed = Object.fromEntries(Object.keys(next).filter((k) => next[k] !== cur[k]).map((k) => [k, next[k]]));

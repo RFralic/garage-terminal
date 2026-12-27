@@ -352,6 +352,9 @@ designs in `reference/bbs-design/`, not deployed). It isn't linked from any menu
   the person (1 hour, 1 day or until unmuted; `bbsMembers.mutedUntil`). Muted members can read but not send.
   The Chat tab shows how many messages others sent since you last had Shop Talk open (`bbsReads.chat`;
   never opened: the last 24 hours; 99+ at most). Tests: `tests/bbs.chat.rules.test.js`.
+- **Off-grid tools** (bottom of the BBS home, `src/bbs/home.js`): apps and gear for when there's no signal. The sysop
+  writes it in `/mod#bbs` → Settings (Markdown, ≤ 2,000 characters, saved as `bbsConfig.offgrid` by the `bbs` function);
+  empty shows "Nothing here yet."
 - **Mic monitor** (`#mic`, `src/bbs/mic.js`), linked from the bottom of the BBS home: plays a chosen microphone
   back live, such as the one in an earbud case. Sound stays on the device; nothing is recorded or sent.
 - **Private messages** (`#dm/<uid>`, `src/bbs/dm.js`): one-to-one conversations, started from the **Message**
