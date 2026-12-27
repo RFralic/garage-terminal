@@ -128,6 +128,10 @@ describe('settings (sysop only)', () => {
     const log = await lastLog();
     assert.equal(log.action, 'bbs.settings.update');
     assert.equal(log.details.doorWord, 'shed42');
+    await call('boss', { action: 'settings.update', offgrid: '  - [BitChat](https://example.com)  ' });
+    assert.equal((await read('bbsConfig/main')).offgrid, '- [BitChat](https://example.com)');
+    await rejects(call('boss', { action: 'settings.update', offgrid: 'x'.repeat(2001) }), 'invalid-argument');
+    await rejects(call('carl', { action: 'settings.update', offgrid: 'hi' }), 'permission-denied');
   });
 });
 

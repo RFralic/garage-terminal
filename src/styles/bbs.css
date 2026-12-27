@@ -57,6 +57,9 @@ section.b-sec{display:flex;flex-direction:column;gap:10px}
 .notice{background:var(--b-amber);color:var(--b-on-orange);border:2px solid var(--b-amber);border-radius:4px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
 .notice .label{font:700 11px var(--b-mono);letter-spacing:.1em}
 .notice p{margin:0;font-weight:500;white-space:pre-line;overflow-wrap:anywhere}
+.panel.offgrid{padding:10px 14px;overflow-wrap:anywhere}
+.panel.offgrid > :first-child{margin-top:0}
+.panel.offgrid > :last-child{margin-bottom:0}
 .panel{background:var(--b-panel);border:2px solid var(--b-line);border-radius:4px}
 .empty{padding:14px 12px;color:var(--b-muted)}
 
