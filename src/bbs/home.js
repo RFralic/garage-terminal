@@ -47,6 +47,7 @@ export async function renderHome(ctx) {
         el('div', { class: 'sh-row' }, el('h2', { class: 'sh' }, 'New in the file cabinet'), el('a', { class: 'link', href: '#files' }, 'All files →')),
         latestFiles.length ? el('ul', { class: 'panel rows' }, ...latestFiles.map((f) => fileRow(ctx, f))) : el('p', { class: 'panel empty', style: 'margin:0' }, 'Nothing filed yet.')),
       el('section', { class: 'b-sec' }, el('h2', { class: 'sh' }, 'In the shop now'), hereChips(ctx)),
+      el('section', { class: 'b-sec' }, el('h2', { class: 'sh' }, 'Tools'), el('a', { class: 'btn', href: '#mic' }, 'Mic monitor')),
     );
   };
   ctx.refresh = draw;

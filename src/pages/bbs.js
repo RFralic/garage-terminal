@@ -17,6 +17,7 @@
 //        #chat              Shop Talk (live chat)                                 chat.js
 //        #crew              private messages + the member list                    crew.js
 //        #dm/<uid>          a private conversation (only the two can read it)     dm.js
+//        #mic               mic monitor: hear a microphone live                   mic.js
 //      Boards, threads, files, the crew and settings are kept live in `ctx`; the open
 //      view sets ctx.refresh to redraw when they change.
 //
@@ -37,6 +38,7 @@ import { renderFiles } from '../bbs/files.js';
 import { renderCrew } from '../bbs/crew.js';
 import { renderDm, watchConvs, isUnread, isHidden } from '../bbs/dm.js';
 import { renderChat } from '../bbs/chat.js';
+import { renderMic } from '../bbs/mic.js';
 import { getReads, isNewThread, markRead, watchBoards, watchChat, watchFiles, watchRecentThreads } from '../bbs/data.js';
 
 const $ = (id) => document.getElementById(id);
@@ -84,6 +86,7 @@ const ROUTES = {
   chat: ['chat', renderChat],
   crew: ['crew', renderCrew],
   dm: ['crew', renderDm],
+  mic: ['boards', renderMic],
 };
 
 let session = { state: 'loading' };
