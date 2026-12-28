@@ -352,10 +352,26 @@ export function renderQuickLabel(d, sizeKey) {
   return c;
 }
 
+/** The Pantry icon (public/img/pantry-icon.svg) in black and white for a thermal printer:
+ *  the dark tile, the jar lid, the jar, and its barcode label. s = size in dots. */
+function drawPantryLogo(ctx, x, y, s) {
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(s / 100, s / 100);
+  const rr = (x0, y0, w, h, r) => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x0, y0, w, h, r); else ctx.rect(x0, y0, w, h); };
+  ctx.fillStyle = '#000'; rr(0, 0, 100, 100, 22); ctx.fill();
+  ctx.fillStyle = '#fff'; rr(31, 14, 38, 12, 3); ctx.fill();          // lid
+  rr(28, 30, 44, 57, 7); ctx.fill();                                   // jar
+  ctx.fillStyle = '#000'; rr(35, 45, 30, 24, 2); ctx.fill();           // label
+  ctx.fillStyle = '#fff'; rr(38, 48, 24, 18, 1); ctx.fill();
+  ctx.fillStyle = '#000';
+  for (const bx of [40, 48, 55]) ctx.fillRect(bx, 50, 5, 14); // bars: three thick ones, so they print apart when small
+  ctx.restore();
+}
+
 /**
  * A recipe card label, 30 × 20 mm only (240 × 160 dots): the recipe's QR on the left at the
  * full label height (whole dots per module, 2-module quiet zone; the label edge adds more),
- * the recipe name on the right, "SCAN FOR RECIPE" under it. d = { name, link }.
+ * the Pantry logo, the recipe name and "SCAN ME" on the right. d = { name, link }.
  */
 export function renderRecipeLabel(d) {
   const W = 30 * DOTS_PER_MM, H = 20 * DOTS_PER_MM;
@@ -371,34 +387,43 @@ export function renderRecipeLabel(d) {
   ctx.fillStyle = '#000';
   for (let r = 0; r < q.size; r++) for (let col = 0; col < q.size; col++) if (q.get(r, col)) ctx.fillRect(ox + col * mod, oy + r * mod, mod, mod);
 
-  // the words: name (bold, up to 4 lines, as big as fits), then SCAN FOR RECIPE
+  // right side: the Pantry logo and PANTRY, the name (bold, as big as fits), then SCAN ME
   const tx = box + 2, tw = W - tx - 6;
-  const footPx = 12;
-  const footY = H - 10;
-  const maxBottom = footY - footPx - 4;
+  const logo = 40;
+  drawPantryLogo(ctx, tx, 6, logo);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
-  let px = 24, lines = [];
-  for (; px >= 12; px--) {
+  ctx.font = `700 11px ${MONO}`;
+  const brand = ctx.measureText('PANTRY').width <= tw - logo - 4 ? 'PANTRY' : 'GT';
+  ctx.fillText(brand, tx + logo + 4, 6 + logo / 2 + 4);
+
+  const footPx = 12;
+  const footY = H - 10;
+  const top = 6 + logo + 6;
+  const maxBottom = footY - footPx - 2;
+  let px = 20, lines = [];
+  for (; px >= 11; px--) {
     ctx.font = `700 ${px}px ${SANS}`;
     lines = wrap(ctx, d.name || 'Recipe', tw);
-    const tooWide = lines.some((ln) => ctx.measureText(ln).width > tw);
-    if (!tooWide && 8 + lines.length * Math.round(px * 1.12) <= maxBottom && lines.length <= 4) break;
+    const lh = Math.round(px * 1.12);
+    if (!lines.some((ln) => ctx.measureText(ln).width > tw) && top + px + (lines.length - 1) * lh <= maxBottom) break;
   }
   ctx.font = `700 ${px}px ${SANS}`;
-  lines = wrap(ctx, d.name || 'Recipe', tw).slice(0, 4);
   const lh = Math.round(px * 1.12);
-  let y = 8 + px;
-  for (const ln of lines) {
+  let y = top + px;
+  for (const ln of wrap(ctx, d.name || 'Recipe', tw)) {
+    if (y > maxBottom) break;
     let t = ln;
     while (t.length > 1 && ctx.measureText(t).width > tw) t = t.slice(0, -2) + '…';
-    if (y > maxBottom + px) break;
+    // last line that fits but more words follow: end it with …
+    if (y + lh > maxBottom && ln !== wrap(ctx, d.name || 'Recipe', tw).slice(-1)[0]) {
+      while (t.length > 1 && ctx.measureText(t + '…').width > tw) t = t.slice(0, -1);
+      t += '…';
+    }
     ctx.fillText(t, tx, y); y += lh;
   }
   ctx.font = `700 ${footPx}px ${MONO}`;
-  let foot = 'SCAN FOR RECIPE';
-  if (ctx.measureText(foot).width > tw) foot = 'SCAN ME';
-  ctx.fillText(foot, tx, footY);
+  ctx.fillText('SCAN ME', tx, footY);
   toBlackAndWhite(ctx, W, H);
   return c;
 }
