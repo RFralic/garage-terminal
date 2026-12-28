@@ -5,6 +5,7 @@
 //   pantries/{pid}/items/{id}      food and supplies (counts in lots, see logic.js)
 //   pantries/{pid}/activity/{id}   "Ann − 1 Whole milk"
 //   pantries/{pid}/shopping/{id}   things added to the shopping list by hand
+//   pantries/{pid}/recipes/{id}    saved recipes (see recipes.js)
 //   pantryInvites/{code}           points an invite code at a pantry
 //
 // `me` is always { uid, name }: name is what the household sees in Activity.
@@ -232,6 +233,47 @@ export function setShoppingDone(pid, id, done) {
 }
 export function deleteShopping(pid, id) {
   return queued(deleteDoc(doc(db, 'pantries', pid, 'shopping', id)));
+}
+
+// ---------- recipes ----------------------------------------------------------------
+
+export function watchRecipes(pid, cb, onErr) {
+  return onSnapshot(collection(db, 'pantries', pid, 'recipes'), (s) => cb(s.docs.map(withId)), onErr);
+}
+
+/** Creates or replaces a recipe. Returns its id. */
+export async function saveRecipe(pid, me, r) {
+  const ref = r.id ? doc(db, 'pantries', pid, 'recipes', r.id) : doc(collection(db, 'pantries', pid, 'recipes'));
+  const clean = (m) => (m && ['item', 'group'].includes(m.kind) && m.id ? { kind: m.kind, id: String(m.id) } : { kind: m && m.kind === 'staple' ? 'staple' : 'none' });
+  const data = {
+    name: String(r.name || '').trim().slice(0, 120) || 'Untitled recipe',
+    url: String(r.url || '').slice(0, 500),
+    serves: Math.max(0, Math.min(100, Math.floor(Number(r.serves) || 0))),
+    time: String(r.time || '').slice(0, 40),
+    source: r.source === 'link' ? 'link' : 'text',
+    ingredients: (r.ingredients || []).slice(0, 80).map((i) => ({
+      line: String(i.line || '').slice(0, 200), qty: i.qty == null ? null : Number(i.qty), unit: String(i.unit || '').slice(0, 20),
+      name: String(i.name || '').slice(0, 120), match: clean(i.match),
+    })),
+    steps: (r.steps || []).slice(0, 60).map((s) => String(s).slice(0, 1000)),
+    updatedBy: me.uid,
+    updatedAt: serverTimestamp(),
+  };
+  if (!r.id) { data.createdBy = me.uid; data.createdAt = serverTimestamp(); }
+  await queued(r.id ? setDoc(ref, data, { merge: true }) : setDoc(ref, data));
+  return ref.id;
+}
+
+export function deleteRecipe(pid, id) {
+  return queued(deleteDoc(doc(db, 'pantries', pid, 'recipes', id)));
+}
+
+/** Reads a recipe page through the recipeLink function (sites block reading them from a page). */
+export async function readRecipeLink(url) {
+  const { httpsCallable } = await import('firebase/functions');
+  const { functions } = await import('../lib/firebase.js');
+  const call = httpsCallable(functions, 'recipeLink', { timeout: 20000 });
+  return (await call({ url })).data;
 }
 
 // ---------- people, invites, settings ---------------------------------------------

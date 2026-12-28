@@ -38,6 +38,7 @@ import { accountsHandler, statsHandler } from './stats.js';
 import { signInLinkHandler } from './signin.js';
 import { alexaHttp, alexaLinkCodeCall, alexaTokenHttp } from './alexa.js';
 import { receiptsHttp } from './receipts-zip.js';
+import { recipeLinkCall } from './recipe-link.js';
 import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
 
@@ -144,6 +145,10 @@ export const signInLink = onCall({ maxInstances: 5, secrets: [RESEND_API_KEY] },
 export const alexa = onRequest({ invoker: 'public', maxInstances: 3, timeoutSeconds: 10 }, alexaHttp);
 export const alexaToken = onRequest({ invoker: 'public', maxInstances: 2, timeoutSeconds: 10 }, alexaTokenHttp);
 export const alexaLinkCode = onCall({ maxInstances: 2 }, alexaLinkCodeCall);
+
+// Pantry → Recipes → Import from a link: reads the page's schema.org recipe card
+// (recipe-link.js). Signed-in only, public sites only, 10 s and 3 MB at most.
+export const recipeLink = onCall({ maxInstances: 3, timeoutSeconds: 20 }, (request) => recipeLinkCall(request));
 
 // Expense Tracker → Export → Download receipts (.zip), and the receipt viewer's Download. Public at
 // the network level so the browser can reach it; it checks the member's ID token itself and only

@@ -1,0 +1,224 @@
+// Pantry recipes (apps/pantry, Recipes tab): reading ingredient lines, matching them
+// to pantry items, what a recipe is short of, scaling, "We cooked it", and reading
+// recipe pages (schema.org Recipe). Pure logic, runs with the rest via:  npm test
+
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  parseIngredient, splitPasted, keyWords, matchKey, matchIngredient, rememberedMatches, resolve, matchLabel,
+  checkRecipe, rankRecipes, missingNames, planCooked, takenLots, fmtQty, scaledLine, fmtDuration, readYield,
+} from '../src/pantry/recipes.js';
+import { findRecipe, recipeFromJsonLd, ldBlocks, checkUrl, fetchPage } from '../functions/recipe-page.js';
+
+const TODAY = '2026-12-28';
+const items = [
+  { id: 'flour', name: 'Flour, all-purpose', lots: [{ qty: 1, expires: '' }] },
+  { id: 'chob', name: 'Greek yogurt, plain', brand: 'Chobani', groupId: 'gy', lots: [{ qty: 2, expires: '2026-12-31' }] },
+  { id: 'fage', name: 'Greek yogurt, plain', brand: 'Fage', groupId: 'gy', lots: [{ qty: 1, expires: '2027-01-04' }] },
+  { id: 'eggs', name: 'Eggs', lots: [{ qty: 1, expires: '2027-01-20' }] },
+  { id: 'noodles', name: 'Egg noodles', lots: [{ qty: 2, expires: '' }] },
+  { id: 'milk', name: 'Milk, 2%', lots: [{ qty: 1, expires: '2027-01-02' }] },
+  { id: 'beans', name: 'Black beans', lots: [{ qty: 3, expires: '2028-01-01' }] },
+  { id: 'jam', name: 'Strawberry jam', homemade: { batch: 4 }, lots: [{ qty: 5, expires: '2027-08-01' }] },
+  { id: 'sugar', name: 'Sugar', lots: [] },
+];
+
+describe('Recipes: reading an ingredient line', () => {
+  test('amounts, fractions and units', () => {
+    assert.deepEqual(parseIngredient('1 1/2 cups all-purpose flour, sifted'), { line: '1 1/2 cups all-purpose flour, sifted', qty: 1.5, unit: 'cup', name: 'all-purpose flour' });
+    assert.equal(parseIngredient('½ tsp salt').qty, 0.5);
+    assert.equal(parseIngredient('1½ cups milk').qty, 1.5);
+    assert.equal(parseIngredient('3/4 cup milk').qty, 0.75);
+    assert.equal(parseIngredient('2-3 large eggs').qty, 2);
+    assert.equal(parseIngredient('2 Tbsp. sugar').unit, 'tbsp');
+    assert.equal(parseIngredient('8 oz cream cheese').unit, 'oz');
+  });
+  test('counted things keep no unit, or a container unit', () => {
+    const e = parseIngredient('2 large eggs');
+    assert.equal(e.qty, 2); assert.equal(e.unit, ''); assert.equal(e.name, 'large eggs');
+    const b = parseIngredient('1 (15 oz) can black beans, drained');
+    assert.equal(b.qty, 1); assert.equal(b.unit, 'can'); assert.equal(b.name, 'black beans');
+  });
+  test('no amount', () => {
+    const s = parseIngredient('Salt to taste');
+    assert.equal(s.qty, null); assert.equal(s.name, 'Salt');
+    const n = parseIngredient('- a pinch of nutmeg');
+    assert.equal(n.unit, 'pinch'); assert.equal(n.name, 'nutmeg');
+  });
+  test('a pasted recipe splits into name, ingredients and steps', () => {
+    const r = splitPasted('Greek yogurt pancakes\n\nIngredients\n1 cup flour\n2 eggs\n\nDirections:\n1. Mix it.\n2. Cook it.');
+    assert.equal(r.name, 'Greek yogurt pancakes');
+    assert.deepEqual(r.ingredients, ['1 cup flour', '2 eggs']);
+    assert.deepEqual(r.steps, ['Mix it.', 'Cook it.']);
+  });
+  test('pasted without headings: amount lines are ingredients, the rest are steps', () => {
+    const r = splitPasted('Toast\n2 slices bread\n1 tbsp butter\nToast the bread and butter it.');
+    assert.equal(r.name, 'Toast');
+    assert.deepEqual(r.ingredients, ['2 slices bread', '1 tbsp butter']);
+    assert.deepEqual(r.steps, ['Toast the bread and butter it.']);
+  });
+});
+
+describe('Recipes: matching to the pantry', () => {
+  test('key words ignore sizes, prep words and plurals', () => {
+    assert.deepEqual(keyWords('Large Eggs, beaten'), ['egg']);
+    assert.equal(matchKey('eggs'), matchKey('2 large Eggs'.replace(/^\d+ /, '')));
+  });
+  test('picks the closest item; a grouped item matches as the group', () => {
+    assert.deepEqual(matchIngredient('large eggs', items), { kind: 'item', id: 'eggs' });
+    assert.deepEqual(matchIngredient('plain Greek yogurt', items), { kind: 'group', id: 'gy' });
+    assert.deepEqual(matchIngredient('all-purpose flour', items), { kind: 'item', id: 'flour' });
+    assert.deepEqual(matchIngredient('egg noodles', items), { kind: 'item', id: 'noodles' });
+  });
+  test('staples and things not in the pantry', () => {
+    assert.deepEqual(matchIngredient('salt', items), { kind: 'staple' });
+    assert.deepEqual(matchIngredient('blueberries', items), { kind: 'none' });
+  });
+  test('a match fixed in an earlier recipe is remembered', () => {
+    const remembered = rememberedMatches([{ ingredients: [{ name: 'AP flour', match: { kind: 'item', id: 'flour' } }] }]);
+    assert.deepEqual(matchIngredient('AP flour', items, remembered), { kind: 'item', id: 'flour' });
+    // …unless that item is gone
+    const gone = rememberedMatches([{ ingredients: [{ name: 'AP flour', match: { kind: 'item', id: 'deleted' } }] }]);
+    assert.deepEqual(matchIngredient('AP flour', items, gone), { kind: 'none' });
+  });
+  test('resolve and label', () => {
+    assert.deepEqual(resolve({ kind: 'group', id: 'gy' }, items).map((i) => i.id), ['chob', 'fage']);
+    assert.equal(matchLabel({ kind: 'group', id: 'gy' }, items), 'Greek yogurt, plain (2 brands)');
+    assert.equal(matchLabel({ kind: 'staple' }, items), 'always on hand');
+  });
+});
+
+const pancakes = {
+  name: 'Greek yogurt pancakes', serves: 4,
+  ingredients: [
+    { ...parseIngredient('1 1/2 cups flour'), match: { kind: 'item', id: 'flour' } },
+    { ...parseIngredient('1 cup Greek yogurt'), match: { kind: 'group', id: 'gy' } },
+    { ...parseIngredient('2 eggs'), match: { kind: 'item', id: 'eggs' } },
+    { ...parseIngredient('3/4 cup milk'), match: { kind: 'item', id: 'milk' } },
+    { ...parseIngredient('pinch of salt'), match: { kind: 'staple' } },
+    { ...parseIngredient('1/4 cup blueberries'), match: { kind: 'none' } },
+  ],
+};
+
+describe('Recipes: what are we short of?', () => {
+  test('counted things compare amounts, measured ones just need some', () => {
+    const c = checkRecipe(pancakes, items, 4, TODAY);
+    assert.deepEqual(c.rows.map((r) => r.status), ['have', 'have', 'short', 'have', 'staple', 'missing']);
+    assert.equal(c.rows[2].short, 1);
+    assert.equal(c.have, 4); assert.equal(c.total, 6); assert.equal(c.ready, false);
+    assert.equal(c.usesExpiring, true); // the yogurt expires in 3 days
+  });
+  test('scaling servings changes what counted things need', () => {
+    assert.equal(checkRecipe(pancakes, items, 2, TODAY).rows[2].status, 'have'); // 1 egg
+    assert.equal(checkRecipe(pancakes, items, 8, TODAY).rows[2].need, 4);
+  });
+  test('an item with nothing left is missing', () => {
+    const r = { serves: 1, ingredients: [{ ...parseIngredient('1 cup sugar'), match: { kind: 'item', id: 'sugar' } }] };
+    assert.equal(checkRecipe(r, items, 1, TODAY).rows[0].status, 'missing');
+  });
+  test('ranked: ready first, then fewest missing', () => {
+    const jamToast = { name: 'Jam toast', serves: 1, ingredients: [{ ...parseIngredient('2 tbsp jam'), match: { kind: 'item', id: 'jam' } }] };
+    const ranked = rankRecipes([pancakes, jamToast], items, TODAY);
+    assert.deepEqual(ranked.map((x) => x.recipe.name), ['Jam toast', 'Greek yogurt pancakes']);
+    assert.equal(ranked[0].check.usesHomemade, true);
+  });
+  test('missing names use the pantry item name and skip what is already on the list', () => {
+    const c = checkRecipe(pancakes, items, 4, TODAY);
+    assert.deepEqual(missingNames(c), ['Eggs', 'blueberries']);
+    assert.deepEqual(missingNames(c, ['eggs']), ['blueberries']);
+  });
+});
+
+describe('Recipes: we cooked it', () => {
+  test('takes counted things from the brand that expires first; leaves measured ones', () => {
+    const r = { serves: 4, ingredients: [
+      { ...parseIngredient('2 tubs Greek yogurt'), match: { kind: 'group', id: 'gy' } },
+      { ...parseIngredient('1 cup flour'), match: { kind: 'item', id: 'flour' } },
+    ] };
+    r.ingredients[0].unit = ''; // "tubs" isn't a unit we know: counted
+    const plan = planCooked(checkRecipe(r, items, 4, TODAY));
+    assert.deepEqual(plan.map((p) => [p.itemId, p.n]), [['chob', 2]]);
+  });
+  test('a group with not enough in one brand takes the rest from the next', () => {
+    const r = { serves: 1, ingredients: [{ qty: 3, unit: '', name: 'yogurt', line: '3 yogurt', match: { kind: 'group', id: 'gy' } }] };
+    const plan = planCooked(checkRecipe(r, items, 1, TODAY));
+    assert.deepEqual(plan.map((p) => [p.itemId, p.n]), [['chob', 2], ['fage', 1]]);
+  });
+  test('"used the last of it" empties a measured item', () => {
+    const plan = planCooked(checkRecipe(pancakes, items, 4, TODAY), [0]);
+    assert.deepEqual(plan.find((p) => p.itemId === 'flour').n, 1);
+  });
+  test('takenLots says which lots, for undo', () => {
+    assert.deepEqual(takenLots([{ qty: 1, expires: '2027-02-01' }, { qty: 2, expires: '2027-01-01' }], 3),
+      [{ qty: 2, expires: '2027-01-01' }, { qty: 1, expires: '2027-02-01' }]);
+  });
+});
+
+describe('Recipes: showing amounts', () => {
+  test('quarters and scaled lines', () => {
+    assert.equal(fmtQty(1.5), '1½');
+    assert.equal(fmtQty(0.25), '¼');
+    assert.equal(fmtQty(3), '3');
+    assert.equal(scaledLine(parseIngredient('1 1/2 cups flour'), 2), '3 cups flour');
+    assert.equal(scaledLine(parseIngredient('salt to taste'), 2), 'salt to taste');
+  });
+  test('durations and yields from recipe pages', () => {
+    assert.equal(fmtDuration('PT1H15M'), '1 hr 15 min');
+    assert.equal(fmtDuration('PT25M'), '25 min');
+    assert.equal(readYield(['4', '4 servings']), 4);
+    assert.equal(readYield('Makes 12 muffins'), 12);
+    assert.equal(readYield(''), 0);
+  });
+});
+
+describe('Recipes: reading a recipe page', () => {
+  const page = `<html><head>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"x"}</script>
+    <script type='application/ld+json'>
+    {"@context":"https://schema.org","@graph":[{"@type":"WebPage"},{"@type":["Recipe","NewsArticle"],
+      "name":"Black Bean Soup &amp; Lime","recipeYield":["6","6 servings"],"totalTime":"PT45M",
+      "recipeIngredient":["2 cans black beans","1 onion, diced"],
+      "recipeInstructions":[{"@type":"HowToSection","name":"Soup","itemListElement":[{"@type":"HowToStep","text":"Cook the onion."},{"@type":"HowToStep","text":"Add beans."}]}]}]}
+    </script></head></html>`;
+  test('finds the Recipe inside @graph, even with a list of types', () => {
+    const r = findRecipe(ldBlocks(page));
+    assert.equal(r.name, 'Black Bean Soup &amp; Lime');
+    const out = recipeFromJsonLd(r, 'https://example.com/soup');
+    assert.equal(out.name, 'Black Bean Soup & Lime');
+    assert.equal(out.serves, 6);
+    assert.equal(out.time, '45 min');
+    assert.deepEqual(out.ingredients, ['2 cans black beans', '1 onion, diced']);
+    assert.deepEqual(out.steps, ['Cook the onion.', 'Add beans.']);
+  });
+  test('instructions as one string or a list of strings', () => {
+    assert.deepEqual(recipeFromJsonLd({ name: 'a', recipeInstructions: 'Mix.\nBake.' }, 'https://x.com').steps, ['Mix.', 'Bake.']);
+    assert.deepEqual(recipeFromJsonLd({ name: 'a', recipeInstructions: ['<p>Mix.</p>', 'Bake.'] }, 'https://x.com').steps, ['Mix.', 'Bake.']);
+  });
+  test('no recipe on the page', () => {
+    assert.equal(findRecipe(ldBlocks('<html></html>')), null);
+    assert.equal(findRecipe(ldBlocks('<script type="application/ld+json">{bad json</script>')), null);
+  });
+  test('only public http(s) links', () => {
+    assert.equal(checkUrl('https://www.example.com/r/1').hostname, 'www.example.com');
+    for (const bad of ['ftp://x.com', 'http://localhost/x', 'http://127.0.0.1/', 'http://10.0.0.5/', 'http://192.168.1.1/',
+      'http://169.254.169.254/latest', 'http://metadata.google.internal/', 'http://[::1]/', 'https://user:pw@x.com/', 'not a url']) {
+      assert.throws(() => checkUrl(bad), bad);
+    }
+  });
+  const reply = (status, body, headers = {}) => ({
+    status, ok: status >= 200 && status < 300,
+    headers: { get: (k) => headers[k.toLowerCase()] || null },
+    body: new Response(body).body,
+  });
+  test('a redirect to a private address is refused', async () => {
+    const fake = async () => reply(302, '', { location: 'http://169.254.169.254/latest/meta-data' });
+    await assert.rejects(fetchPage('http://93.184.216.34/r', fake), /public website/);
+  });
+  test('follows a public redirect and reads the page', async () => {
+    const seen = [];
+    const fake = async (u) => { seen.push(u); return seen.length === 1 ? reply(301, '', { location: '/real' }) : reply(200, '<p>ok</p>'); };
+    const page = await fetchPage('http://93.184.216.34/r', fake);
+    assert.equal(page.url, 'http://93.184.216.34/real');
+    assert.equal(page.html, '<p>ok</p>');
+  });
+});
