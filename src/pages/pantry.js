@@ -1475,7 +1475,7 @@ function renderRecipes() {
   T.recipeList.replaceChildren(...out);
 }
 
-/** Step 1: where the recipe comes from: a link, a photo of the card, or pasted text. */
+/** Step 1: where the recipe comes from: a link, a photo of the card, pasted text, or typed in line by line. */
 function openImport(start = 'link') {
   let mode = start;
   let fromPhoto = false;
@@ -1489,6 +1489,7 @@ function openImport(start = 'link') {
   const linkBox = el('div', { class: 'f' }, field('Recipe page link', url),
     el('p', { class: 'mutedt small' }, 'Most recipe sites work. If one doesn’t, copy the recipe and use Paste text.'));
   const textBox = field('Recipe text', text);
+  const typeBox = el('p', { class: 'mutedt small' }, 'Type the name, then each ingredient on its own line: press Enter or + Add an ingredient for the next one. Steps go at the bottom.');
 
   // Photo: take one or pick from the phone's photos; up to 3 (front and back of a card)
   const pick = (capture) => {
@@ -1509,21 +1510,23 @@ function openImport(start = 'link') {
     el('div', { class: 'pt-btns' }, takeBtn, chooseBtn), thumbs);
 
   const draw = () => {
-    tabs.replaceChildren(...[['link', 'Link'], ['photo', 'Photo'], ['text', 'Paste text']].map(([k, t]) => el('button', {
+    tabs.replaceChildren(...[['link', 'Link'], ['photo', 'Photo'], ['text', 'Paste'], ['type', 'Type it']].map(([k, t]) => el('button', {
       type: 'button', 'aria-pressed': String(mode === k), onclick: () => { mode = k; msg.textContent = ''; draw(); },
     }, t)));
     linkBox.hidden = mode !== 'link';
     photoBox.hidden = mode !== 'photo';
     textBox.hidden = mode !== 'text';
+    typeBox.hidden = mode !== 'type';
     thumbs.replaceChildren(...photos.map((p, i) => el('div', { class: 'pt-rthumb' },
       el('img', { src: p.url, alt: `Recipe photo ${i + 1}` }),
       el('button', { type: 'button', class: 'pt-x', 'aria-label': `Remove photo ${i + 1}`, onclick: () => { URL.revokeObjectURL(p.url); photos.splice(i, 1); draw(); } }, '✕'))));
     takeBtn.disabled = chooseBtn.disabled = photos.length >= 3;
     go.disabled = false;
-    go.textContent = mode === 'link' ? 'Read the recipe' : mode === 'photo' ? (photos.length > 1 ? `Read ${photos.length} photos` : 'Read the photo') : 'Split it up';
+    go.textContent = mode === 'type' ? 'Start typing' : mode === 'link' ? 'Read the recipe' : mode === 'photo' ? (photos.length > 1 ? `Read ${photos.length} photos` : 'Read the photo') : 'Split it up';
   };
   async function read() {
     msg.textContent = '';
+    if (mode === 'type') { openReview({ name: '', serves: 0, time: '', url: '', source: 'text', typed: true, lines: [''], steps: [] }); return; }
     if (mode === 'text') {
       const p = R.splitPasted(text.value);
       if (!p.ingredients.length) { msg.textContent = 'Couldn’t find ingredients. Put each on its own line, starting with the amount, or add a line that says Ingredients.'; return; }
@@ -1552,7 +1555,7 @@ function openImport(start = 'link') {
     }
   }
   draw();
-  openSheet('Import a recipe', 'Recipes', [tabs, linkBox, photoBox, textBox, msg, el('div', { class: 'pt-btns' }, go)],
+  openSheet('Import a recipe', 'Recipes', [tabs, linkBox, photoBox, textBox, typeBox, msg, el('div', { class: 'pt-btns' }, go)],
     { focus: mode === 'photo' ? '.pt-seg button' : 'input' });
 }
 
@@ -1590,7 +1593,7 @@ function openReview(draft, existing = null) {
   const tally = () => { const n = ings.filter((i) => i.match.kind !== 'none').length; count.textContent = `${n} of ${ings.length} matched`; };
 
   const rowFor = (ing) => {
-    const line = input({ value: ing.line, maxlength: '200', 'aria-label': 'Ingredient', placeholder: 'e.g. 1 1/2 tsp salt', class: 'field pt-rline' });
+    const line = input({ value: ing.line, maxlength: '200', 'aria-label': 'Ingredient', placeholder: 'e.g. 1 1/2 tsp salt', class: 'field pt-rline', enterkeyhint: 'next', autocomplete: 'off' });
     const s = select(opts, matchValue(ing.match));
     s.setAttribute('aria-label', `Pantry match for ${ing.line || 'this ingredient'}`);
     if (s.value !== matchValue(ing.match)) ing.match = matchFrom(s.value); // its item was deleted
@@ -1606,6 +1609,14 @@ function openReview(draft, existing = null) {
       s.setAttribute('aria-label', `Pantry match for ${p.line}`);
       paint(); tally();
     });
+    line.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      line.dispatchEvent(new Event('change'));
+      const i = ings.indexOf(ing);
+      if (i === ings.length - 1) { if (line.value.trim()) addLine(); }
+      else { const next = list.querySelectorAll('.pt-rline')[i + 1]; if (next) next.focus(); }
+    });
     const del = el('button', { type: 'button', class: 'pt-x', 'aria-label': `Remove ${ing.line || 'this ingredient'}`, onclick: () => {
       ings.splice(ings.indexOf(ing), 1); draw();
     } }, '✕');
@@ -1613,12 +1624,13 @@ function openReview(draft, existing = null) {
     return el('div', { class: 'pt-ring' }, el('div', { class: 'pt-ring-top' }, dot, line, del), s);
   };
   const draw = () => { list.replaceChildren(...ings.map(rowFor)); tally(); };
-  const addBtn = btn('+ Add an ingredient', () => {
+  const addLine = () => {
     ings.push({ line: '', qty: null, unit: '', name: '', match: { kind: 'none' } });
     draw();
-    const last = list.querySelector('.pt-ring:last-child .pt-rline');
-    if (last) last.focus();
-  });
+    const all = list.querySelectorAll('.pt-rline');
+    if (all.length) all[all.length - 1].focus();
+  };
+  const addBtn = btn('+ Add an ingredient', addLine);
   draw();
 
   const save = btn(existing ? 'Save changes' : 'Save recipe', async () => {
@@ -1633,7 +1645,9 @@ function openReview(draft, existing = null) {
       openRecipe(id, null, data);
     } catch (e) { save.disabled = false; toast(`Couldn't save: ${errText(e)}`); }
   }, 'primary');
-  openSheet(existing ? 'Edit recipe' : 'Check the recipe', src.url ? new URL(src.url).hostname.replace(/^www\./, '') : src.source === 'photo' ? 'From a photo' : 'Pasted recipe', [
+  const title = existing ? 'Edit recipe' : src.typed ? 'Type a recipe' : 'Check the recipe';
+  const sub = src.url ? new URL(src.url).hostname.replace(/^www\./, '') : src.source === 'photo' ? 'From a photo' : src.typed ? 'Recipes' : 'Pasted recipe';
+  openSheet(title, sub, [
     field('Name', name),
     el('div', { class: 'pt-two' }, field('Serves', serves), field('Time', time)),
     el('div', { class: 'pt-rhead' }, el('h2', { class: 'pt-h2', style: 'margin:0' }, 'Ingredients'), count),
