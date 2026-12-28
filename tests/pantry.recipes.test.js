@@ -282,3 +282,24 @@ describe('Recipes: reading a photo of a recipe card', () => {
     assert.equal(r.steps.length, 2);
   });
 });
+
+import { recipeLink, recipeIdFrom } from '../src/pantry/recipes.js';
+import { versionFor } from '../src/lib/qr.js';
+
+describe('Recipes: QR codes for recipe cards', () => {
+  test('the link carries the recipe id and reads back', () => {
+    const id = 'aB3dE5gH7jK9mN1pQ3sT';
+    assert.equal(recipeLink(id), 'https://garageterminal.com/apps/pantry?r=aB3dE5gH7jK9mN1pQ3sT');
+    assert.equal(recipeIdFrom(recipeLink(id)), id);
+    assert.equal(recipeIdFrom('https://garage-terminal-15499.web.app/apps/pantry/?r=' + id), id);
+  });
+  test('other links and codes are not recipes', () => {
+    for (const t of ['https://evil.example/apps/pantry?r=abc', 'https://garageterminal.com/shop?qr=GT-U0001',
+      'https://garageterminal.com/apps/pantry?join=ABCD2345', 'https://garageterminal.com/apps/pantry?r=a/b', '041331021551', '']) {
+      assert.equal(recipeIdFrom(t), '', t);
+    }
+  });
+  test('short enough for a version 4 QR (big dots on a 20 mm label)', () => {
+    assert.equal(versionFor(recipeLink('aB3dE5gH7jK9mN1pQ3sT').length), 4);
+  });
+});

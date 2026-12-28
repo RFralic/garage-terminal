@@ -25,6 +25,7 @@ import * as R from '../pantry/recipes.js';
 import { lookupProduct } from '../pantry/off.js';
 import { SITE_APP_WARNING, installNote } from '../lib/install-note.js';
 import { UPDATES, markUpdatesSeen, unseenUpdate, updateDate } from '../pantry/updates.js';
+import { renderRecipeLabel, recipeLabelFileName } from '../pantry/label.js';
 import { DIRECTIONS, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
 
 
@@ -236,6 +237,11 @@ watchSession((s) => {
 async function boot() {
   show('loading');
   const code = L.normalizeInvite(new URLSearchParams(location.search).get('join'));
+  const rid = R.recipeIdFrom(location.href);
+  if (rid) {
+    // opened from a recipe card's QR: drop ?r= from the address, then open that recipe
+    const u = new URL(location.href); u.searchParams.delete('r'); history.replaceState(null, '', u.pathname + u.search + u.hash);
+  }
   try {
     S.pantries = await St.myPantries(S.me.uid);
   } catch (e) {
@@ -244,7 +250,32 @@ async function boot() {
     return;
   }
   if (code) { offerJoin(code); return; }
+  if (rid) { openRecipeById(rid); return; }
   openFromList();
+}
+
+/**
+ * Opens a recipe from its QR code: in this pantry if it's here, otherwise in whichever of
+ * your pantries has it (switching to that pantry).
+ */
+async function openRecipeById(rid) {
+  if (S.pid && S.recipes.some((x) => x.id === rid)) { showTab('recipes'); openRecipe(rid); return; }
+  const pid = await St.findRecipePantry(S.pantries.map((p) => p.id), rid).catch(() => '');
+  if (!pid) {
+    if (!S.pid) openFromList();
+    toast('That recipe card isn’t in any of your pantries (it may have been deleted).');
+    return;
+  }
+  S.openRecipe = rid;
+  S.tab = 'recipes';
+  if (pid !== S.pid) openPantry(pid); else { showTab('recipes'); openPendingRecipe(); }
+}
+function openPendingRecipe() {
+  const rid = S.openRecipe;
+  if (!rid || !S.pantry || !S.recipes.some((x) => x.id === rid)) return;
+  S.openRecipe = '';
+  if (S.tab !== 'recipes') showTab('recipes');
+  openRecipe(rid);
 }
 
 function openFromList() {
@@ -348,7 +379,7 @@ function openPantry(pid) {
     const firstLoad = !S.pantry;
     S.pantry = p;
     S.pantries = S.pantries.map((x) => (x.id === p.id ? p : x));
-    if (firstLoad) { show('app'); buildTabs(); showTab(S.tab); setTimeout(showWhatsNew, 2500); }
+    if (firstLoad) { show('app'); buildTabs(); showTab(S.tab); openPendingRecipe(); setTimeout(showWhatsNew, 2500); }
     renderTop();
     renderTab();
   }, async (e) => {
@@ -359,7 +390,7 @@ function openPantry(pid) {
   }));
   S.unsubs.push(St.watchItems(pid, (items) => { S.items = items; renderTop(); renderTab(); }, fail));
   S.unsubs.push(St.watchShopping(pid, (list) => { S.shopping = list; renderTop(); if (S.tab === 'shopping') renderShopping(); }, fail));
-  S.unsubs.push(St.watchRecipes(pid, (list) => { S.recipes = list; if (S.tab === 'recipes') renderRecipes(); }, () => {}));
+  S.unsubs.push(St.watchRecipes(pid, (list) => { S.recipes = list; if (S.tab === 'recipes') renderRecipes(); openPendingRecipe(); }, () => {}));
   S.unsubs.push(St.watchActivity(pid, (list) => { S.activity = list; if (S.tab === 'household') renderActivity(); }, () => {}));
 }
 
@@ -568,6 +599,14 @@ function startScan(mode) {
     title,
     allowKeep: true,
     onCode: (r, { keep }) => {
+      const rid = R.recipeIdFrom(r.text);
+      if (rid) {
+        // a recipe card's QR
+        const rec = S.recipes.find((x) => x.id === rid);
+        if (keep) return rec ? `Recipe: ${rec.name}` : 'A recipe card from another pantry';
+        openRecipeById(rid);
+        return '';
+      }
       const hits = L.findByCode(S.items, r.text);
       if (mode === 'look') {
         if (keep) return hits.length ? hits.map((h) => `${h.name}: ${L.totalQty(h)} on hand`).join(' · ') : `Not in the pantry: ${r.text}`;
@@ -1702,11 +1741,50 @@ function openRecipe(id, servesNow = null, fallback = null) {
           catch (e) { toast(`Couldn't add: ${errText(e)}`); }
         }, 'pt-amber-line') : null,
         canEdit() ? btn('We cooked it · use from pantry', () => openCooked(id, serves), 'primary') : null,
+        btn('QR label for the recipe card', () => openRecipeQr(r)),
         canEdit() ? btn('Edit recipe', () => openReview(null, r)) : null,
         canEdit() ? btn(confirmDelete ? 'Tap again to delete' : 'Delete recipe', del, 'ghost') : null),
     ], { focus: '.pt-x' });
   };
   render();
+}
+
+/** A 30 × 20 mm label with the recipe's QR, to stick on the paper recipe card. */
+function openRecipeQr(r) {
+  const link = R.recipeLink(r.id);
+  const msg = el('p', { class: 'pt-msg', role: 'status' });
+  const preview = el('div', { class: 'pt-preview' });
+  let canvas = null;
+  const draw = () => {
+    canvas = renderRecipeLabel({ name: r.name, link });
+    canvas.style.width = Math.min(canvas.width * 2, 480) + 'px';
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', `Label preview: QR code for ${r.name}`);
+    preview.replaceChildren(canvas);
+  };
+  const file = recipeLabelFileName(r.name);
+  openSheet('Recipe card label', `${r.name} · 30 × 20 mm`, [
+    el('p', { class: 'mutedt small' }, 'Stick this on the paper recipe card. Scanning it (with Pantry’s Scan button or the phone’s camera) opens this recipe and shows what you have and what’s missing.'),
+    preview,
+    el('div', { class: 'pt-btns' },
+      btn('Save to phone', async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try {
+          saveToPhone(await labelBlob(canvas), file);
+          msg.textContent = `Saved ${file} to Downloads. In Katasymbol, start a new 30 × 20 mm label, add the saved image (its Image tool), and stretch it to fill.`;
+        } catch (err) { msg.textContent = `Couldn't save the image: ${errText(err)}`; }
+        b.disabled = false;
+      }, 'primary'),
+      canShareImages() ? btn('Share…', async (e) => {
+        const b = e.currentTarget; b.disabled = true;
+        try { await shareImage(await labelBlob(canvas), file); } catch (err) { msg.textContent = `Couldn't share it: ${errText(err)}`; }
+        b.disabled = false;
+      }) : null,
+      btn('Back to the recipe', () => openRecipe(r.id), 'ghost')),
+    msg,
+  ], { focus: '.pt-x' });
+  draw();
+  fontsReady().then(() => { if (preview.isConnected) draw(); });
 }
 
 /** "We cooked it": tick what to take out, then take it (sooner-expiring first), with Undo. */
