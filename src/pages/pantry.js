@@ -1475,7 +1475,7 @@ function renderRecipes() {
   T.recipeList.replaceChildren(...out);
 }
 
-/** Step 1: where the recipe comes from: a link, a photo of the card, or pasted text. */
+/** Step 1: where the recipe comes from: a link, a photo of the card, pasted text, or typed in line by line. */
 function openImport(start = 'link') {
   let mode = start;
   let fromPhoto = false;
@@ -1489,6 +1489,7 @@ function openImport(start = 'link') {
   const linkBox = el('div', { class: 'f' }, field('Recipe page link', url),
     el('p', { class: 'mutedt small' }, 'Most recipe sites work. If one doesn’t, copy the recipe and use Paste text.'));
   const textBox = field('Recipe text', text);
+  const typeBox = el('p', { class: 'mutedt small' }, 'Type the name, then each ingredient on its own line: press Enter or + Add an ingredient for the next one. Steps go at the bottom.');
 
   // Photo: take one or pick from the phone's photos; up to 3 (front and back of a card)
   const pick = (capture) => {
@@ -1509,21 +1510,23 @@ function openImport(start = 'link') {
     el('div', { class: 'pt-btns' }, takeBtn, chooseBtn), thumbs);
 
   const draw = () => {
-    tabs.replaceChildren(...[['link', 'Link'], ['photo', 'Photo'], ['text', 'Paste text']].map(([k, t]) => el('button', {
+    tabs.replaceChildren(...[['link', 'Link'], ['photo', 'Photo'], ['text', 'Paste'], ['type', 'Type it']].map(([k, t]) => el('button', {
       type: 'button', 'aria-pressed': String(mode === k), onclick: () => { mode = k; msg.textContent = ''; draw(); },
     }, t)));
     linkBox.hidden = mode !== 'link';
     photoBox.hidden = mode !== 'photo';
     textBox.hidden = mode !== 'text';
+    typeBox.hidden = mode !== 'type';
     thumbs.replaceChildren(...photos.map((p, i) => el('div', { class: 'pt-rthumb' },
       el('img', { src: p.url, alt: `Recipe photo ${i + 1}` }),
       el('button', { type: 'button', class: 'pt-x', 'aria-label': `Remove photo ${i + 1}`, onclick: () => { URL.revokeObjectURL(p.url); photos.splice(i, 1); draw(); } }, '✕'))));
     takeBtn.disabled = chooseBtn.disabled = photos.length >= 3;
     go.disabled = false;
-    go.textContent = mode === 'link' ? 'Read the recipe' : mode === 'photo' ? (photos.length > 1 ? `Read ${photos.length} photos` : 'Read the photo') : 'Split it up';
+    go.textContent = mode === 'type' ? 'Start typing' : mode === 'link' ? 'Read the recipe' : mode === 'photo' ? (photos.length > 1 ? `Read ${photos.length} photos` : 'Read the photo') : 'Split it up';
   };
   async function read() {
     msg.textContent = '';
+    if (mode === 'type') { openReview({ name: '', serves: 0, time: '', url: '', source: 'text', typed: true, lines: [''], steps: [] }); return; }
     if (mode === 'text') {
       const p = R.splitPasted(text.value);
       if (!p.ingredients.length) { msg.textContent = 'Couldn’t find ingredients. Put each on its own line, starting with the amount, or add a line that says Ingredients.'; return; }
@@ -1552,7 +1555,7 @@ function openImport(start = 'link') {
     }
   }
   draw();
-  openSheet('Import a recipe', 'Recipes', [tabs, linkBox, photoBox, textBox, msg, el('div', { class: 'pt-btns' }, go)],
+  openSheet('Import a recipe', 'Recipes', [tabs, linkBox, photoBox, textBox, typeBox, msg, el('div', { class: 'pt-btns' }, go)],
     { focus: mode === 'photo' ? '.pt-seg button' : 'input' });
 }
 
@@ -1569,48 +1572,91 @@ function matchOptions() {
 const matchValue = (m) => (!m || m.kind === 'none' ? 'none' : m.kind === 'staple' ? 'staple' : `${m.kind}:${m.id}`);
 const matchFrom = (v) => (v === 'none' || v === 'staple' ? { kind: v } : { kind: v.split(':')[0], id: v.slice(v.indexOf(':') + 1) });
 
-/** Step 2: check the name, servings and what each ingredient matched; then save. */
+/**
+ * Step 2 (and Edit recipe): check the name, servings, each ingredient line and what it
+ * matched, and the steps; then save. Editing a line rereads its amount and, unless a
+ * match was picked by hand here, matches it again.
+ */
 function openReview(draft, existing = null) {
   const remembered = R.rememberedMatches(S.recipes);
-  const ings = existing
-    ? existing.ingredients.map((i) => ({ ...i }))
-    : draft.lines.map((line) => { const p = R.parseIngredient(line); return { ...p, match: R.matchIngredient(p.name, S.items, remembered) }; });
+  const fresh = (line) => { const p = R.parseIngredient(line); return { ...p, match: R.matchIngredient(p.name, S.items, remembered) }; };
+  const ings = existing ? existing.ingredients.map((i) => ({ ...i })) : draft.lines.map(fresh);
   const src = existing || draft;
   const name = input({ value: src.name || '', maxlength: '120', 'aria-label': 'Recipe name', placeholder: 'Recipe name' });
   const serves = input({ type: 'number', inputmode: 'numeric', min: '0', max: '100', value: src.serves ? String(src.serves) : '', 'aria-label': 'Serves', placeholder: '4' });
+  const time = input({ value: src.time || '', maxlength: '40', 'aria-label': 'Time', placeholder: '45 min' });
+  const steps = el('textarea', { class: 'field', rows: '6', maxlength: '30000', 'aria-label': 'Steps, one per line', placeholder: 'One step per line' });
+  steps.value = (src.steps || []).join('\n');
   const opts = matchOptions();
   const count = el('span', { class: 'pt-rcount' });
+  const list = el('div', {});
   const tally = () => { const n = ings.filter((i) => i.match.kind !== 'none').length; count.textContent = `${n} of ${ings.length} matched`; };
-  const rows = ings.map((ing) => {
+
+  const rowFor = (ing) => {
+    const line = input({ value: ing.line, maxlength: '200', 'aria-label': 'Ingredient', placeholder: 'e.g. 1 1/2 tsp salt', class: 'field pt-rline', enterkeyhint: 'next', autocomplete: 'off' });
     const s = select(opts, matchValue(ing.match));
-    s.setAttribute('aria-label', `Pantry match for ${ing.line}`);
+    s.setAttribute('aria-label', `Pantry match for ${ing.line || 'this ingredient'}`);
     if (s.value !== matchValue(ing.match)) ing.match = matchFrom(s.value); // its item was deleted
     const dot = el('span', { class: 'pt-rdot', 'aria-hidden': 'true' });
     const paint = () => { dot.className = 'pt-rdot ' + (ing.match.kind === 'none' ? 'no' : 'ok'); };
-    s.addEventListener('change', () => { ing.match = matchFrom(s.value); paint(); tally(); });
+    s.addEventListener('change', () => { ing.match = matchFrom(s.value); ing.picked = true; paint(); tally(); });
+    line.addEventListener('change', () => {
+      const p = R.parseIngredient(line.value);
+      const renamed = R.matchKey(p.name) !== R.matchKey(ing.name);
+      Object.assign(ing, { line: p.line, qty: p.qty, unit: p.unit, name: p.name });
+      line.value = p.line;
+      if (renamed && !ing.picked) { ing.match = R.matchIngredient(p.name, S.items, remembered); s.value = matchValue(ing.match); }
+      s.setAttribute('aria-label', `Pantry match for ${p.line}`);
+      paint(); tally();
+    });
+    line.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      line.dispatchEvent(new Event('change'));
+      const i = ings.indexOf(ing);
+      if (i === ings.length - 1) { if (line.value.trim()) addLine(); }
+      else { const next = list.querySelectorAll('.pt-rline')[i + 1]; if (next) next.focus(); }
+    });
+    const del = el('button', { type: 'button', class: 'pt-x', 'aria-label': `Remove ${ing.line || 'this ingredient'}`, onclick: () => {
+      ings.splice(ings.indexOf(ing), 1); draw();
+    } }, '✕');
     paint();
-    return el('div', { class: 'pt-ring' }, el('div', { class: 'pt-ring-top' }, dot, el('span', {}, ing.line)), s);
-  });
-  tally();
+    return el('div', { class: 'pt-ring' }, el('div', { class: 'pt-ring-top' }, dot, line, del), s);
+  };
+  const draw = () => { list.replaceChildren(...ings.map(rowFor)); tally(); };
+  const addLine = () => {
+    ings.push({ line: '', qty: null, unit: '', name: '', match: { kind: 'none' } });
+    draw();
+    const all = list.querySelectorAll('.pt-rline');
+    if (all.length) all[all.length - 1].focus();
+  };
+  const addBtn = btn('+ Add an ingredient', addLine);
+  draw();
+
   const save = btn(existing ? 'Save changes' : 'Save recipe', async () => {
+    const keep = ings.filter((i) => i.line.trim());
+    if (!keep.length) { toast('Add at least one ingredient.'); return; }
     save.disabled = true;
+    const stepList = steps.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+    const data = { name: name.value, ingredients: keep, serves: Number(serves.value) || 0, steps: stepList, url: src.url, time: time.value.trim() };
     try {
-      const id = await St.saveRecipe(S.pid, S.me, {
-        id: existing && existing.id, name: name.value, serves: serves.value, time: src.time, url: src.url, source: src.source,
-        ingredients: ings, steps: src.steps || [],
-      });
+      const id = await St.saveRecipe(S.pid, S.me, { ...data, id: existing && existing.id, serves: serves.value, source: src.source });
       if (!existing) St.log(S.pid, S.me, `added the recipe ${name.value.trim().slice(0, 80) || 'Untitled recipe'}`);
-      openRecipe(id, null, { name: name.value, ingredients: ings, serves: Number(serves.value) || 0, steps: src.steps || [], url: src.url, time: src.time });
+      openRecipe(id, null, data);
     } catch (e) { save.disabled = false; toast(`Couldn't save: ${errText(e)}`); }
   }, 'primary');
-  openSheet(existing ? 'Edit recipe' : 'Check the recipe', src.url ? new URL(src.url).hostname.replace(/^www\./, '') : src.source === 'photo' ? 'From a photo' : 'Pasted recipe', [
+  const title = existing ? 'Edit recipe' : src.typed ? 'Type a recipe' : 'Check the recipe';
+  const sub = src.url ? new URL(src.url).hostname.replace(/^www\./, '') : src.source === 'photo' ? 'From a photo' : src.typed ? 'Recipes' : 'Pasted recipe';
+  openSheet(title, sub, [
     field('Name', name),
-    el('div', { class: 'pt-two' }, field('Serves', serves), el('div', { class: 'f' }, el('span', { class: 'field-label' }, 'Time'), el('span', { class: 'mutedt', style: 'padding-top:10px' }, src.time || '—'))),
-    el('div', { class: 'pt-rhead' }, el('h2', { class: 'pt-h2', style: 'margin:0' }, 'Matched to your pantry'), count),
-    el('p', { class: 'mutedt small' }, 'Change any match that’s wrong. It’s remembered for the next recipe.'),
-    ...rows,
-    el('p', { class: 'mutedt small' }, `${(src.steps || []).length} steps saved with it.`),
-    el('div', { class: 'pt-btns' }, save),
+    el('div', { class: 'pt-two' }, field('Serves', serves), field('Time', time)),
+    el('div', { class: 'pt-rhead' }, el('h2', { class: 'pt-h2', style: 'margin:0' }, 'Ingredients'), count),
+    el('p', { class: 'mutedt small' }, 'Fix any line that was read wrong, and any pantry match that’s off. Matches are remembered for the next recipe.'),
+    list,
+    el('div', { class: 'pt-btns' }, addBtn),
+    el('h2', { class: 'pt-h2' }, 'Steps'),
+    steps,
+    el('div', { class: 'pt-btns', style: 'margin-top:14px' }, save),
   ], { focus: 'input' });
 }
 
