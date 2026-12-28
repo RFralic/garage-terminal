@@ -16,7 +16,7 @@
 // ingredients ("2 eggs", "1 can black beans") compare amounts, and measured ones
 // ("2 cups flour") only check that there's some in the pantry.
 
-import { groupMates, sortLots, totalQty, nextExpiry, expiryStatus, todayKey } from './logic.js';
+import { groupMates, sortLots, totalQty, nextExpiry, expiryStatus, todayKey, parseSize } from './logic.js';
 
 // ---------- amounts ----------------------------------------------------------------
 
@@ -61,6 +61,42 @@ const UNIT_OF = new Map();
 for (const [u, names] of Object.entries(MEASURED)) for (const n of names) UNIT_OF.set(n, u);
 for (const [u, names] of Object.entries(COUNTED)) for (const n of names) UNIT_OF.set(n, u);
 export const isMeasured = (unit) => unit in MEASURED;
+const CONTAINER_WORDS = Object.values(COUNTED).flat().join('|');
+
+// ---------- sizes: weights and volumes, so cans of different sizes add up -----------------
+// Weights in grams, volumes in ml. Weight and volume never compare to each other ("2 cups"
+// of something kept as "16 oz" can't be checked without knowing how heavy it is).
+const SIZE_FACTOR = {
+  oz: ['w', 28.3495], lb: ['w', 453.592], g: ['w', 1], kg: ['w', 1000],
+  'fl oz': ['v', 29.5735], cup: ['v', 236.588], pt: ['v', 473.176], qt: ['v', 946.353], gal: ['v', 3785.41],
+  ml: ['v', 1], L: ['v', 1000], tbsp: ['v', 14.7868], tsp: ['v', 4.92892],
+};
+
+/** An amount in grams or ml: { dim: 'w'|'v', base, unit } (unit = how to show it), or null. */
+function amount(qty, unit) {
+  const f = SIZE_FACTOR[unit];
+  return f && qty > 0 ? { dim: f[0], base: qty * f[1], unit } : null;
+}
+/** What one of an item holds, from its size ("15 oz", "1.5 lb", "64 fl oz"), or null. */
+export function itemSize(item) {
+  const p = parseSize(item && item.size);
+  return p.num ? amount(Number(p.num), p.unit) : null;
+}
+/** How much an ingredient line needs (scaled), from "29 oz" or "1 (29 oz) can"; null if not a weight or volume. */
+export function lineAmount(ing, factor = 1) {
+  const p = ing.line ? parseIngredient(ing.line) : ing;
+  const qty = p.qty == null ? null : p.qty * factor;
+  if (qty == null) return null;
+  if (p.each) { const a = amount(p.each.qty, p.each.unit); return a && { ...a, base: a.base * qty }; }
+  return amount(qty, p.unit);
+}
+/** grams/ml back to the unit it's shown in: "14 oz", "1.5 cup". */
+export function fmtAmount(base, unit) {
+  const f = SIZE_FACTOR[unit];
+  const n = f ? base / f[1] : base;
+  const r = n >= 10 ? Math.round(n) : Math.round(n * 10) / 10;
+  return `${r} ${unit}`;
+}
 
 /** "1 1/2" → 1.5, "½" → 0.5, "1½" → 1.5, "2-3" → 2, "3/4" → 0.75; null if none. */
 function readQty(s) {
@@ -90,7 +126,16 @@ export function parseIngredient(raw) {
   const { qty, rest } = readQty(s);
   s = rest.trim().replace(FILLER, '');
   let unit = '';
-  // "1 (15 oz) can beans": drop the size in brackets before the unit
+  // "1 (15 oz) can beans", "2 15-ounce cans beans": the size of each can, then the unit
+  let each = null;
+  const sizeRe = '(\\d+(?:\\.\\d+)?)\\s*-?\\s*(fl\\.?\\s*oz|fluid ounces?|ounces?|oz|pounds?|lbs?|grams?|g|kg|ml|milliliters?|liters?|l)\\.?';
+  let sm = new RegExp('^\\(\\s*' + sizeRe + '\\s*\\)\\s*', 'i').exec(s)
+    || new RegExp('^' + sizeRe + '\\s+(?=(?:' + CONTAINER_WORDS + ')\\b)', 'i').exec(s);
+  if (sm) {
+    const u = UNIT_OF.get(sm[2].toLowerCase().replace(/\s+/g, ' ').replace('fl.', 'fl'));
+    if (u && SIZE_FACTOR[u]) each = { qty: Number(sm[1]), unit: u };
+    s = s.slice(sm[0].length);
+  }
   s = s.replace(/^\(([^)]*)\)\s*/, '');
   const um = /^(fl\.?\s*oz|fluid ounces?|[A-Za-z]+)\.?(?=\s|$)/.exec(s);
   if (um) {
@@ -108,7 +153,9 @@ export function parseIngredient(raw) {
     .replace(/\s+/g, ' ')
     .trim();
   if (!name) name = line;
-  return { line, qty, unit, name: name.slice(0, 120) };
+  const out = { line, qty, unit, name: name.slice(0, 120) };
+  if (each && unit in COUNTED) out.each = each; // "1 (29 oz) can": 29 oz per can
+  return out;
 }
 
 /** A whole pasted recipe → { name, ingredients: [lines], steps: [lines] }. */
@@ -275,6 +322,21 @@ export function checkRecipe(recipe, items, serves, today = todayKey()) {
     if (match.kind === 'staple') return { ing, match, items: [], onHand: 0, need: 0, short: 0, status: 'staple' };
     const its = resolve(match, items);
     const onHand = its.reduce((s, it) => s + totalQty(it), 0);
+    // By size: the recipe says how much ("29 oz", "1 (29 oz) can") and the pantry items say
+    // how big each one is ("15 oz"): two 15 oz cans cover 29 oz, one 8 oz can doesn't.
+    const want = lineAmount(ing, factor);
+    const sized = want ? its.filter((it) => { const z = itemSize(it); return z && z.dim === want.dim; }) : [];
+    if (want && sized.length) {
+      const haveBase = sized.reduce((t, it) => t + totalQty(it) * itemSize(it).base, 0);
+      const status = haveBase <= 0 ? 'missing' : haveBase + 1e-6 >= want.base * 0.99 ? 'have' : 'short';
+      const shortBase = Math.max(0, want.base - haveBase);
+      return {
+        ing, match, items: sized, onHand: sized.reduce((t, it) => t + totalQty(it), 0), need: 1, short: status === 'have' ? 0 : 1, status,
+        size: { want: want.base, have: haveBase, unit: want.unit, dim: want.dim },
+        shortText: status === 'have' ? '' : fmtAmount(shortBase, want.unit),
+        haveText: fmtAmount(haveBase, want.unit), wantText: fmtAmount(want.base, want.unit),
+      };
+    }
     const counted = ing.qty != null && !isMeasured(ing.unit);
     const need = counted ? Math.max(1, Math.ceil(quarter(ing.qty * factor) - 1e-9)) : (its.length ? 1 : 0);
     let status;
@@ -338,6 +400,14 @@ export function takenLots(lots, n) {
   return out;
 }
 
+/** Items with something left, soonest-expiring first; no date goes last. */
+function byExpiry(items) {
+  return items.filter((it) => totalQty(it) > 0).sort((a, b) => {
+    const ea = nextExpiry(a), eb = nextExpiry(b);
+    return ea === eb ? 0 : !ea ? 1 : !eb ? -1 : ea < eb ? -1 : 1;
+  });
+}
+
 /**
  * What to take out of the pantry for a cooked recipe.
  * Counted ingredients take what the recipe needs (or what's there), from the brand
@@ -349,14 +419,23 @@ export function planCooked(check, usedUp = []) {
   const plan = [];
   check.rows.forEach((r, i) => {
     if (r.status === 'staple' || r.status === 'missing' || !r.items.length) return;
-    const counted = r.ing.qty != null && !isMeasured(r.ing.unit);
     const emptyIt = usedUp.includes(i);
+    if (r.size && !emptyIt) {
+      // by size: open cans soonest-expiring first until the recipe's amount is covered; a can
+      // counts as used if the recipe takes at least half of it (1 tbsp from a big bottle doesn't)
+      let left = r.size.want;
+      for (const it of byExpiry(r.items)) {
+        const per = itemSize(it).base;
+        let n = 0;
+        while (n < totalQty(it) && left > 1e-6 && left >= per / 2) { n++; left -= per; }
+        if (n) plan.push({ row: i, itemId: it.id, name: it.name, n, lots: takenLots(it.lots, n) });
+        if (left <= 1e-6) break;
+      }
+      return;
+    }
+    const counted = r.ing.qty != null && !isMeasured(r.ing.unit);
     if (!counted && !emptyIt) return;
-    // soonest-expiring brand first; no date goes last
-    const its = r.items.filter((it) => totalQty(it) > 0).sort((a, b) => {
-      const ea = nextExpiry(a), eb = nextExpiry(b);
-      return ea === eb ? 0 : !ea ? 1 : !eb ? -1 : ea < eb ? -1 : 1;
-    });
+    const its = byExpiry(r.items);
     let left = emptyIt ? Infinity : r.need;
     for (const it of its) {
       if (left <= 0) break;

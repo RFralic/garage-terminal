@@ -1495,7 +1495,7 @@ function renderRecipes() {
       note = exp ? `uses ${exp.items[0].name}, expiring` : check.usesHomemade ? 'uses something homemade' : 'everything is in the pantry';
       cls = exp ? 'warn' : 'ok';
     } else {
-      note = 'missing ' + check.missing.slice(0, 2).map((r) => (r.status === 'short' ? `${r.short} ${r.items[0]?.name || r.ing.name}` : r.ing.name)).join(', ') + (miss > 2 ? ` +${miss - 2}` : '');
+      note = 'missing ' + check.missing.slice(0, 2).map((r) => (r.status === 'short' ? `${r.shortText || r.short} ${r.items[0]?.name || r.ing.name}` : r.ing.name)).join(', ') + (miss > 2 ? ` +${miss - 2}` : '');
       cls = 'miss';
     }
     return el('button', { type: 'button', class: 'pt-row', onclick: () => openRecipe(recipe.id) },
@@ -1712,6 +1712,8 @@ function openRecipe(id, servesNow = null, fallback = null) {
       const mark = row.status === 'have' || row.status === 'staple' ? '✓' : '!';
       const sub = row.status === 'staple' ? 'always on hand'
         : row.status === 'missing' ? (row.items.length ? `${R.matchLabel(row.match, S.items)} · none left` : 'not in pantry')
+        : row.size && row.status === 'short' ? `${R.matchLabel(row.match, S.items)} · have ${row.haveText}, short ${row.shortText}`
+        : row.size ? `${R.matchLabel(row.match, S.items)} · ${row.haveText} on hand, needs ${row.wantText}`
         : row.status === 'short' ? `${R.matchLabel(row.match, S.items)} · have ${row.onHand}, short ${row.short}`
         : `${R.matchLabel(row.match, S.items)} · ${row.onHand} on hand`;
       return el('div', { class: 'pt-rrow' },
@@ -1828,7 +1830,7 @@ function openCooked(id, serves) {
       }
     }, 'primary', { disabled: !plan.length });
     openSheet('We cooked it', `${r.name}${serves ? ` · serves ${serves}` : ''}`, [
-      el('p', { class: 'mutedt small' }, 'Take these out of the pantry? Counted things (eggs, cans, tubs) come out, the ones that expire first.'),
+      el('p', { class: 'mutedt small' }, 'Take these out of the pantry? Counted things (eggs, cans, tubs) come out, the ones that expire first. When the recipe gives a size (29 oz) and the cans have one, enough cans to cover it come out.'),
       ...(rows.length ? rows : [el('p', { class: 'pt-empty' }, 'Nothing counted to take out.')]),
       ...(lasts.length ? [el('h2', { class: 'pt-h2' }, 'Measured things'),
         el('p', { class: 'mutedt small' }, 'Flour, sugar and the like stay as they are, unless they ran out.'), ...lasts] : []),
