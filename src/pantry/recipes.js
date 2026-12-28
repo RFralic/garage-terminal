@@ -390,3 +390,25 @@ export function readYield(y) {
   const n = m ? Number(m[1]) : 0;
   return n > 0 && n <= 100 ? n : 0;
 }
+
+// ---------- recipe card QR codes -------------------------------------------------------
+// A small label (30 × 20 mm) with a QR for a recipe, to stick on the paper recipe card.
+// The QR is a link, so the phone's own camera opens the recipe too; Pantry's Scan button
+// knows it as well. The link carries only the recipe's id (short = bigger QR dots); the
+// page finds which of your pantries has it.
+
+const OUR_HOSTS = /(^|\.)garageterminal\.com$|^garage-terminal-15499\.(web|firebaseapp)\.app$|^localhost$/;
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** https://garageterminal.com/apps/pantry?r=<recipe id> */
+export const recipeLink = (id, origin = 'https://garageterminal.com') => `${origin}/apps/pantry?r=${encodeURIComponent(id)}`;
+
+/** The recipe id in one of our recipe links (scanned or opened), or ''. */
+export function recipeIdFrom(text) {
+  try {
+    const u = new URL(String(text || '').trim());
+    if (!OUR_HOSTS.test(u.hostname) || !/^\/apps\/pantry\/?$/.test(u.pathname)) return '';
+    const id = u.searchParams.get('r') || '';
+    return ID.test(id) ? id : '';
+  } catch { return ''; }
+}

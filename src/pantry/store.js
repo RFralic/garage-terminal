@@ -264,6 +264,14 @@ export async function saveRecipe(pid, me, r) {
   return ref.id;
 }
 
+/** Which of these pantries has recipe `rid` ('' if none). */
+export async function findRecipePantry(pids, rid) {
+  for (const pid of pids) {
+    try { if ((await getDoc(doc(db, 'pantries', pid, 'recipes', rid))).exists()) return pid; } catch { /* not readable: skip */ }
+  }
+  return '';
+}
+
 export function deleteRecipe(pid, id) {
   return queued(deleteDoc(doc(db, 'pantries', pid, 'recipes', id)));
 }

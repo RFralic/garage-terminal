@@ -17,6 +17,8 @@
 import { code128cModules, code128cWidth, QUIET } from './code128.js';
 import { fmtMDY, fmtMY, spacedCode } from './logic.js';
 
+import { qrMatrix } from '../lib/qr.js';
+
 export const DPI = 203;
 const DOTS_PER_MM = 8;
 
@@ -348,6 +350,63 @@ export function renderQuickLabel(d, sizeKey) {
 
   toBlackAndWhite(ctx, W, H);
   return c;
+}
+
+/**
+ * A recipe card label, 30 × 20 mm only (240 × 160 dots): the recipe's QR on the left at the
+ * full label height (whole dots per module, 2-module quiet zone; the label edge adds more),
+ * the recipe name on the right, "SCAN FOR RECIPE" under it. d = { name, link }.
+ */
+export function renderRecipeLabel(d) {
+  const W = 30 * DOTS_PER_MM, H = 20 * DOTS_PER_MM;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  const q = qrMatrix(d.link, { ec: 'M' });
+  const quiet = 2;
+  const mod = Math.max(1, Math.floor(H / (q.size + quiet * 2)));
+  const box = mod * (q.size + quiet * 2);
+  const ox = mod * quiet, oy = Math.floor((H - box) / 2) + mod * quiet;
+  ctx.fillStyle = '#000';
+  for (let r = 0; r < q.size; r++) for (let col = 0; col < q.size; col++) if (q.get(r, col)) ctx.fillRect(ox + col * mod, oy + r * mod, mod, mod);
+
+  // the words: name (bold, up to 4 lines, as big as fits), then SCAN FOR RECIPE
+  const tx = box + 2, tw = W - tx - 6;
+  const footPx = 12;
+  const footY = H - 10;
+  const maxBottom = footY - footPx - 4;
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  let px = 24, lines = [];
+  for (; px >= 12; px--) {
+    ctx.font = `700 ${px}px ${SANS}`;
+    lines = wrap(ctx, d.name || 'Recipe', tw);
+    const tooWide = lines.some((ln) => ctx.measureText(ln).width > tw);
+    if (!tooWide && 8 + lines.length * Math.round(px * 1.12) <= maxBottom && lines.length <= 4) break;
+  }
+  ctx.font = `700 ${px}px ${SANS}`;
+  lines = wrap(ctx, d.name || 'Recipe', tw).slice(0, 4);
+  const lh = Math.round(px * 1.12);
+  let y = 8 + px;
+  for (const ln of lines) {
+    let t = ln;
+    while (t.length > 1 && ctx.measureText(t).width > tw) t = t.slice(0, -2) + '…';
+    if (y > maxBottom + px) break;
+    ctx.fillText(t, tx, y); y += lh;
+  }
+  ctx.font = `700 ${footPx}px ${MONO}`;
+  let foot = 'SCAN FOR RECIPE';
+  if (ctx.measureText(foot).width > tw) foot = 'SCAN ME';
+  ctx.fillText(foot, tx, footY);
+  toBlackAndWhite(ctx, W, H);
+  return c;
+}
+
+/** "recipe-grandmas-biscuits-30x20mm.png" */
+export function recipeLabelFileName(name) {
+  const slug = String(name || 'recipe').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'recipe';
+  return `recipe-${slug}-30x20mm.png`;
 }
 
 /** "quicklabel-taco-seasoning.png" */
