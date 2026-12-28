@@ -303,3 +303,54 @@ describe('Recipes: QR codes for recipe cards', () => {
     assert.equal(versionFor(recipeLink('aB3dE5gH7jK9mN1pQ3sT').length), 4);
   });
 });
+
+import { lineAmount, itemSize, fmtAmount } from '../src/pantry/recipes.js';
+
+describe('Recipes: can sizes add up', () => {
+  const pizza = (line) => ({ name: 'Pizza sauce', serves: 4, ingredients: [{ ...parseIngredient(line), match: { kind: 'group', id: 'ts' } }] });
+  const sauce = (cans) => cans.map(([id, size, qty, expires = '']) => ({ id, name: 'Tomato sauce', groupId: 'ts', size, lots: [{ qty, expires }] }));
+
+  test('reads the size of each can', () => {
+    assert.deepEqual(parseIngredient('1 (29 oz) can tomato sauce').each, { qty: 29, unit: 'oz' });
+    assert.deepEqual(parseIngredient('2 15-ounce cans black beans').each, { qty: 15, unit: 'oz' });
+    assert.deepEqual(parseIngredient('1 (15.5-ounce) can corn').each, { qty: 15.5, unit: 'oz' });
+    assert.equal(parseIngredient('1 can corn').each, undefined);
+    assert.equal(Math.round(lineAmount({ line: '2 15-ounce cans black beans' }).base), 850);
+    assert.equal(itemSize({ size: '15 oz' }).dim, 'w');
+    assert.equal(itemSize({ size: '12 pieces' }), null);
+    assert.equal(fmtAmount(14 * 28.3495, 'oz'), '14 oz');
+  });
+  test('two 15 oz cans cover a 29 oz can; one 8 oz can does not', () => {
+    const two = checkRecipe(pizza('1 (29 oz) can tomato sauce'), sauce([['a', '15 oz', 2]]), 4, TODAY).rows[0];
+    assert.equal(two.status, 'have'); assert.equal(two.haveText, '30 oz'); assert.equal(two.wantText, '29 oz');
+    const one = checkRecipe(pizza('1 (29 oz) can tomato sauce'), sauce([['a', '8 oz', 1]]), 4, TODAY).rows[0];
+    assert.equal(one.status, 'short'); assert.equal(one.shortText, '21 oz');
+  });
+  test('different can sizes in a group add up', () => {
+    const r = checkRecipe(pizza('29 oz tomato sauce'), sauce([['a', '15 oz', 1], ['b', '8 oz', 2]]), 4, TODAY).rows[0];
+    assert.equal(r.status, 'have'); assert.equal(r.haveText, '31 oz');
+  });
+  test('servings scale the amount', () => {
+    assert.equal(checkRecipe(pizza('1 (29 oz) can tomato sauce'), sauce([['a', '15 oz', 2]]), 8, TODAY).rows[0].shortText, '28 oz');
+  });
+  test('no size on the item: counts cans like before', () => {
+    const r = checkRecipe(pizza('1 (29 oz) can tomato sauce'), sauce([['a', '', 1]]), 4, TODAY).rows[0];
+    assert.equal(r.status, 'have'); assert.equal(r.size, undefined);
+  });
+  test('weight and volume never compare', () => {
+    const r = checkRecipe(pizza('2 cups tomato sauce'), sauce([['a', '15 oz', 1]]), 4, TODAY).rows[0];
+    assert.equal(r.size, undefined); assert.equal(r.status, 'have');
+  });
+  test('we cooked it opens enough cans, soonest-expiring first', () => {
+    const items = sauce([['late', '15 oz', 2, '2028-01-01'], ['soon', '15 oz', 1, '2027-01-05']]);
+    const plan = planCooked(checkRecipe(pizza('1 (29 oz) can tomato sauce'), items, 4, TODAY));
+    assert.deepEqual(plan.map((p) => [p.itemId, p.n]), [['soon', 1], ['late', 1]]);
+  });
+  test('a little from a big container is not a whole container used', () => {
+    const oil = [{ id: 'oil', name: 'Olive oil', size: '16.9 fl oz', lots: [{ qty: 1, expires: '' }] }];
+    const r = { serves: 1, ingredients: [{ ...parseIngredient('2 tbsp olive oil'), match: { kind: 'item', id: 'oil' } }] };
+    const c = checkRecipe(r, oil, 1, TODAY);
+    assert.equal(c.rows[0].status, 'have');
+    assert.deepEqual(planCooked(c), []);
+  });
+});
