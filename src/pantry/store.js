@@ -250,7 +250,7 @@ export async function saveRecipe(pid, me, r) {
     url: String(r.url || '').slice(0, 500),
     serves: Math.max(0, Math.min(100, Math.floor(Number(r.serves) || 0))),
     time: String(r.time || '').slice(0, 40),
-    source: r.source === 'link' ? 'link' : 'text',
+    source: ['link', 'photo'].includes(r.source) ? r.source : 'text',
     ingredients: (r.ingredients || []).slice(0, 80).map((i) => ({
       line: String(i.line || '').slice(0, 200), qty: i.qty == null ? null : Number(i.qty), unit: String(i.unit || '').slice(0, 20),
       name: String(i.name || '').slice(0, 120), match: clean(i.match),
@@ -274,6 +274,40 @@ export async function readRecipeLink(url) {
   const { functions } = await import('../lib/firebase.js');
   const call = httpsCallable(functions, 'recipeLink', { timeout: 20000 });
   return (await call({ url })).data;
+}
+
+/**
+ * A photo, shrunk on the phone to at most 2000 px on its long side (JPEG), as base64.
+ * Keeps uploads small and quick; text recognition doesn't need more.
+ */
+export async function shrinkPhoto(file, max = 2000) {
+  let img;
+  try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { img = null; }
+  if (!img) {
+    img = await new Promise((ok, bad) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => bad(new Error('That file isn’t a photo this phone can open.'));
+      i.src = URL.createObjectURL(file);
+    });
+  }
+  const w = img.width, h = img.height;
+  const k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const url = c.toDataURL('image/jpeg', 0.85);
+  return url.slice(url.indexOf(',') + 1);
+}
+
+/** Reads the writing on up to 3 recipe photos (recipeOcr function, Cloud Vision). Returns the text. */
+export async function readRecipePhotos(pid, files) {
+  const photos = [];
+  for (const f of files.slice(0, 3)) photos.push(await shrinkPhoto(f));
+  const { httpsCallable } = await import('firebase/functions');
+  const { functions } = await import('../lib/firebase.js');
+  const call = httpsCallable(functions, 'recipeOcr', { timeout: 60000 });
+  return (await call({ pantryId: pid, photos })).data.text;
 }
 
 // ---------- people, invites, settings ---------------------------------------------

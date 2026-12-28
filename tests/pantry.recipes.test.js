@@ -222,3 +222,63 @@ describe('Recipes: reading a recipe page', () => {
     assert.equal(page.html, '<p>ok</p>');
   });
 });
+
+import { recipeOcrHandler, checkPhoto, textFromVision, visionRequest, callVision, DAILY_LIMIT } from '../functions/recipe-ocr.js';
+
+describe('Recipes: reading a photo of a recipe card', () => {
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]).toString('base64');
+  const roles = { p1: { ann: 'member', val: 'viewer', bob: 'owner' } };
+  const fakeStore = () => {
+    const used = {};
+    return {
+      used,
+      role: async (pid, uid) => (roles[pid] || {})[uid],
+      bump: async (uid, day, limit) => { const k = uid + day; if ((used[k] || 0) >= limit) return false; used[k] = (used[k] || 0) + 1; return true; },
+    };
+  };
+  const vision = async (photos) => `Grandma's biscuits\n2 cups flour\n${photos.length} photo`;
+  const req = (uid, data) => ({ auth: uid ? { uid } : null, data });
+
+  test('a member gets the text back', async () => {
+    const out = await recipeOcrHandler(req('ann', { pantryId: 'p1', photos: [JPEG] }), { store: fakeStore(), vision, today: TODAY });
+    assert.match(out.text, /^Grandma's biscuits\n2 cups flour/);
+  });
+  test('signed out, viewers and outsiders are refused', async () => {
+    const deps = { store: fakeStore(), vision, today: TODAY };
+    await assert.rejects(recipeOcrHandler(req(null, { pantryId: 'p1', photos: [JPEG] }), deps), (e) => e.code === 'unauthenticated');
+    await assert.rejects(recipeOcrHandler(req('val', { pantryId: 'p1', photos: [JPEG] }), deps), (e) => e.code === 'permission-denied');
+    await assert.rejects(recipeOcrHandler(req('carol', { pantryId: 'p1', photos: [JPEG] }), deps), (e) => e.code === 'permission-denied');
+  });
+  test('only real photos, at most 3', async () => {
+    const deps = { store: fakeStore(), vision, today: TODAY };
+    await assert.rejects(recipeOcrHandler(req('ann', { pantryId: 'p1', photos: [] }), deps), /Add a photo/);
+    await assert.rejects(recipeOcrHandler(req('ann', { pantryId: 'p1', photos: [JPEG, JPEG, JPEG, JPEG] }), deps), /Up to 3/);
+    assert.throws(() => checkPhoto(Buffer.from('hello there').toString('base64')), /Only photos/);
+    assert.throws(() => checkPhoto('not base64!'), /didn’t come through/);
+    assert.ok(checkPhoto(JPEG).length);
+  });
+  test(`stops at ${DAILY_LIMIT} photos a day per person`, async () => {
+    const store = fakeStore();
+    const deps = { store, vision, today: TODAY };
+    for (let i = 0; i < DAILY_LIMIT; i++) await recipeOcrHandler(req('bob', { pantryId: 'p1', photos: [JPEG] }), deps);
+    await assert.rejects(recipeOcrHandler(req('bob', { pantryId: 'p1', photos: [JPEG] }), deps), (e) => e.code === 'resource-exhausted');
+    await recipeOcrHandler(req('bob', { pantryId: 'p1', photos: [JPEG] }), { ...deps, today: '2026-12-29' }); // new day
+  });
+  test('Vision request and answer', () => {
+    assert.equal(visionRequest(['abc']).requests[0].features[0].type, 'DOCUMENT_TEXT_DETECTION');
+    assert.equal(textFromVision({ responses: [{ fullTextAnnotation: { text: 'Card 1\r\n' } }, {}, { fullTextAnnotation: { text: 'Card 2' } }] }), 'Card 1\n\nCard 2');
+    assert.throws(() => textFromVision({ responses: [{ error: { message: 'Bad image' } }] }), /clearer/);
+  });
+  test('Vision turned off tells the sysop what to do', async () => {
+    const fake = async () => ({ ok: false, status: 403, json: async () => ({ error: { message: 'Cloud Vision API has not been used in project 1 before or it is disabled.' } }) });
+    await assert.rejects(callVision(['abc'], { getToken: async () => 't', fetchImpl: fake }), (e) => e.code === 'failed-precondition');
+    const ok = async (u, o) => { assert.match(o.headers.authorization, /^Bearer t$/); return { ok: true, status: 200, json: async () => ({ responses: [{ fullTextAnnotation: { text: 'Hi' } }] }) }; };
+    assert.equal(await callVision(['abc'], { getToken: async () => 't', fetchImpl: ok }), 'Hi');
+  });
+  test('a handwritten card read without headings still splits up', () => {
+    const r = splitPasted("Grandma's Biscuits\n2 cups flour\n1 tbsp baking powder\n1/2 cup butter\n3/4 cup milk\nCut butter into flour.\nBake at 450 for 12 min.");
+    assert.equal(r.name, "Grandma's Biscuits");
+    assert.equal(r.ingredients.length, 4);
+    assert.equal(r.steps.length, 2);
+  });
+});

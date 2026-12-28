@@ -1444,7 +1444,7 @@ function renderRecipes() {
   if (!S.recipes.length) {
     T.recipeList.replaceChildren(el('div', { class: 'pt-note' },
       el('b', {}, 'No recipes yet'),
-      el('span', {}, 'Import a recipe from a link or paste one in. The pantry checks every recipe against what you have and lists the ones you can make right now.'),
+      el('span', {}, 'Import a recipe from a link, a photo of a recipe card, or paste one in. The pantry checks every recipe against what you have and lists the ones you can make right now.'),
       canEdit() ? btn('+ Import a recipe', openImport, 'primary') : null));
     return;
   }
@@ -1475,9 +1475,11 @@ function renderRecipes() {
   T.recipeList.replaceChildren(...out);
 }
 
-/** Step 1: where the recipe comes from. */
-function openImport() {
-  let mode = 'link';
+/** Step 1: where the recipe comes from: a link, a photo of the card, or pasted text. */
+function openImport(start = 'link') {
+  let mode = start;
+  let fromPhoto = false;
+  const photos = [];
   const url = input({ type: 'url', inputmode: 'url', placeholder: 'https://…', 'aria-label': 'Recipe page link', autocomplete: 'off' });
   const text = el('textarea', { class: 'field', rows: '10', maxlength: '20000', 'aria-label': 'Recipe text',
     placeholder: 'Paste the recipe: its name, the ingredients (one per line), then the steps.' });
@@ -1487,35 +1489,71 @@ function openImport() {
   const linkBox = el('div', { class: 'f' }, field('Recipe page link', url),
     el('p', { class: 'mutedt small' }, 'Most recipe sites work. If one doesn’t, copy the recipe and use Paste text.'));
   const textBox = field('Recipe text', text);
+
+  // Photo: take one or pick from the phone's photos; up to 3 (front and back of a card)
+  const pick = (capture) => {
+    const f = el('input', { type: 'file', accept: 'image/*', capture: capture ? 'environment' : false, multiple: capture ? false : true, hidden: true });
+    f.addEventListener('change', () => {
+      for (const file of f.files) if (photos.length < 3) photos.push({ file, url: URL.createObjectURL(file) });
+      if (f.files.length && photos.length >= 3) msg.textContent = 'That’s 3 photos, the most at once.';
+      f.remove(); draw();
+    });
+    document.body.append(f);
+    f.click();
+  };
+  const thumbs = el('div', { class: 'pt-rthumbs' });
+  const takeBtn = btn('Take a photo', () => pick(true));
+  const chooseBtn = btn('Choose from photos', () => pick(false));
+  const photoBox = el('div', { class: 'f' },
+    el('p', { class: 'mutedt small' }, 'A recipe card or cookbook page, flat, in good light, filling the photo. Handwriting works too. Add the back of a card as a second photo.'),
+    el('div', { class: 'pt-btns' }, takeBtn, chooseBtn), thumbs);
+
   const draw = () => {
-    tabs.replaceChildren(...[['link', 'Link'], ['text', 'Paste text']].map(([k, t]) => el('button', {
+    tabs.replaceChildren(...[['link', 'Link'], ['photo', 'Photo'], ['text', 'Paste text']].map(([k, t]) => el('button', {
       type: 'button', 'aria-pressed': String(mode === k), onclick: () => { mode = k; msg.textContent = ''; draw(); },
     }, t)));
     linkBox.hidden = mode !== 'link';
+    photoBox.hidden = mode !== 'photo';
     textBox.hidden = mode !== 'text';
-    go.textContent = mode === 'link' ? 'Read the recipe' : 'Split it up';
+    thumbs.replaceChildren(...photos.map((p, i) => el('div', { class: 'pt-rthumb' },
+      el('img', { src: p.url, alt: `Recipe photo ${i + 1}` }),
+      el('button', { type: 'button', class: 'pt-x', 'aria-label': `Remove photo ${i + 1}`, onclick: () => { URL.revokeObjectURL(p.url); photos.splice(i, 1); draw(); } }, '✕'))));
+    takeBtn.disabled = chooseBtn.disabled = photos.length >= 3;
+    go.disabled = false;
+    go.textContent = mode === 'link' ? 'Read the recipe' : mode === 'photo' ? (photos.length > 1 ? `Read ${photos.length} photos` : 'Read the photo') : 'Split it up';
   };
   async function read() {
     msg.textContent = '';
     if (mode === 'text') {
       const p = R.splitPasted(text.value);
       if (!p.ingredients.length) { msg.textContent = 'Couldn’t find ingredients. Put each on its own line, starting with the amount, or add a line that says Ingredients.'; return; }
-      openReview({ name: p.name, serves: 0, time: '', url: '', source: 'text', lines: p.ingredients, steps: p.steps });
+      openReview({ name: p.name, serves: 0, time: '', url: '', source: fromPhoto ? 'photo' : 'text', lines: p.ingredients, steps: p.steps });
       return;
     }
-    if (!url.value.trim()) { msg.textContent = 'Paste a link first.'; return; }
-    if (St.isOffline()) { msg.textContent = 'Reading a link needs a connection. Paste the text instead, or try again later.'; return; }
+    if (mode === 'photo' && !photos.length) { msg.textContent = 'Take or choose a photo first.'; return; }
+    if (mode === 'link' && !url.value.trim()) { msg.textContent = 'Paste a link first.'; return; }
+    if (St.isOffline()) { msg.textContent = 'This needs a connection. Try again when you have signal, or type the recipe in.'; return; }
     go.disabled = true; go.textContent = 'Reading…';
     try {
+      if (mode === 'photo') {
+        text.value = await St.readRecipePhotos(S.pid, photos.map((p) => p.file));
+        fromPhoto = true;
+        mode = 'text';
+        draw();
+        msg.textContent = 'Here’s what it read. Fix anything it got wrong (amounts especially), then tap Split it up.';
+        text.focus();
+        return;
+      }
       const r = await St.readRecipeLink(url.value.trim());
       openReview({ name: r.name, serves: r.serves, time: r.time, url: r.url, source: 'link', lines: r.ingredients, steps: r.steps });
     } catch (e) {
-      msg.textContent = (e && e.message) || 'Couldn’t read that link.';
-      go.disabled = false; draw();
+      msg.textContent = (e && e.message) || 'Couldn’t read that.';
+      draw();
     }
   }
   draw();
-  openSheet('Import a recipe', 'Recipes', [tabs, linkBox, textBox, msg, el('div', { class: 'pt-btns' }, go)], { focus: 'input' });
+  openSheet('Import a recipe', 'Recipes', [tabs, linkBox, photoBox, textBox, msg, el('div', { class: 'pt-btns' }, go)],
+    { focus: mode === 'photo' ? '.pt-seg button' : 'input' });
 }
 
 /** The things an ingredient can be matched to: not in pantry, always on hand, or an item/group. */
@@ -1565,7 +1603,7 @@ function openReview(draft, existing = null) {
       openRecipe(id, null, { name: name.value, ingredients: ings, serves: Number(serves.value) || 0, steps: src.steps || [], url: src.url, time: src.time });
     } catch (e) { save.disabled = false; toast(`Couldn't save: ${errText(e)}`); }
   }, 'primary');
-  openSheet(existing ? 'Edit recipe' : 'Check the recipe', src.url ? new URL(src.url).hostname.replace(/^www\./, '') : 'Pasted recipe', [
+  openSheet(existing ? 'Edit recipe' : 'Check the recipe', src.url ? new URL(src.url).hostname.replace(/^www\./, '') : src.source === 'photo' ? 'From a photo' : 'Pasted recipe', [
     field('Name', name),
     el('div', { class: 'pt-two' }, field('Serves', serves), el('div', { class: 'f' }, el('span', { class: 'field-label' }, 'Time'), el('span', { class: 'mutedt', style: 'padding-top:10px' }, src.time || '—'))),
     el('div', { class: 'pt-rhead' }, el('h2', { class: 'pt-h2', style: 'margin:0' }, 'Matched to your pantry'), count),
@@ -1797,11 +1835,14 @@ function showWhatsNew() {
   const u = unseenUpdate();
   if (!u || sheet || document.getElementById('gtInstallNote')) return;
   markUpdatesSeen();
+  const act = u.action && u.action.tab ? btn(u.action.label, () => { closeSheet(); showTab(u.action.tab); }, 'primary') : null;
   openSheet(u.title, `What's new in Pantry · ${updateDate(u.date)}`, [
+    u.intro ? el('p', { class: 'pt-newsintro' }, u.intro) : null,
     el('ul', { class: 'pt-newslist' }, ...u.points.map((p) => el('li', {}, p))),
     el('p', { class: 'mutedt small', style: 'margin:0 0 12px' }, "See every update any time under Household → What's new."),
-    el('div', { class: 'pt-btns' }, btn('Got it', closeSheet, 'primary'), btn("See what's new", () => { closeSheet(); showTab('household'); }, 'ghost')),
-  ]);
+    el('div', { class: 'pt-btns' }, act, btn('Got it', closeSheet, act ? 'ghost' : 'primary'),
+      act ? null : btn("See what's new", () => { closeSheet(); showTab('household'); }, 'ghost')),
+  ], { focus: act ? '.pt-btns .primary' : undefined });
 }
 
 // Household → putting Pantry on the phone's home screen as its own app (public/pantry.webmanifest;

@@ -38,7 +38,7 @@ import { accountsHandler, statsHandler } from './stats.js';
 import { signInLinkHandler } from './signin.js';
 import { alexaHttp, alexaLinkCodeCall, alexaTokenHttp } from './alexa.js';
 import { receiptsHttp } from './receipts-zip.js';
-import { recipeLinkCall } from './recipe-link.js';
+import { recipeLinkCall, recipeOcrCall } from './recipe-link.js';
 import { getAuth } from 'firebase-admin/auth';
 import { getStorage } from 'firebase-admin/storage';
 
@@ -149,6 +149,11 @@ export const alexaLinkCode = onCall({ maxInstances: 2 }, alexaLinkCodeCall);
 // Pantry → Recipes → Import from a link: reads the page's schema.org recipe card
 // (recipe-link.js). Signed-in only, public sites only, 10 s and 3 MB at most.
 export const recipeLink = onCall({ maxInstances: 3, timeoutSeconds: 20 }, (request) => recipeLinkCall(request));
+
+// Pantry → Recipes → Import from a photo: Cloud Vision reads the card (recipe-ocr.js).
+// Needs the Cloud Vision API turned on for the project (free for 1,000 photos a month).
+// Owner/members of the pantry only, 30 photos per person per day.
+export const recipeOcr = onCall({ maxInstances: 2, memory: '512MiB', timeoutSeconds: 60 }, recipeOcrCall);
 
 // Expense Tracker → Export → Download receipts (.zip), and the receipt viewer's Download. Public at
 // the network level so the browser can reach it; it checks the member's ID token itself and only

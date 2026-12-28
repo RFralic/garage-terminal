@@ -809,7 +809,7 @@ service cloud.firestore {
           && (!('url' in request.resource.data) || (request.resource.data.url is string && request.resource.data.url.size() <= 500))
           && (!('serves' in request.resource.data) || (request.resource.data.serves is int && request.resource.data.serves >= 0 && request.resource.data.serves <= 100))
           && (!('time' in request.resource.data) || (request.resource.data.time is string && request.resource.data.time.size() <= 40))
-          && (!('source' in request.resource.data) || request.resource.data.source in ['link', 'text'])
+          && (!('source' in request.resource.data) || request.resource.data.source in ['link', 'text', 'photo'])
           && request.resource.data.ingredients is list && request.resource.data.ingredients.size() <= 80
           && request.resource.data.steps is list && request.resource.data.steps.size() <= 60
           && request.resource.data.updatedBy == request.auth.uid
@@ -861,6 +861,12 @@ service cloud.firestore {
     match /alexaCodes/{h} {
       allow read, write: if false;
     }
+    // recipeOcrUse/{uid}: photos read today for Pantry → Import recipe → Photo (the
+    // recipeOcr function counts them with the Admin SDK). Nobody reads or writes it here.
+    match /recipeOcrUse/{uid} {
+      allow read, write: if false;
+    }
+
     match /alexaTokens/{h} {
       allow read, write: if false;
     }
