@@ -240,3 +240,40 @@ describe('Pantry: leaving, roles and settings', () => {
     await assertSucceeds(deleteDoc(P(as('bob'))));
   });
 });
+
+describe('Pantry: recipes', () => {
+  const recipe = (by, extra = {}) => ({
+    name: 'Black bean soup', url: 'https://example.com/soup', serves: 4, time: '45 min', source: 'link',
+    ingredients: [{ line: '2 cans black beans', qty: 2, unit: 'can', name: 'black beans', match: { kind: 'item', id: 'i1' } }],
+    steps: ['Cook.'], createdBy: by, createdAt: serverTimestamp(), updatedBy: by, updatedAt: serverTimestamp(), ...extra,
+  });
+
+  test('owner and members save recipes; viewers can read them', async () => {
+    await assertSucceeds(setDoc(P(as('bob'), 'recipes', 'r1'), recipe('bob')));
+    await assertSucceeds(setDoc(P(as('ann'), 'recipes', 'r2'), recipe('ann')));
+    await assertFails(setDoc(P(as('val'), 'recipes', 'r3'), recipe('val')));
+    await assertSucceeds(getDoc(P(as('val'), 'recipes', 'r1')));
+    await assertSucceeds(getDocs(collection(as('val'), 'pantries', 'p1', 'recipes')));
+  });
+  test('people outside the pantry, and the sysop, can’t see or add recipes', async () => {
+    await seedRaw(env, (db) => setDoc(doc(db, 'pantries', 'p1', 'recipes', 'r1'), { ...recipe('bob'), updatedAt: new Date(), createdAt: new Date() }));
+    for (const who of ['carol', 'boss']) {
+      await assertFails(getDoc(P(as(who), 'recipes', 'r1')));
+      await assertFails(setDoc(P(as(who), 'recipes', 'r9'), recipe(who)));
+    }
+    await assertFails(getDoc(P(guest(), 'recipes', 'r1')));
+  });
+  test('shape: name required, known fields only, signed by the writer', async () => {
+    await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('ann', { name: '' })));
+    await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('ann', { secret: 1 })));
+    await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('bob')));
+    await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('ann', { serves: 1000 })));
+    await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('ann', { source: 'photo' })));
+    await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('ann', { steps: 'Cook.' })));
+  });
+  test('members delete recipes; viewers can’t', async () => {
+    await seedRaw(env, (db) => setDoc(doc(db, 'pantries', 'p1', 'recipes', 'r1'), { ...recipe('bob'), updatedAt: new Date(), createdAt: new Date() }));
+    await assertFails(deleteDoc(P(as('val'), 'recipes', 'r1')));
+    await assertSucceeds(deleteDoc(P(as('ann'), 'recipes', 'r1')));
+  });
+});

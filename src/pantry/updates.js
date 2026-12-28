@@ -4,6 +4,18 @@
 
 export const UPDATES = [
   {
+    id: '2026-12-28-recipes',
+    date: '2026-12-28',
+    title: 'Recipes: what can we make?',
+    points: [
+      'A new Recipes tab. Import a recipe from a link, or paste it in.',
+      'Each ingredient is matched to something in the pantry. Fix a match once and it\'s remembered.',
+      'Recipes you have everything for are listed first, then ones missing a thing or two.',
+      'Add what\'s missing to the shopping list in one tap.',
+      'We cooked it takes the eggs, cans and tubs it used out of the pantry, with Undo.',
+    ],
+  },
+  {
     id: '2026-12-22-stores',
     date: '2026-12-22',
     title: 'Shopping list by store',

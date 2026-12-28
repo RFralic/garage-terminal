@@ -5,6 +5,8 @@
 //   Pantry tab     search, Scan, expiring / running low, items by location; Bulk scan in
 //                  (scan a load into one place, check the list, save it all) and Move (an
 //                  item, or some of it, to another place: logic.js planMove / planBulk)
+//   Recipes tab    saved recipes checked against the pantry: what we can make now, what's
+//                  missing (to the shopping list), "We cooked it" (recipes.js)
 //   Shopping tab   running low (automatic) + things added by hand, Scan groceries in
 //   Household tab  people and roles, invite codes, use-by defaults, activity
 //
@@ -19,6 +21,7 @@ import { logOff, watchSession } from '../lib/session.js';
 import { el, timeAgo } from '../lib/ui.js';
 import * as L from '../pantry/logic.js';
 import * as St from '../pantry/store.js';
+import * as R from '../pantry/recipes.js';
 import { lookupProduct } from '../pantry/off.js';
 import { SITE_APP_WARNING, installNote } from '../lib/install-note.js';
 import { UPDATES, markUpdatesSeen, unseenUpdate, updateDate } from '../pantry/updates.js';
@@ -32,8 +35,8 @@ const store = {
 };
 
 const S = {
-  me: null, pantries: [], pid: '', pantry: null, items: [], shopping: [], activity: [],
-  tab: 'pantry', filter: 'All', shopFilter: 'All', search: '', unsubs: [],
+  me: null, pantries: [], pid: '', pantry: null, items: [], shopping: [], activity: [], recipes: [],
+  tab: 'pantry', filter: 'All', shopFilter: 'All', search: '', recipeFilter: 'All', recipeSearch: '', unsubs: [],
 };
 
 const role = () => (S.pantry && S.me && S.pantry.members ? S.pantry.members[S.me.uid] : '');
@@ -167,7 +170,7 @@ function show(which) {
 
 function showTab(tab) {
   S.tab = tab;
-  for (const t of ['pantry', 'shopping', 'household']) $('tab-' + t).hidden = t !== tab;
+  for (const t of ['pantry', 'recipes', 'shopping', 'household']) $('tab-' + t).hidden = t !== tab;
   for (const b of document.querySelectorAll('#pt-tabs button')) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -331,7 +334,7 @@ function stopWatching() {
 function openPantry(pid) {
   stopWatching();
   closeSheet();
-  Object.assign(S, { pid, pantry: null, items: [], shopping: [], activity: [], filter: 'All', search: '' });
+  Object.assign(S, { pid, pantry: null, items: [], shopping: [], activity: [], recipes: [], filter: 'All', search: '' });
   store.set('ptPantry', pid);
   show('loading');
   const fail = (e) => toast(`Lost the connection to the pantry: ${errText(e)}`);
@@ -356,6 +359,7 @@ function openPantry(pid) {
   }));
   S.unsubs.push(St.watchItems(pid, (items) => { S.items = items; renderTop(); renderTab(); }, fail));
   S.unsubs.push(St.watchShopping(pid, (list) => { S.shopping = list; renderTop(); if (S.tab === 'shopping') renderShopping(); }, fail));
+  S.unsubs.push(St.watchRecipes(pid, (list) => { S.recipes = list; if (S.tab === 'recipes') renderRecipes(); }, () => {}));
   S.unsubs.push(St.watchActivity(pid, (list) => { S.activity = list; if (S.tab === 'household') renderActivity(); }, () => {}));
 }
 
@@ -382,6 +386,7 @@ $('pt-switch').addEventListener('change', (e) => openPantry(e.target.value));
 function renderTab() {
   if (!S.pantry) return;
   if (S.tab === 'pantry') renderPantry();
+  else if (S.tab === 'recipes') renderRecipes();
   else if (S.tab === 'shopping') renderShopping();
   else renderHousehold();
 }
@@ -402,6 +407,19 @@ function buildTabs() {
   T.list = el('div', { class: 'pt-list' });
   T.adds = el('div', { class: 'pt-adds' });
   $('tab-pantry').replaceChildren(el('div', { class: 'pt-bar' }, searchWrap, scan, quickLabel), T.adds, T.tiles, T.chips, T.list);
+
+  // Recipes tab
+  const rsearch = input({ type: 'search', placeholder: 'Search recipes', 'aria-label': 'Search recipes', autocomplete: 'off' });
+  rsearch.addEventListener('input', () => { S.recipeSearch = rsearch.value; renderRecipes(); });
+  const rsWrap = el('div', { class: 'pt-search' }, rsearch);
+  rsWrap.prepend(svgSearch());
+  T.importBtn = btn('+ Import', openImport, 'primary');
+  T.recipeChips = el('div', { class: 'pt-chips', role: 'group', 'aria-label': 'Show recipes' });
+  T.recipeList = el('div', { class: 'pt-list' });
+  $('tab-recipes').replaceChildren(
+    el('div', { class: 'pt-top' }, el('div', { class: 'pt-title' }, el('h1', {}, 'What can we make?'))),
+    el('div', { class: 'pt-bar' }, rsWrap, T.importBtn), T.recipeChips, T.recipeList,
+  );
 
   // Shopping tab
   T.low = el('div', {});
@@ -1400,6 +1418,278 @@ async function openLabels(it, intro = '') {
   draw();
   await fontsReady();
   if (preview.isConnected) draw();
+}
+
+// ---------- Recipes tab ---------------------------------------------------------------
+// Saved recipes, checked against what's in the pantry right now (recipes.js): ready to
+// make first, then the ones missing a thing or two. Import from a link (the recipeLink
+// function reads the site's recipe card) or by pasting the text. Each ingredient is
+// matched to a pantry item; a match fixed once is remembered for later recipes.
+
+const RECIPE_FILTERS = ['All', 'Ready', 'Uses expiring', 'Homemade'];
+
+function renderRecipes() {
+  if (!S.pantry || !T.recipeList) return;
+  T.importBtn.hidden = !canEdit();
+  const today = L.todayKey();
+  const q = S.recipeSearch.trim().toLowerCase();
+  let ranked = R.rankRecipes(S.recipes, S.items, today)
+    .filter((x) => !q || String(x.recipe.name || '').toLowerCase().includes(q)
+      || (x.recipe.ingredients || []).some((i) => String(i.name || '').toLowerCase().includes(q)));
+  const f = S.recipeFilter;
+  ranked = ranked.filter((x) => f === 'All' || (f === 'Ready' && x.check.ready) || (f === 'Uses expiring' && x.check.usesExpiring) || (f === 'Homemade' && x.check.usesHomemade));
+  T.recipeChips.replaceChildren(...RECIPE_FILTERS.map((c) => el('button', {
+    type: 'button', class: 'chip', 'aria-pressed': String(f === c), onclick: () => { S.recipeFilter = c; renderRecipes(); },
+  }, c)));
+  if (!S.recipes.length) {
+    T.recipeList.replaceChildren(el('div', { class: 'pt-note' },
+      el('b', {}, 'No recipes yet'),
+      el('span', {}, 'Import a recipe from a link or paste one in. The pantry checks every recipe against what you have and lists the ones you can make right now.'),
+      canEdit() ? btn('+ Import a recipe', openImport, 'primary') : null));
+    return;
+  }
+  const row = ({ recipe, check }) => {
+    const miss = check.missing.length;
+    let note, cls = '';
+    if (!miss) {
+      const exp = check.rows.find((r) => r.items.some((it) => ['soon', 'expired'].includes(L.expiryStatus(L.nextExpiry(it), today))));
+      note = exp ? `uses ${exp.items[0].name}, expiring` : check.usesHomemade ? 'uses something homemade' : 'everything is in the pantry';
+      cls = exp ? 'warn' : 'ok';
+    } else {
+      note = 'missing ' + check.missing.slice(0, 2).map((r) => (r.status === 'short' ? `${r.short} ${r.items[0]?.name || r.ing.name}` : r.ing.name)).join(', ') + (miss > 2 ? ` +${miss - 2}` : '');
+      cls = 'miss';
+    }
+    return el('button', { type: 'button', class: 'pt-row', onclick: () => openRecipe(recipe.id) },
+      el('span', { class: 'pt-row-main' }, el('span', { class: 'pt-row-name' }, recipe.name),
+        el('span', { class: 'pt-row-sub pt-rnote ' + cls }, note)),
+      el('span', { class: 'pt-row-qty' + (miss ? ' pt-rpart' : ' pt-rfull') }, el('b', {}, `${check.have}/${check.total}`), el('small', {}, 'have')));
+  };
+  const ready = ranked.filter((x) => x.check.ready);
+  const close = ranked.filter((x) => !x.check.ready && x.check.missing.length <= 2);
+  const more = ranked.filter((x) => x.check.missing.length > 2);
+  const out = [];
+  if (ready.length) out.push(el('h2', { class: 'pt-h2 ok' }, `Ready to make · ${ready.length}`), ...ready.map(row));
+  if (close.length) out.push(el('h2', { class: 'pt-h2 low' }, `Missing 1–2 things · ${close.length}`), ...close.map(row));
+  if (more.length) out.push(el('h2', { class: 'pt-h2' }, `Missing more · ${more.length}`), ...more.map(row));
+  if (!out.length) out.push(el('p', { class: 'pt-empty' }, q ? 'No recipes match that search.' : 'No recipes match that filter.'));
+  T.recipeList.replaceChildren(...out);
+}
+
+/** Step 1: where the recipe comes from. */
+function openImport() {
+  let mode = 'link';
+  const url = input({ type: 'url', inputmode: 'url', placeholder: 'https://…', 'aria-label': 'Recipe page link', autocomplete: 'off' });
+  const text = el('textarea', { class: 'field', rows: '10', maxlength: '20000', 'aria-label': 'Recipe text',
+    placeholder: 'Paste the recipe: its name, the ingredients (one per line), then the steps.' });
+  const msg = el('p', { class: 'mutedt small', role: 'status' });
+  const go = btn('Read the recipe', read, 'primary');
+  const tabs = el('div', { class: 'pt-seg', role: 'group', 'aria-label': 'Import from' });
+  const linkBox = el('div', { class: 'f' }, field('Recipe page link', url),
+    el('p', { class: 'mutedt small' }, 'Most recipe sites work. If one doesn’t, copy the recipe and use Paste text.'));
+  const textBox = field('Recipe text', text);
+  const draw = () => {
+    tabs.replaceChildren(...[['link', 'Link'], ['text', 'Paste text']].map(([k, t]) => el('button', {
+      type: 'button', 'aria-pressed': String(mode === k), onclick: () => { mode = k; msg.textContent = ''; draw(); },
+    }, t)));
+    linkBox.hidden = mode !== 'link';
+    textBox.hidden = mode !== 'text';
+    go.textContent = mode === 'link' ? 'Read the recipe' : 'Split it up';
+  };
+  async function read() {
+    msg.textContent = '';
+    if (mode === 'text') {
+      const p = R.splitPasted(text.value);
+      if (!p.ingredients.length) { msg.textContent = 'Couldn’t find ingredients. Put each on its own line, starting with the amount, or add a line that says Ingredients.'; return; }
+      openReview({ name: p.name, serves: 0, time: '', url: '', source: 'text', lines: p.ingredients, steps: p.steps });
+      return;
+    }
+    if (!url.value.trim()) { msg.textContent = 'Paste a link first.'; return; }
+    if (St.isOffline()) { msg.textContent = 'Reading a link needs a connection. Paste the text instead, or try again later.'; return; }
+    go.disabled = true; go.textContent = 'Reading…';
+    try {
+      const r = await St.readRecipeLink(url.value.trim());
+      openReview({ name: r.name, serves: r.serves, time: r.time, url: r.url, source: 'link', lines: r.ingredients, steps: r.steps });
+    } catch (e) {
+      msg.textContent = (e && e.message) || 'Couldn’t read that link.';
+      go.disabled = false; draw();
+    }
+  }
+  draw();
+  openSheet('Import a recipe', 'Recipes', [tabs, linkBox, textBox, msg, el('div', { class: 'pt-btns' }, go)], { focus: 'input' });
+}
+
+/** The things an ingredient can be matched to: not in pantry, always on hand, or an item/group. */
+function matchOptions() {
+  const opts = [['none', 'Not in the pantry'], ['staple', 'Always on hand (salt, water…)']];
+  const rows = L.groupedRows([...S.items].sort((a, b) => (a.name || '').localeCompare(b.name || '')));
+  for (const r of rows) {
+    if (r.kind === 'group') opts.push([`group:${r.groupId}`, `${r.name} (${r.members.length} brands)`]);
+    else opts.push([`item:${r.item.id}`, [r.item.name, r.item.brand].filter(Boolean).join(' · ')]);
+  }
+  return opts;
+}
+const matchValue = (m) => (!m || m.kind === 'none' ? 'none' : m.kind === 'staple' ? 'staple' : `${m.kind}:${m.id}`);
+const matchFrom = (v) => (v === 'none' || v === 'staple' ? { kind: v } : { kind: v.split(':')[0], id: v.slice(v.indexOf(':') + 1) });
+
+/** Step 2: check the name, servings and what each ingredient matched; then save. */
+function openReview(draft, existing = null) {
+  const remembered = R.rememberedMatches(S.recipes);
+  const ings = existing
+    ? existing.ingredients.map((i) => ({ ...i }))
+    : draft.lines.map((line) => { const p = R.parseIngredient(line); return { ...p, match: R.matchIngredient(p.name, S.items, remembered) }; });
+  const src = existing || draft;
+  const name = input({ value: src.name || '', maxlength: '120', 'aria-label': 'Recipe name', placeholder: 'Recipe name' });
+  const serves = input({ type: 'number', inputmode: 'numeric', min: '0', max: '100', value: src.serves ? String(src.serves) : '', 'aria-label': 'Serves', placeholder: '4' });
+  const opts = matchOptions();
+  const count = el('span', { class: 'pt-rcount' });
+  const tally = () => { const n = ings.filter((i) => i.match.kind !== 'none').length; count.textContent = `${n} of ${ings.length} matched`; };
+  const rows = ings.map((ing) => {
+    const s = select(opts, matchValue(ing.match));
+    s.setAttribute('aria-label', `Pantry match for ${ing.line}`);
+    if (s.value !== matchValue(ing.match)) ing.match = matchFrom(s.value); // its item was deleted
+    const dot = el('span', { class: 'pt-rdot', 'aria-hidden': 'true' });
+    const paint = () => { dot.className = 'pt-rdot ' + (ing.match.kind === 'none' ? 'no' : 'ok'); };
+    s.addEventListener('change', () => { ing.match = matchFrom(s.value); paint(); tally(); });
+    paint();
+    return el('div', { class: 'pt-ring' }, el('div', { class: 'pt-ring-top' }, dot, el('span', {}, ing.line)), s);
+  });
+  tally();
+  const save = btn(existing ? 'Save changes' : 'Save recipe', async () => {
+    save.disabled = true;
+    try {
+      const id = await St.saveRecipe(S.pid, S.me, {
+        id: existing && existing.id, name: name.value, serves: serves.value, time: src.time, url: src.url, source: src.source,
+        ingredients: ings, steps: src.steps || [],
+      });
+      if (!existing) St.log(S.pid, S.me, `added the recipe ${name.value.trim().slice(0, 80) || 'Untitled recipe'}`);
+      openRecipe(id, null, { name: name.value, ingredients: ings, serves: Number(serves.value) || 0, steps: src.steps || [], url: src.url, time: src.time });
+    } catch (e) { save.disabled = false; toast(`Couldn't save: ${errText(e)}`); }
+  }, 'primary');
+  openSheet(existing ? 'Edit recipe' : 'Check the recipe', src.url ? new URL(src.url).hostname.replace(/^www\./, '') : 'Pasted recipe', [
+    field('Name', name),
+    el('div', { class: 'pt-two' }, field('Serves', serves), el('div', { class: 'f' }, el('span', { class: 'field-label' }, 'Time'), el('span', { class: 'mutedt', style: 'padding-top:10px' }, src.time || '—'))),
+    el('div', { class: 'pt-rhead' }, el('h2', { class: 'pt-h2', style: 'margin:0' }, 'Matched to your pantry'), count),
+    el('p', { class: 'mutedt small' }, 'Change any match that’s wrong. It’s remembered for the next recipe.'),
+    ...rows,
+    el('p', { class: 'mutedt small' }, `${(src.steps || []).length} steps saved with it.`),
+    el('div', { class: 'pt-btns' }, save),
+  ], { focus: 'input' });
+}
+
+/** A recipe: servings, what we have and what's missing, and the steps. */
+function openRecipe(id, servesNow = null, fallback = null) {
+  const recipe = S.recipes.find((r) => r.id === id) || (fallback && { id, ...fallback });
+  if (!recipe) { closeSheet(); return; }
+  let serves = servesNow || Number(recipe.serves) || 0;
+  let confirmDelete = false;
+  const render = () => {
+    const r = S.recipes.find((x) => x.id === id) || recipe;
+    const check = R.checkRecipe(r, S.items, serves);
+    const rows = check.rows.map((row) => {
+      const mark = row.status === 'have' || row.status === 'staple' ? '✓' : '!';
+      const sub = row.status === 'staple' ? 'always on hand'
+        : row.status === 'missing' ? (row.items.length ? `${R.matchLabel(row.match, S.items)} · none left` : 'not in pantry')
+        : row.status === 'short' ? `${R.matchLabel(row.match, S.items)} · have ${row.onHand}, short ${row.short}`
+        : `${R.matchLabel(row.match, S.items)} · ${row.onHand} on hand`;
+      return el('div', { class: 'pt-rrow' },
+        el('span', { class: 'pt-rmark ' + (mark === '✓' ? 'ok' : 'no'), 'aria-hidden': 'true' }, mark),
+        el('span', { class: 'pt-row-main' }, el('span', {}, R.scaledLine(row.ing, check.factor)),
+          el('span', { class: 'pt-row-sub' + (mark === '✓' ? '' : ' pt-rnote miss') }, sub)));
+    });
+    const missing = R.missingNames(check, [...S.shopping.filter((x) => !x.done).map((x) => x.name), ...L.lowItems(S.items).map((x) => x.name)]);
+    const steps = (r.steps || []).length ? el('details', { class: 'pt-rsteps' }, el('summary', {}, `Steps (${r.steps.length})`),
+      el('ol', {}, ...r.steps.map((s) => el('li', {}, s)))) : null;
+    const status = check.ready ? 'Ready to make' : `Missing ${check.missing.length} · have ${check.have} of ${check.total}`;
+    async function del() {
+      if (!confirmDelete) { confirmDelete = true; render(); return; }
+      try { await St.deleteRecipe(S.pid, id); St.log(S.pid, S.me, `deleted the recipe ${r.name}`); closeSheet(); toast('Recipe deleted.'); }
+      catch (e) { toast(`Couldn't delete: ${errText(e)}`); }
+    }
+    openSheet(r.name, status, [
+      el('div', { class: 'pt-count' }, el('span', { class: 'mutedt' }, 'Servings' + (r.time ? ` · ${r.time}` : '')),
+        stepper(serves || 1, 100, (n) => { serves = n; render(); }, 'Servings')),
+      ...(r.serves ? [] : [el('p', { class: 'mutedt small' }, 'This recipe doesn’t say how many it serves, so amounts don’t scale. Edit it to add that.')]),
+      el('div', {}, ...rows),
+      steps,
+      r.url ? el('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer', class: 'small' }, 'Open the full recipe page') : null,
+      el('div', { class: 'pt-btns' },
+        missing.length ? btn(`Add ${missing.length} missing to shopping list`, async () => {
+          try { for (const n of missing) await St.addShopping(S.pid, S.me, n); toast(`Added ${missing.length} to the shopping list.`); render(); }
+          catch (e) { toast(`Couldn't add: ${errText(e)}`); }
+        }, 'pt-amber-line') : null,
+        canEdit() ? btn('We cooked it · use from pantry', () => openCooked(id, serves), 'primary') : null,
+        canEdit() ? btn('Edit recipe', () => openReview(null, r)) : null,
+        canEdit() ? btn(confirmDelete ? 'Tap again to delete' : 'Delete recipe', del, 'ghost') : null),
+    ], { focus: '.pt-x' });
+  };
+  render();
+}
+
+/** "We cooked it": tick what to take out, then take it (sooner-expiring first), with Undo. */
+function openCooked(id, serves) {
+  const r = S.recipes.find((x) => x.id === id);
+  if (!r) return;
+  const check = R.checkRecipe(r, S.items, serves);
+  const off = new Set();
+  const usedUp = [];
+  const measured = check.rows.map((row, i) => ({ row, i }))
+    .filter(({ row }) => row.items.length && row.onHand > 0 && (row.ing.qty == null || R.isMeasured(row.ing.unit)));
+  const render = () => {
+    const plan = R.planCooked(check, usedUp).filter((p) => !off.has(p.itemId));
+    const allPlan = R.planCooked(check, usedUp);
+    const rows = allPlan.map((p) => {
+      const it = S.items.find((x) => x.id === p.itemId);
+      const box = el('input', { type: 'checkbox', checked: !off.has(p.itemId) });
+      box.addEventListener('change', () => { if (box.checked) off.delete(p.itemId); else off.add(p.itemId); render(); });
+      const left = (it ? L.totalQty(it) : 0) - p.n;
+      return el('label', { class: 'pt-check' }, box,
+        el('span', { class: 'pt-row-main' }, el('span', { class: 'pt-row-name' }, [p.name, it && it.brand].filter(Boolean).join(' · ')),
+          el('span', { class: 'pt-row-sub' }, `${it ? L.totalQty(it) : 0} → ${Math.max(0, left)}${left <= 0 ? ' · used up' : ''}`)),
+        el('span', { class: 'pt-buy' }, `−${p.n}`));
+    });
+    const lasts = measured.map(({ row, i }) => {
+      const box = el('input', { type: 'checkbox', checked: usedUp.includes(i) });
+      box.addEventListener('change', () => { const k = usedUp.indexOf(i); if (box.checked && k < 0) usedUp.push(i); if (!box.checked && k >= 0) usedUp.splice(k, 1); render(); });
+      return el('label', { class: 'pt-check small' }, box, el('span', { class: 'pt-row-main' },
+        el('span', {}, `Used the last of the ${row.items[0].name.toLowerCase()}`)));
+    });
+    const go = btn(plan.length ? `Use ${plan.length} from pantry` : 'Nothing to take out', async () => {
+      go.disabled = true;
+      const done = [];
+      try {
+        for (const p of plan) { await St.changeQty(S.pid, S.me, p.itemId, -p.n); done.push(p); }
+        St.log(S.pid, S.me, `cooked ${r.name}: ` + done.map((p) => `−${p.n} ${p.name}`).join(', '));
+        openCookedDone(r, done);
+      } catch (e) {
+        toast(`Stopped partway: ${errText(e)}`);
+        if (done.length) openCookedDone(r, done);
+      }
+    }, 'primary', { disabled: !plan.length });
+    openSheet('We cooked it', `${r.name}${serves ? ` · serves ${serves}` : ''}`, [
+      el('p', { class: 'mutedt small' }, 'Take these out of the pantry? Counted things (eggs, cans, tubs) come out, the ones that expire first.'),
+      ...(rows.length ? rows : [el('p', { class: 'pt-empty' }, 'Nothing counted to take out.')]),
+      ...(lasts.length ? [el('h2', { class: 'pt-h2' }, 'Measured things'),
+        el('p', { class: 'mutedt small' }, 'Flour, sugar and the like stay as they are, unless they ran out.'), ...lasts] : []),
+      el('div', { class: 'pt-btns' }, go, btn('Cancel', () => openRecipe(id, serves), 'ghost')),
+    ], { focus: '.pt-x' });
+  };
+  render();
+}
+
+function openCookedDone(r, done) {
+  const undo = btn('Undo', async () => {
+    undo.disabled = true;
+    try {
+      for (const p of done) for (const lot of p.lots) await St.changeQty(S.pid, S.me, p.itemId, lot.qty, lot.expires);
+      St.log(S.pid, S.me, `undid cooking ${r.name}`);
+      closeSheet();
+      toast('Put back.');
+    } catch (e) { undo.disabled = false; toast(`Couldn't undo: ${errText(e)}`); }
+  }, 'ghost');
+  openSheet('Done', r.name, [
+    el('p', {}, done.length ? 'Took out ' + done.map((p) => `${p.n} ${p.name}`).join(', ') + '.' : 'Nothing was taken out.'),
+    el('div', { class: 'pt-btns' }, btn('Close', closeSheet, 'primary'), done.length ? undo : null),
+  ], { focus: '.pt-x' });
 }
 
 // ---------- Shopping tab ------------------------------------------------------------

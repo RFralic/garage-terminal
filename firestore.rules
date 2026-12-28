@@ -659,6 +659,7 @@ service cloud.firestore {
     //   pantries/{pid}/items/{id}     one food or supply item (src/pantry/store.js)
     //   pantries/{pid}/activity/{id}  who did what; added, never edited
     //   pantries/{pid}/shopping/{id}  things added to the shopping list by hand
+    //   pantries/{pid}/recipes/{id}   saved recipes and what each ingredient matched (src/pantry/recipes.js)
     //   pantryInvites/{code}      { pantryId, pantryName, createdBy, expiresAt }
     //
     // Joining: the owner makes an 8-character invite code (pantryInvites/{code}
@@ -793,6 +794,26 @@ service cloud.firestore {
           && request.resource.data.what is string && request.resource.data.what.size() <= 200
           && request.resource.data.at == request.time;
         allow delete: if signedIn() && pantryRole(pid) == 'owner';
+      }
+
+      // Recipes: owner and members save and edit; viewers read (to see what they can make).
+      match /recipes/{recipeId} {
+        allow read: if canReadPantry(pid);
+        allow delete: if canEditPantry(pid);
+        allow create, update: if canEditPantry(pid)
+          && recipeId.matches('^[A-Za-z0-9_-]{1,64}$')
+          && request.resource.data.keys().hasOnly(['name', 'url', 'serves', 'time', 'source', 'ingredients', 'steps',
+                                                   'createdAt', 'createdBy', 'updatedAt', 'updatedBy'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 120
+          && (!('url' in request.resource.data) || (request.resource.data.url is string && request.resource.data.url.size() <= 500))
+          && (!('serves' in request.resource.data) || (request.resource.data.serves is int && request.resource.data.serves >= 0 && request.resource.data.serves <= 100))
+          && (!('time' in request.resource.data) || (request.resource.data.time is string && request.resource.data.time.size() <= 40))
+          && (!('source' in request.resource.data) || request.resource.data.source in ['link', 'text'])
+          && request.resource.data.ingredients is list && request.resource.data.ingredients.size() <= 80
+          && request.resource.data.steps is list && request.resource.data.steps.size() <= 60
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
       }
 
       match /shopping/{entryId} {

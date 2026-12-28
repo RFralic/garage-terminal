@@ -124,7 +124,7 @@
 .pt-grid2 label{display:flex;flex-direction:column;gap:4px}
 
 /* bottom tabs */
-.pt-tabs{position:fixed;left:0;right:0;bottom:0;z-index:50;display:grid;grid-template-columns:repeat(3,1fr);background:#0F1318;
+.pt-tabs{position:fixed;left:0;right:0;bottom:0;z-index:50;display:grid;grid-template-columns:repeat(4,1fr);background:#0F1318;
   border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
 .pt-tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;min-height:60px;background:none;border:0;
   color:var(--soft);font:12px var(--mono);cursor:pointer}
@@ -198,3 +198,20 @@ body.pt-sheet-open{overflow:hidden}
 .pt-move{width:100%}
 .pt-offline{margin:0 0 12px;padding:10px 12px;border:1px solid #5A4A2A;border-radius:8px;background:#221C10;color:var(--amber);font-size:.85rem}
 .pt-offline[hidden]{display:none}
+
+/* Recipes tab (recipes.js): green = have it, amber = short or missing */
+.pt-h2.ok{color:var(--green)}
+.pt-rnote.ok{color:#86EFAC}.pt-rnote.warn{color:#F5C66A}.pt-rnote.miss{color:#FDBA74}
+.pt-rfull b{color:var(--green)}.pt-rpart b{color:#FDBA74}
+.pt-b.pt-amber-line{border-color:var(--amber);color:var(--amber);font-weight:700}
+.pt-rhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:6px}
+.pt-rcount{font:600 12px var(--mono);color:var(--green)}
+.pt-ring{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}
+.pt-ring-top{display:flex;align-items:center;gap:10px;font-size:14px}
+.pt-rdot{width:10px;height:10px;border-radius:5px;flex:none}
+.pt-rdot.ok{background:var(--green)}.pt-rdot.no{background:#5C4513}
+.pt-rrow{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.pt-rmark{width:26px;height:26px;border-radius:6px;display:flex;align-items:center;justify-content:center;font:700 13px var(--mono);flex:none}
+.pt-rmark.ok{background:#12301E;color:var(--green)}.pt-rmark.no{background:#3A2A0B;color:var(--amber)}
+.pt-rsteps summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--green);font-weight:600}
+.pt-rsteps ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:8px;color:var(--soft)}
