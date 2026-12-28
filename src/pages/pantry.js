@@ -1830,7 +1830,7 @@ function openCooked(id, serves) {
       }
     }, 'primary', { disabled: !plan.length });
     openSheet('We cooked it', `${r.name}${serves ? ` · serves ${serves}` : ''}`, [
-      el('p', { class: 'mutedt small' }, 'Take these out of the pantry? Counted things (eggs, cans, tubs) come out, the ones that expire first. When the recipe gives a size (29 oz) and the cans have one, enough cans to cover it come out.'),
+      el('p', { class: 'mutedt small' }, 'Take these out of the pantry? Counted things (eggs, cans, tubs) come out, the ones that expire first. When the recipe gives an amount (29 oz, 2 cups) and the cans have a size, enough cans to cover it come out (8 oz = 1 cup).'),
       ...(rows.length ? rows : [el('p', { class: 'pt-empty' }, 'Nothing counted to take out.')]),
       ...(lasts.length ? [el('h2', { class: 'pt-h2' }, 'Measured things'),
         el('p', { class: 'mutedt small' }, 'Flour, sugar and the like stay as they are, unless they ran out.'), ...lasts] : []),

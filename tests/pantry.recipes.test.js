@@ -337,9 +337,21 @@ describe('Recipes: can sizes add up', () => {
     const r = checkRecipe(pizza('1 (29 oz) can tomato sauce'), sauce([['a', '', 1]]), 4, TODAY).rows[0];
     assert.equal(r.status, 'have'); assert.equal(r.size, undefined);
   });
-  test('weight and volume never compare', () => {
-    const r = checkRecipe(pizza('2 cups tomato sauce'), sauce([['a', '15 oz', 1]]), 4, TODAY).rows[0];
+  test('ounces compare with cups the kitchen way: 8 oz = 1 cup', () => {
+    const short = checkRecipe(pizza('2 cups tomato sauce'), sauce([['a', '15 oz', 1]]), 4, TODAY).rows[0];
+    assert.equal(short.status, 'short'); assert.equal(short.haveText, '≈ 1.9 cups'); assert.equal(short.wantText, '2 cups');
+    const have = checkRecipe(pizza('2 cups tomato sauce'), sauce([['a', '8 oz', 2]]), 4, TODAY).rows[0];
+    assert.equal(have.status, 'have'); assert.equal(have.haveText, '≈ 2 cups');
+    const qt = checkRecipe(pizza('24 oz tomato sauce'), sauce([['a', '1 qt', 1]]), 4, TODAY).rows[0];
+    assert.equal(qt.status, 'have'); assert.equal(qt.haveText, '≈ 32 oz');
+  });
+  test('pounds and grams never compare with cups', () => {
+    const r = checkRecipe(pizza('2 cups tomato sauce'), sauce([['a', '1 lb', 1]]), 4, TODAY).rows[0];
     assert.equal(r.size, undefined); assert.equal(r.status, 'have');
+  });
+  test('we cooked it with cups: 2 cups opens two 8 oz cans', () => {
+    const plan = planCooked(checkRecipe(pizza('2 cups tomato sauce'), sauce([['a', '8 oz', 3]]), 4, TODAY));
+    assert.deepEqual(plan.map((p) => [p.itemId, p.n]), [['a', 2]]);
   });
   test('we cooked it opens enough cans, soonest-expiring first', () => {
     const items = sauce([['late', '15 oz', 2, '2028-01-01'], ['soon', '15 oz', 1, '2027-01-05']]);

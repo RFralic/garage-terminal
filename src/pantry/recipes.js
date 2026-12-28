@@ -90,12 +90,37 @@ export function lineAmount(ing, factor = 1) {
   if (p.each) { const a = amount(p.each.qty, p.each.unit); return a && { ...a, base: a.base * qty }; }
   return amount(qty, p.unit);
 }
+// Ounces and cups: an "oz" on a can or in a recipe compares with cups the kitchen way,
+// 8 oz = 1 cup (ounces read as fluid ounces). Right for sauces, broth, milk and most canned
+// goods; only roughly right for dry things (a cup of flour weighs about 4.5 oz).
+const OZ_TO_FLOZ = 29.5735 / 28.3495;
+function asDim(a, dim) {
+  if (!a) return null;
+  if (a.dim === dim) return a;
+  if (a.unit === 'oz' && dim === 'v') return { dim: 'v', base: a.base * OZ_TO_FLOZ, unit: 'fl oz', approx: true };
+  return null;
+}
+
+/**
+ * The pantry items whose size compares with what the recipe wants: { want, list: [{ it, per }], approx }
+ * (per = what one holds, in the same grams/ml as want). null if none compare.
+ */
+export function sizedFor(want, items) {
+  if (!want) return null;
+  const tryDim = (w) => {
+    const list = [];
+    for (const it of items) { const z = asDim(itemSize(it), w.dim); if (z) list.push({ it, per: z.base, approx: !!z.approx }); }
+    return list.length ? { want: w, list, approx: !!w.approx || list.some((x) => x.approx) } : null;
+  };
+  return tryDim(want) || (want.unit === 'oz' ? tryDim({ ...asDim(want, 'v'), unit: 'oz' }) : null);
+}
+
 /** grams/ml back to the unit it's shown in: "14 oz", "1.5 cup". */
-export function fmtAmount(base, unit) {
-  const f = SIZE_FACTOR[unit];
+export function fmtAmount(base, unit, dim) {
+  const f = dim === 'v' && unit === 'oz' ? SIZE_FACTOR['fl oz'] : SIZE_FACTOR[unit];
   const n = f ? base / f[1] : base;
   const r = n >= 10 ? Math.round(n) : Math.round(n * 10) / 10;
-  return `${r} ${unit}`;
+  return `${r} ${unit === 'cup' && r !== 1 ? 'cups' : unit}`;
 }
 
 /** "1 1/2" → 1.5, "½" → 0.5, "1½" → 1.5, "2-3" → 2, "3/4" → 0.75; null if none. */
@@ -324,17 +349,18 @@ export function checkRecipe(recipe, items, serves, today = todayKey()) {
     const onHand = its.reduce((s, it) => s + totalQty(it), 0);
     // By size: the recipe says how much ("29 oz", "1 (29 oz) can") and the pantry items say
     // how big each one is ("15 oz"): two 15 oz cans cover 29 oz, one 8 oz can doesn't.
-    const want = lineAmount(ing, factor);
-    const sized = want ? its.filter((it) => { const z = itemSize(it); return z && z.dim === want.dim; }) : [];
-    if (want && sized.length) {
-      const haveBase = sized.reduce((t, it) => t + totalQty(it) * itemSize(it).base, 0);
+    const sz = sizedFor(lineAmount(ing, factor), its);
+    if (sz) {
+      const { want, list } = sz;
+      const haveBase = list.reduce((t, x) => t + totalQty(x.it) * x.per, 0);
       const status = haveBase <= 0 ? 'missing' : haveBase + 1e-6 >= want.base * 0.99 ? 'have' : 'short';
       const shortBase = Math.max(0, want.base - haveBase);
+      const show = (b) => (sz.approx ? '≈ ' : '') + fmtAmount(b, want.unit, want.dim);
       return {
-        ing, match, items: sized, onHand: sized.reduce((t, it) => t + totalQty(it), 0), need: 1, short: status === 'have' ? 0 : 1, status,
-        size: { want: want.base, have: haveBase, unit: want.unit, dim: want.dim },
-        shortText: status === 'have' ? '' : fmtAmount(shortBase, want.unit),
-        haveText: fmtAmount(haveBase, want.unit), wantText: fmtAmount(want.base, want.unit),
+        ing, match, items: list.map((x) => x.it), onHand: list.reduce((t, x) => t + totalQty(x.it), 0), need: 1, short: status === 'have' ? 0 : 1, status,
+        size: { want: want.base, have: haveBase, unit: want.unit, dim: want.dim, approx: sz.approx, per: Object.fromEntries(list.map((x) => [x.it.id, x.per])) },
+        shortText: status === 'have' ? '' : show(shortBase),
+        haveText: show(haveBase), wantText: fmtAmount(want.base, want.unit, want.dim),
       };
     }
     const counted = ing.qty != null && !isMeasured(ing.unit);
@@ -425,7 +451,7 @@ export function planCooked(check, usedUp = []) {
       // counts as used if the recipe takes at least half of it (1 tbsp from a big bottle doesn't)
       let left = r.size.want;
       for (const it of byExpiry(r.items)) {
-        const per = itemSize(it).base;
+        const per = r.size.per[it.id];
         let n = 0;
         while (n < totalQty(it) && left > 1e-6 && left >= per / 2) { n++; left -= per; }
         if (n) plan.push({ row: i, itemId: it.id, name: it.name, n, lots: takenLots(it.lots, n) });
