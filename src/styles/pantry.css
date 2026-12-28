@@ -96,6 +96,7 @@
 .pt-news summary{gap:8px}
 .pt-newslist{margin:4px 0 14px;padding-left:22px;line-height:1.5}
 .pt-newslist li{margin:6px 0}
+.pt-newsintro{margin:0 0 4px;color:var(--green);font-weight:600}
 .pt-install .pt-warn{padding:10px 12px;border:1px solid #F2B45A;border-radius:10px;background:rgba(242,180,90,.12);color:#F7D9A6;font-size:14px}
 .pt-install .pt-warn b{color:#F2B45A}
 .pt-install ul{margin:4px 0 10px;padding-left:20px;line-height:1.5}
@@ -215,3 +216,7 @@ body.pt-sheet-open{overflow:hidden}
 .pt-rmark.ok{background:#12301E;color:var(--green)}.pt-rmark.no{background:#3A2A0B;color:var(--amber)}
 .pt-rsteps summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--green);font-weight:600}
 .pt-rsteps ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:8px;color:var(--soft)}
+.pt-rthumbs{display:flex;gap:10px;flex-wrap:wrap}
+.pt-rthumb{position:relative;width:96px;height:96px;border:1px solid var(--line-2);border-radius:8px;overflow:hidden;background:var(--bg)}
+.pt-rthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.pt-rthumb .pt-x{position:absolute;top:2px;right:2px;background:rgba(11,14,18,.85)}

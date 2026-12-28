@@ -251,6 +251,7 @@ describe('Pantry: recipes', () => {
   test('owner and members save recipes; viewers can read them', async () => {
     await assertSucceeds(setDoc(P(as('bob'), 'recipes', 'r1'), recipe('bob')));
     await assertSucceeds(setDoc(P(as('ann'), 'recipes', 'r2'), recipe('ann')));
+    await assertSucceeds(setDoc(P(as('ann'), 'recipes', 'r4'), recipe('ann', { source: 'photo', url: '' })));
     await assertFails(setDoc(P(as('val'), 'recipes', 'r3'), recipe('val')));
     await assertSucceeds(getDoc(P(as('val'), 'recipes', 'r1')));
     await assertSucceeds(getDocs(collection(as('val'), 'pantries', 'p1', 'recipes')));
@@ -268,12 +269,20 @@ describe('Pantry: recipes', () => {
     await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('ann', { secret: 1 })));
     await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('bob')));
     await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('ann', { serves: 1000 })));
-    await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('ann', { source: 'photo' })));
+    await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('ann', { source: 'video' })));
     await assertFails(setDoc(P(as('ann'), 'recipes', 'r1'), recipe('ann', { steps: 'Cook.' })));
   });
   test('members delete recipes; viewers can’t', async () => {
     await seedRaw(env, (db) => setDoc(doc(db, 'pantries', 'p1', 'recipes', 'r1'), { ...recipe('bob'), updatedAt: new Date(), createdAt: new Date() }));
     await assertFails(deleteDoc(P(as('val'), 'recipes', 'r1')));
     await assertSucceeds(deleteDoc(P(as('ann'), 'recipes', 'r1')));
+  });
+});
+
+describe('Pantry: recipe photo counter', () => {
+  test('nobody reads or writes recipeOcrUse (only the function does)', async () => {
+    await assertFails(getDoc(doc(as('ann'), 'recipeOcrUse', 'ann')));
+    await assertFails(setDoc(doc(as('ann'), 'recipeOcrUse', 'ann'), { day: '2026-12-28', count: 0 }));
+    await assertFails(getDoc(doc(as('boss'), 'recipeOcrUse', 'ann')));
   });
 });

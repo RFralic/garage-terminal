@@ -1,19 +1,22 @@
 // updates.js: Pantry's "What's new" notes. The newest goes first. Pantry shows the newest one as a
 // pop-up the first time someone opens Pantry after it's added (once per phone), and Household →
 // What's new lists them all. To announce an update, add an entry at the top with a new id.
+// Optional: intro (a line above the points) and action { label, tab } (a button that opens that tab).
 
 export const UPDATES = [
   {
     id: '2026-12-28-recipes',
     date: '2026-12-28',
-    title: 'Recipes: what can we make?',
+    title: 'New: Recipes tab',
+    intro: 'Pantry can now tell you what you can make with what you have.',
     points: [
-      'A new Recipes tab. Import a recipe from a link, or paste it in.',
+      'Tap Recipes at the bottom. Import a recipe from a link, a photo of a recipe card (handwriting works), or by pasting it in.',
       'Each ingredient is matched to something in the pantry. Fix a match once and it\'s remembered.',
       'Recipes you have everything for are listed first, then ones missing a thing or two.',
       'Add what\'s missing to the shopping list in one tap.',
       'We cooked it takes the eggs, cans and tubs it used out of the pantry, with Undo.',
     ],
+    action: { label: 'Open Recipes', tab: 'recipes' },
   },
   {
     id: '2026-12-22-stores',
