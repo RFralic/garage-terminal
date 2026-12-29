@@ -27,7 +27,7 @@ import { SITE_APP_WARNING, installNote } from '../lib/install-note.js';
 import { UPDATES, markUpdatesSeen, unseenUpdate, updateDate } from '../pantry/updates.js';
 import { renderRecipeLabel, recipeLabelFileName } from '../pantry/label.js';
 import { TITLE_SIZES, renderTitle } from '../pantry/label.js';
-import { DIRECTIONS, DIRECTIONS_SMALL, DIRECTION_SIZES, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
+import { DIRECTION_SIZES, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
 
 
 const $ = (id) => document.getElementById(id);
@@ -1377,9 +1377,20 @@ function openQuickLabel() {
 
 async function openLabels(it, intro = '') {
   const data = labelData(it);
-  const choices = { ...LABEL_SIZES, ...TITLE_SIZES, ...(data.directions ? { [DIRECTIONS_SMALL.key]: DIRECTIONS_SMALL, [DIRECTIONS.key]: DIRECTIONS } : {}) };
-  let size = store.get('ptLabelSize', '40x30');
-  if (!choices[size]) size = '40x30';
+  // Pick a size, then (where it applies) a checkbox: Title only on the two small sizes,
+  // Directions only on 40 × 30 and 50 × 80 when the batch has directions. `size` is the
+  // label actually drawn ('40x30', 'title40', 'directions40', …), worked out from the two.
+  const OLD = { title30: ['30x20', 'title'], title40: ['40x30', 'title'], directions40: ['40x30', 'directions'], directions: ['50x80', 'directions'] };
+  const saved = store.get('ptLabelSize', '40x30');
+  let base = OLD[saved] ? OLD[saved][0] : LABEL_SIZES[saved] ? saved : '40x30';
+  let kind = OLD[saved] ? OLD[saved][1] : store.get('ptLabelKind', 'full');
+  const kindsFor = (b) => [
+    ...(b === '30x20' || b === '40x30' ? [['title', 'Title only', 'just the name, for a jar to give away']] : []),
+    ...(data.directions && (b === '40x30' || b === '50x80') ? [['directions', 'Directions only', 'just the directions']] : []),
+  ];
+  const keyFor = (b, k) => (k === 'title' ? (b === '30x20' ? 'title30' : 'title40') : k === 'directions' ? (b === '40x30' ? 'directions40' : 'directions') : b);
+  let size = '40x30';
+  const kinds = el('div', { class: 'pt-show', role: 'group', 'aria-label': 'Label type' });
   const isDir = () => !!DIRECTION_SIZES[size];
   const isTitle = () => !!TITLE_SIZES[size];
   const sizeName = () => { const z = DIRECTION_SIZES[size] || TITLE_SIZES[size]; return z ? `${z.w} × ${z.h} mm` : LABEL_SIZES[size].name; };
@@ -1411,6 +1422,15 @@ async function openLabels(it, intro = '') {
     b.disabled = false;
   }) : null;
   const draw = () => {
+    if (!kindsFor(base).some(([k]) => k === kind)) kind = 'full';
+    size = keyFor(base, kind);
+    kinds.hidden = !kindsFor(base).length;
+    kinds.replaceChildren(...kindsFor(base).map(([k, lab, hint]) => {
+      const box = el('input', { type: 'checkbox', checked: kind === k, onchange: () => {
+        kind = box.checked ? k : 'full'; store.set('ptLabelKind', kind); draw();
+      } });
+      return el('label', {}, box, el('span', {}, el('b', {}, lab), el('span', { class: 'mutedt small' }, ` · ${hint}`)));
+    }));
     step2.textContent = `In Katasymbol, start a new label and set it to ${sizeName()} (the size of the roll that's loaded).`;
     step5.textContent = isDir() ? 'Print as many as you need (one for the shelf or recipe binder, or one per jar).' : `Print ${copies > 0 ? copies : 'one per jar'}${copies > 0 ? (copies === 1 ? ' copy' : ' copies') : ''}.`;
     toggles.hidden = !isDir();
@@ -1431,13 +1451,13 @@ async function openLabels(it, intro = '') {
       ? el('div', { class: 'pt-pages' }, el('p', { class: 'mutedt small', style: 'margin:0' }, `The directions take ${canvases.length} labels. Save to phone saves all ${canvases.length}; print one of each.`), ...canvases)
       : canvases[0]);
     if (shareBtn) shareBtn.hidden = canvases.length > 1;
-    sizes.replaceChildren(...Object.entries(choices).map(([k, s]) => el('button', {
-      type: 'button', 'aria-pressed': String(k === size), onclick: () => { size = k; store.set('ptLabelSize', k); draw(); },
-    }, el('b', {}, s.name), el('span', {}, s.hint))));
+    sizes.replaceChildren(...Object.entries(LABEL_SIZES).map(([k, z]) => el('button', {
+      type: 'button', 'aria-pressed': String(k === base), onclick: () => { base = k; store.set('ptLabelSize', k); draw(); },
+    }, el('b', {}, z.name), el('span', {}, k === base && kind !== 'full' ? (kind === 'title' ? 'Title only' : 'Directions only') : z.hint))));
   };
   openSheet(`Labels: ${data.name}`, `Batch ${data.batch} · ${L.spacedCode(data.code)}`, [
     intro ? el('p', { class: 'pt-msg' }, intro) : null,
-    sizes, dirListBox, toggles, preview,
+    sizes, kinds, dirListBox, toggles, preview,
     el('div', { class: 'pt-btns' },
       btn('Save to phone', async (e) => {
         const b = e.currentTarget;
