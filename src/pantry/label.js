@@ -32,6 +32,12 @@ export const DIRECTIONS = { key: 'directions', w: 50, h: 80, name: 'Directions o
 export const DIRECTIONS_SMALL = { key: 'directions40', w: 40, h: 30, name: 'Directions only', hint: '40 × 30 mm, just the directions' };
 export const DIRECTION_SIZES = { [DIRECTIONS.key]: DIRECTIONS, [DIRECTIONS_SMALL.key]: DIRECTIONS_SMALL };
 
+/** Title only: just the name, big, for jars given away (small sizes only). */
+export const TITLE_SIZES = {
+  title30: { key: 'title30', w: 30, h: 20, name: 'Title only', hint: '30 × 20 mm, just the name' },
+  title40: { key: 'title40', w: 40, h: 30, name: 'Title only', hint: '40 × 30 mm, just the name' },
+};
+
 // How each directions label is laid out (dots). body: largest → smallest text; it never
 // goes below the smallest, and runs onto more labels instead.
 const DIR_LAYOUT = {
@@ -79,6 +85,24 @@ function wrapText(ctx, text, maxW) {
     out.push(...wrap(ctx, para, maxW));
   }
   while (out.length && out[out.length - 1] === '') out.pop();
+  return out;
+}
+
+/**
+ * Directions as lines to draw: [{ t, x }] (x = indent in dots). Plain keeps the text as
+ * written; 'bullet' and 'number' make each line an item with a hanging indent (any
+ * 1. / - / • already typed at the start is dropped so it isn't doubled).
+ */
+function listLines(ctx, text, maxW, style) {
+  if (style !== 'bullet' && style !== 'number') return wrapText(ctx, text, maxW).map((t) => ({ t, x: 0 }));
+  const items = String(text || '').replace(/\r/g, '').split('\n')
+    .map((t) => t.trim().replace(/^(?:\d+\s*[.)]|[-*•·])\s+/, '').trim()).filter(Boolean);
+  const out = [];
+  items.forEach((item, i) => {
+    const prefix = style === 'bullet' ? '\u2022  ' : `${i + 1}.  `;
+    const pw = Math.ceil(ctx.measureText(prefix).width);
+    wrap(ctx, item, Math.max(10, maxW - pw)).forEach((ln, li) => out.push(li === 0 ? { t: prefix + ln, x: 0 } : { t: ln, x: pw }));
+  });
   return out;
 }
 
@@ -212,7 +236,8 @@ export function renderLabel(d, sizeKey) {
 /**
  * The directions on their own: the name, then the directions, on as many labels as they
  * need (50 × 80 mm, or 40 × 30 mm with sizeKey 'directions40'). Text never shrinks below a
- * readable size. Returns an array of canvases.
+ * readable size. d.listStyle: 'plain' (as written), 'bullet' or 'number' (one item per
+ * line, like Quick labels). Returns an array of canvases.
  */
 export function renderDirections(d, sizeKey = 'directions') {
   const S = DIRECTION_SIZES[sizeKey] || DIRECTIONS;
@@ -225,7 +250,7 @@ export function renderDirections(d, sizeKey = 'directions') {
   const footH = Lo.footH;
   for (; px >= Lo.body[1]; px -= 1) {
     scratch.font = `400 ${px}px ${SANS}`;
-    lines = wrapText(scratch, d.directions, W - 2 * m);
+    lines = listLines(scratch, d.directions, W - 2 * m, d.listStyle);
     lineH = Math.round(px * Lo.lh);
     perPage = Math.max(1, Math.floor((H - headH - footH - Lo.pad) / lineH));
     if (lines.length <= perPage) break;
@@ -248,7 +273,7 @@ export function renderDirections(d, sizeKey = 'directions') {
     ctx.font = `700 ${Lo.head}px ${SANS}`;
     ctx.fillText(pages.length > 1 ? `DIRECTIONS  ${n + 1} of ${pages.length}` : 'DIRECTIONS', m, y); y += Lo.headH;
     ctx.font = `400 ${px}px ${SANS}`;
-    for (const line of pageLines) { ctx.fillText(line, m, y); y += lineH; }
+    for (const line of pageLines) { ctx.fillText(line.t, m + line.x, y); y += lineH; }
     ctx.font = `400 ${Lo.foot}px ${MONO}`;
     ctx.textAlign = 'center';
     // The footer: batch number and made date (either can be turned off in the label window).
@@ -257,6 +282,39 @@ export function renderDirections(d, sizeKey = 'directions') {
     toBlackAndWhite(ctx, W, H);
     return c;
   });
+}
+
+/**
+ * Title only: the name, as big as fits (bold, centered, up to 3 lines), nothing else:
+ * no barcode, batch or dates. For a jar that's a gift rather than for the pantry.
+ */
+export function renderTitle(d, sizeKey = 'title40') {
+  const S = TITLE_SIZES[sizeKey] || TITLE_SIZES.title40;
+  const W = S.w * DOTS_PER_MM, H = S.h * DOTS_PER_MM, m = S.key === 'title30' ? 10 : 14;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#000'; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'center';
+  const text = String(d.name || 'Homemade').trim();
+  const maxW = W - 2 * m, maxH = H - 2 * m;
+  let px = S.key === 'title30' ? 56 : 80, lines = [text], lh = px;
+  for (; px >= 14; px -= 2) {
+    ctx.font = `700 ${px}px ${SANS}`;
+    lines = wrap(ctx, text, maxW);
+    lh = Math.round(px * 1.12);
+    if (lines.length <= 3 && !lines.some((l) => ctx.measureText(l).width > maxW) && lines.length * lh - (lh - px) <= maxH) break;
+  }
+  ctx.font = `700 ${px}px ${SANS}`;
+  lines = lines.slice(0, 3);
+  const block = lines.length * lh - (lh - px);
+  let y = Math.round((H - block) / 2 + px * 0.86);
+  for (let ln of lines) {
+    while (ln.length > 1 && ctx.measureText(ln).width > maxW) ln = ln.slice(0, -2) + '…';
+    ctx.fillText(ln, W / 2, y); y += lh;
+  }
+  toBlackAndWhite(ctx, W, H);
+  return c;
 }
 
 // ---------- quick labels: freeform header + body, no pantry item or barcode needed -----
@@ -517,6 +575,7 @@ export async function labelBlob(canvas) {
 /** "label-strawberry-jam-batch42-40x30mm.png" */
 export function labelFileName(d, sizeKey, page = 0, pages = 1) {
   const slug = String(d.name || 'label').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'label';
+  if (TITLE_SIZES[sizeKey]) return `title-${slug}-${TITLE_SIZES[sizeKey].w}x${TITLE_SIZES[sizeKey].h}mm.png`;
   if (DIRECTION_SIZES[sizeKey]) {
     const S = DIRECTION_SIZES[sizeKey];
     return `directions-${slug}-batch${d.batch}${pages > 1 ? `-${page + 1}of${pages}` : ''}-${S.w}x${S.h}mm.png`;

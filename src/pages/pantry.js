@@ -26,6 +26,7 @@ import { lookupProduct } from '../pantry/off.js';
 import { SITE_APP_WARNING, installNote } from '../lib/install-note.js';
 import { UPDATES, markUpdatesSeen, unseenUpdate, updateDate } from '../pantry/updates.js';
 import { renderRecipeLabel, recipeLabelFileName } from '../pantry/label.js';
+import { TITLE_SIZES, renderTitle } from '../pantry/label.js';
 import { DIRECTIONS, DIRECTIONS_SMALL, DIRECTION_SIZES, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
 
 
@@ -1376,17 +1377,23 @@ function openQuickLabel() {
 
 async function openLabels(it, intro = '') {
   const data = labelData(it);
-  const choices = { ...LABEL_SIZES, ...(data.directions ? { [DIRECTIONS_SMALL.key]: DIRECTIONS_SMALL, [DIRECTIONS.key]: DIRECTIONS } : {}) };
+  const choices = { ...LABEL_SIZES, ...TITLE_SIZES, ...(data.directions ? { [DIRECTIONS_SMALL.key]: DIRECTIONS_SMALL, [DIRECTIONS.key]: DIRECTIONS } : {}) };
   let size = store.get('ptLabelSize', '40x30');
   if (!choices[size]) size = '40x30';
   const isDir = () => !!DIRECTION_SIZES[size];
-  const sizeName = () => (isDir() ? `${DIRECTION_SIZES[size].w} × ${DIRECTION_SIZES[size].h} mm` : LABEL_SIZES[size].name);
+  const isTitle = () => !!TITLE_SIZES[size];
+  const sizeName = () => { const z = DIRECTION_SIZES[size] || TITLE_SIZES[size]; return z ? `${z.w} × ${z.h} mm` : LABEL_SIZES[size].name; };
   const preview = el('div', { class: 'pt-preview' });
   const sizes = el('div', { class: 'pt-sizes', role: 'group', 'aria-label': 'Label size' });
   const msg = el('p', { class: 'pt-msg', role: 'status' });
   // Directions label only: show the batch number / made date in its footer (remembered on this phone).
   const show = { batch: true, made: true, ...store.get('ptDirShow', {}) };
-  const shown = () => ({ ...data, batch: show.batch ? data.batch : '', made: show.made ? data.made : '' });
+  // …and how the directions are laid out: as written, bullets, or numbered (also remembered)
+  let dirList = store.get('ptDirList', 'plain');
+  const shown = () => ({ ...data, batch: show.batch ? data.batch : '', made: show.made ? data.made : '', listStyle: dirList });
+  const dirListSeg = el('div', { class: 'pt-seg', role: 'group', 'aria-label': 'List style' });
+  const dirListBox = el('div', { class: 'f' }, el('span', { class: 'field-label' }, 'Directions as'), dirListSeg,
+    el('p', { class: 'mutedt small', style: 'margin:0' }, 'Bullets and Numbered make each line of the directions its own step.'));
   const toggles = el('div', { class: 'pt-show', role: 'group', 'aria-label': 'Show on label' },
     el('span', { class: 'mutedt small' }, 'Show on label'),
     ...[['batch', 'Batch number', data.batch], ['made', 'Made date', data.made]].filter((t) => t[2]).map(([k, lab]) => {
@@ -1407,12 +1414,17 @@ async function openLabels(it, intro = '') {
     step2.textContent = `In Katasymbol, start a new label and set it to ${sizeName()} (the size of the roll that's loaded).`;
     step5.textContent = isDir() ? 'Print as many as you need (one for the shelf or recipe binder, or one per jar).' : `Print ${copies > 0 ? copies : 'one per jar'}${copies > 0 ? (copies === 1 ? ' copy' : ' copies') : ''}.`;
     toggles.hidden = !isDir();
-    canvases = isDir() ? renderDirections(shown(), size) : [renderLabel(data, size)];
+    dirListBox.hidden = !isDir();
+    dirListSeg.replaceChildren(...[['plain', 'As written'], ['bullet', 'Bullets'], ['number', 'Numbered']].map(([k, lab]) => el('button', {
+      type: 'button', 'aria-pressed': String(k === dirList), onclick: () => { dirList = k; store.set('ptDirList', k); draw(); },
+    }, lab)));
+    canvases = isDir() ? renderDirections(shown(), size) : isTitle() ? [renderTitle(data, size)] : [renderLabel(data, size)];
     canvases.forEach((c, i) => {
       c.style.width = Math.min(c.width * 2, 480) + 'px';
       c.setAttribute('role', 'img');
       c.setAttribute('aria-label', isDir()
         ? `Directions label${canvases.length > 1 ? ` ${i + 1} of ${canvases.length}` : ''}: ${data.name}`
+        : isTitle() ? `Title label preview, ${sizeName()}: ${data.name}`
         : `Label preview, ${sizeName()}: ${data.name}, barcode ${L.spacedCode(data.code)}`);
     });
     preview.replaceChildren(canvases.length > 1
@@ -1425,7 +1437,7 @@ async function openLabels(it, intro = '') {
   };
   openSheet(`Labels: ${data.name}`, `Batch ${data.batch} · ${L.spacedCode(data.code)}`, [
     intro ? el('p', { class: 'pt-msg' }, intro) : null,
-    sizes, toggles, preview,
+    sizes, dirListBox, toggles, preview,
     el('div', { class: 'pt-btns' },
       btn('Save to phone', async (e) => {
         const b = e.currentTarget;
