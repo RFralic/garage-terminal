@@ -26,7 +26,7 @@ import { lookupProduct } from '../pantry/off.js';
 import { SITE_APP_WARNING, installNote } from '../lib/install-note.js';
 import { UPDATES, markUpdatesSeen, unseenUpdate, updateDate } from '../pantry/updates.js';
 import { renderRecipeLabel, recipeLabelFileName } from '../pantry/label.js';
-import { DIRECTIONS, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
+import { DIRECTIONS, DIRECTIONS_SMALL, DIRECTION_SIZES, LABEL_SIZES, canShareImages, renderDirections, fontsReady, labelBlob, labelFileName, renderLabel, renderQuickLabel, quickLabelFileName, saveToPhone, shareImage } from '../pantry/label.js';
 
 
 const $ = (id) => document.getElementById(id);
@@ -1376,10 +1376,11 @@ function openQuickLabel() {
 
 async function openLabels(it, intro = '') {
   const data = labelData(it);
-  const choices = { ...LABEL_SIZES, ...(data.directions ? { [DIRECTIONS.key]: DIRECTIONS } : {}) };
+  const choices = { ...LABEL_SIZES, ...(data.directions ? { [DIRECTIONS_SMALL.key]: DIRECTIONS_SMALL, [DIRECTIONS.key]: DIRECTIONS } : {}) };
   let size = store.get('ptLabelSize', '40x30');
   if (!choices[size]) size = '40x30';
-  const sizeName = () => (size === DIRECTIONS.key ? '50 × 80 mm' : LABEL_SIZES[size].name);
+  const isDir = () => !!DIRECTION_SIZES[size];
+  const sizeName = () => (isDir() ? `${DIRECTION_SIZES[size].w} × ${DIRECTION_SIZES[size].h} mm` : LABEL_SIZES[size].name);
   const preview = el('div', { class: 'pt-preview' });
   const sizes = el('div', { class: 'pt-sizes', role: 'group', 'aria-label': 'Label size' });
   const msg = el('p', { class: 'pt-msg', role: 'status' });
@@ -1404,13 +1405,13 @@ async function openLabels(it, intro = '') {
   }) : null;
   const draw = () => {
     step2.textContent = `In Katasymbol, start a new label and set it to ${sizeName()} (the size of the roll that's loaded).`;
-    step5.textContent = size === DIRECTIONS.key ? 'Print as many as you need (one for the shelf or recipe binder, or one per jar).' : `Print ${copies > 0 ? copies : 'one per jar'}${copies > 0 ? (copies === 1 ? ' copy' : ' copies') : ''}.`;
-    toggles.hidden = size !== DIRECTIONS.key;
-    canvases = size === DIRECTIONS.key ? renderDirections(shown()) : [renderLabel(data, size)];
+    step5.textContent = isDir() ? 'Print as many as you need (one for the shelf or recipe binder, or one per jar).' : `Print ${copies > 0 ? copies : 'one per jar'}${copies > 0 ? (copies === 1 ? ' copy' : ' copies') : ''}.`;
+    toggles.hidden = !isDir();
+    canvases = isDir() ? renderDirections(shown(), size) : [renderLabel(data, size)];
     canvases.forEach((c, i) => {
       c.style.width = Math.min(c.width * 2, 480) + 'px';
       c.setAttribute('role', 'img');
-      c.setAttribute('aria-label', size === DIRECTIONS.key
+      c.setAttribute('aria-label', isDir()
         ? `Directions label${canvases.length > 1 ? ` ${i + 1} of ${canvases.length}` : ''}: ${data.name}`
         : `Label preview, ${sizeName()}: ${data.name}, barcode ${L.spacedCode(data.code)}`);
     });

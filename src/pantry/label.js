@@ -27,8 +27,17 @@ export const LABEL_SIZES = {
   '40x30': { w: 40, h: 30, name: '40 × 30 mm', hint: 'Name, method, dates, notes, barcode' },
   '50x80': { w: 50, h: 80, name: '50 × 80 mm', hint: 'Everything, plus notes and directions' },
 };
-/** The directions on their own (as many 50 × 80 mm labels as they need). */
+/** The directions on their own (as many labels as they need), in two sizes. */
 export const DIRECTIONS = { key: 'directions', w: 50, h: 80, name: 'Directions only', hint: '50 × 80 mm, just the directions' };
+export const DIRECTIONS_SMALL = { key: 'directions40', w: 40, h: 30, name: 'Directions only', hint: '40 × 30 mm, just the directions' };
+export const DIRECTION_SIZES = { [DIRECTIONS.key]: DIRECTIONS, [DIRECTIONS_SMALL.key]: DIRECTIONS_SMALL };
+
+// How each directions label is laid out (dots). body: largest → smallest text; it never
+// goes below the smallest, and runs onto more labels instead.
+const DIR_LAYOUT = {
+  directions: { m: 16, top: 16, name: [40, 22], nameH: 52, rule: 3, gap: 10, head: 18, headH: 26, body: [24, 18], lh: 1.28, pad: 8, foot: 18, footH: 34 },
+  directions40: { m: 10, top: 8, name: [26, 16], nameH: 30, rule: 2, gap: 5, head: 13, headH: 18, body: [19, 15], lh: 1.25, pad: 4, foot: 14, footH: 22 },
+};
 
 const SANS = 'Inter, "Helvetica Neue", Arial, sans-serif';
 const MONO = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
@@ -201,24 +210,27 @@ export function renderLabel(d, sizeKey) {
 }
 
 /**
- * The directions on their own: the name, then the directions, on as many 50 × 80 mm labels as
- * they need (text never shrinks below a readable size). Returns an array of canvases.
+ * The directions on their own: the name, then the directions, on as many labels as they
+ * need (50 × 80 mm, or 40 × 30 mm with sizeKey 'directions40'). Text never shrinks below a
+ * readable size. Returns an array of canvases.
  */
-export function renderDirections(d) {
-  const W = DIRECTIONS.w * DOTS_PER_MM, H = DIRECTIONS.h * DOTS_PER_MM, m = 16;
+export function renderDirections(d, sizeKey = 'directions') {
+  const S = DIRECTION_SIZES[sizeKey] || DIRECTIONS;
+  const Lo = DIR_LAYOUT[S.key];
+  const W = S.w * DOTS_PER_MM, H = S.h * DOTS_PER_MM, m = Lo.m;
   const scratch = document.createElement('canvas').getContext('2d');
-  // Largest size (24 → 18 px) that fits on one label; otherwise 18 px over several.
-  let px = 24, lines, lineH, perPage;
-  const headH = 16 + 52 + 10 + 26; // name, rule, "DIRECTIONS"
-  const footH = 34;
-  for (; px >= 18; px -= 1) {
+  // Largest text that fits on one label; otherwise the smallest, over several.
+  let px = Lo.body[0], lines, lineH, perPage;
+  const headH = Lo.top + Lo.nameH + Lo.rule + Lo.gap + Lo.headH; // name, rule, "DIRECTIONS"
+  const footH = Lo.footH;
+  for (; px >= Lo.body[1]; px -= 1) {
     scratch.font = `400 ${px}px ${SANS}`;
     lines = wrapText(scratch, d.directions, W - 2 * m);
-    lineH = Math.round(px * 1.28);
-    perPage = Math.floor((H - headH - footH - 8) / lineH);
+    lineH = Math.round(px * Lo.lh);
+    perPage = Math.max(1, Math.floor((H - headH - footH - Lo.pad) / lineH));
     if (lines.length <= perPage) break;
   }
-  if (px < 18) px = 18;
+  if (px < Lo.body[1]) px = Lo.body[1];
   const pages = [];
   for (let i = 0; i < Math.max(1, lines.length); i += perPage) pages.push(lines.slice(i, i + perPage));
   return pages.map((pageLines, n) => {
@@ -227,18 +239,20 @@ export function renderDirections(d) {
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#000'; ctx.textBaseline = 'top';
-    let y = 16;
-    fitFont(ctx, 700, SANS, d.name, W - 2 * m, 40, 22);
-    ctx.fillText(d.name, m, y); y += 52;
-    ctx.fillRect(m, y, W - 2 * m, 3); y += 10;
-    ctx.font = `700 18px ${SANS}`;
-    ctx.fillText(pages.length > 1 ? `DIRECTIONS  ${n + 1} of ${pages.length}` : 'DIRECTIONS', m, y); y += 26;
+    let y = Lo.top;
+    fitFont(ctx, 700, SANS, d.name, W - 2 * m, Lo.name[0], Lo.name[1]);
+    let name = d.name;
+    while (name.length > 1 && ctx.measureText(name).width > W - 2 * m) name = name.slice(0, -2) + '…';
+    ctx.fillText(name, m, y); y += Lo.nameH;
+    ctx.fillRect(m, y, W - 2 * m, Lo.rule); y += Lo.rule + Lo.gap;
+    ctx.font = `700 ${Lo.head}px ${SANS}`;
+    ctx.fillText(pages.length > 1 ? `DIRECTIONS  ${n + 1} of ${pages.length}` : 'DIRECTIONS', m, y); y += Lo.headH;
     ctx.font = `400 ${px}px ${SANS}`;
     for (const line of pageLines) { ctx.fillText(line, m, y); y += lineH; }
-    ctx.font = `400 18px ${MONO}`;
+    ctx.font = `400 ${Lo.foot}px ${MONO}`;
     ctx.textAlign = 'center';
     // The footer: batch number and made date (either can be turned off in the label window).
-    ctx.fillText([d.batch ? `Batch ${d.batch}` : '', d.made ? (d.batch ? 'made ' : 'Made ') + fmtMDY(d.made) : ''].filter(Boolean).join('  ·  '), W / 2, H - footH + 6);
+    ctx.fillText([d.batch ? `Batch ${d.batch}` : '', d.made ? (d.batch ? 'made ' : 'Made ') + fmtMDY(d.made) : ''].filter(Boolean).join('  ·  '), W / 2, H - footH + (S.key === 'directions' ? 6 : 4));
     ctx.textAlign = 'left';
     toBlackAndWhite(ctx, W, H);
     return c;
@@ -503,7 +517,10 @@ export async function labelBlob(canvas) {
 /** "label-strawberry-jam-batch42-40x30mm.png" */
 export function labelFileName(d, sizeKey, page = 0, pages = 1) {
   const slug = String(d.name || 'label').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'label';
-  if (sizeKey === 'directions') return `directions-${slug}-batch${d.batch}${pages > 1 ? `-${page + 1}of${pages}` : ''}-50x80mm.png`;
+  if (DIRECTION_SIZES[sizeKey]) {
+    const S = DIRECTION_SIZES[sizeKey];
+    return `directions-${slug}-batch${d.batch}${pages > 1 ? `-${page + 1}of${pages}` : ''}-${S.w}x${S.h}mm.png`;
+  }
   return `label-${slug}-batch${d.batch}-${sizeKey}mm.png`;
 }
 
