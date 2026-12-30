@@ -389,6 +389,27 @@ export function lowItems(items) {
   return items.filter((it) => shortBy(it) > 0).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
 }
 
+/**
+ * Homemade things to make again, for the Shopping tab's own Homemade section (they're made,
+ * not bought, so they stay out of Running low and out of Copy list). One entry per name,
+ * across all batches of it: used up (none left in any batch), or below the "keep at least"
+ * set on any of its batches. Returns [{ name, item (the latest batch), have, keep }].
+ */
+export function homemadeToMake(items) {
+  const by = new Map();
+  for (const it of items) {
+    if (!it.homemade || !normName(it.name)) continue;
+    const k = normName(it.name);
+    const e = by.get(k) || { name: it.name, item: it, have: 0, keep: 0 };
+    e.have += totalQty(it);
+    e.keep = Math.max(e.keep, Number(it.keepAtLeast) || 0);
+    if ((it.homemade.batch || 0) > (e.item.homemade.batch || 0)) { e.item = it; e.name = it.name; }
+    by.set(k, e);
+  }
+  return [...by.values()].filter((e) => e.have <= 0 || (e.keep > 0 && e.have < e.keep))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Items with something expiring within SOON_DAYS (or already expired), soonest first. */
 export function expiringItems(items, today = todayKey()) {
   return items
