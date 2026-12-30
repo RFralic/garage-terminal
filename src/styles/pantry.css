@@ -221,3 +221,4 @@ body.pt-sheet-open{overflow:hidden}
 .pt-rthumb img{width:100%;height:100%;object-fit:cover;display:block}
 .pt-rthumb .pt-x{position:absolute;top:2px;right:2px;background:rgba(11,14,18,.85)}
 .pt-ring-top .pt-rline{flex:1;min-width:0}
+.pt-h2.pt-hm{color:var(--amber)}

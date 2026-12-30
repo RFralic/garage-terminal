@@ -340,3 +340,17 @@ describe('Pantry: where it is bought', () => {
       'Aldi:\n- Milk: buy 1\n- Bananas\n\nNo store set:\n- Eggs: buy 1\n- Foil');
   });
 });
+
+describe('Pantry: homemade things to make again (Shopping tab)', () => {
+  const hm = (id, name, batch, qty, keep = 0) => ({ id, name, homemade: { batch, made: '2026-10-10' }, keepAtLeast: keep, lots: qty ? [{ qty, expires: '' }] : [] });
+  test('used up across every batch of it, listed once with the latest batch', async () => {
+    const { homemadeToMake } = await import('../src/pantry/logic.js');
+    const out = homemadeToMake([hm('a', 'Apple sauce', 7, 0), hm('b', 'apple sauce', 9, 0), hm('c', 'Salsa', 3, 0), { id: 'x', name: 'Rice', lots: [] }]);
+    assert.deepEqual(out.map((e) => [e.name, e.item.id, e.have]), [['apple sauce', 'b', 0], ['Salsa', 'c', 0]]);
+  });
+  test('not while another batch still has some; yes when below keep at least', async () => {
+    const { homemadeToMake } = await import('../src/pantry/logic.js');
+    assert.deepEqual(homemadeToMake([hm('a', 'Jam', 1, 0), hm('b', 'Jam', 2, 3)]), []);
+    assert.deepEqual(homemadeToMake([hm('a', 'Jam', 1, 1, 4)]).map((e) => [e.have, e.keep]), [[1, 4]]);
+  });
+});

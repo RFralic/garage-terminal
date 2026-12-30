@@ -456,6 +456,7 @@ function buildTabs() {
   // Shopping tab
   T.low = el('div', {});
   T.extra = el('div', {});
+  T.homemade = el('div', {});
   const add = input({ placeholder: 'Add something to buy', 'aria-label': 'Add something to buy', maxlength: '120', autocomplete: 'off' });
   T.addAt = input({ placeholder: 'Store (optional)', 'aria-label': 'Where to buy it (optional)', maxlength: '40', autocomplete: 'off', list: storeDatalist(), class: 'field pt-addat' });
   const addForm = el('form', { class: 'pt-addrow pt-addshop' }, add, T.addAt, el('button', { type: 'submit', class: 'pt-b primary' }, 'Add'));
@@ -472,7 +473,7 @@ function buildTabs() {
   $('tab-shopping').replaceChildren(
     el('div', { class: 'pt-top' }, el('div', { class: 'pt-title' }, el('h1', {}, 'Shopping list'))),
     T.shopChips = el('div', { class: 'pt-chips', role: 'group', 'aria-label': 'Show stores' }),
-    T.low, T.extra, addForm, T.shopBtns, T.shopNote,
+    T.low, T.extra, addForm, T.shopBtns, T.shopNote, T.homemade,
   );
 
   // Household tab
@@ -1217,14 +1218,16 @@ function recipeFields(init = {}, ro = false) {
   };
 }
 
-function openBatch() {
+function openBatch(fromItem) {
+  // from = an earlier batch to make again (Shopping → Homemade · make again); a click event otherwise
+  const from = fromItem && fromItem.homemade ? fromItem : null;
   const today = L.todayKey();
   const methods = L.METHODS.map((m) => m.name);
-  const lastMethod = store.get('ptMethod', 'Water bath');
-  const name = input({ maxlength: '120', placeholder: 'Strawberry jam' });
+  const lastMethod = from && methods.includes(from.homemade.method) ? from.homemade.method : store.get('ptMethod', 'Water bath');
+  const name = input({ maxlength: '120', placeholder: 'Strawberry jam', value: from ? from.name : '' });
   const method = select(methods, methods.includes(lastMethod) ? lastMethod : 'Water bath');
   const qty = input({ type: 'number', min: '1', max: '999', inputmode: 'numeric', value: 12 });
-  const size = sizeField('');
+  const size = sizeField(from && from.size ? from.size : '');
   const made = input({ type: 'date', value: today });
   const useBy = input({ type: 'date', value: L.useByFor(method.value, today, S.pantry.useBy) });
   let useByTouched = false;
@@ -1249,6 +1252,11 @@ function openBatch() {
     filledFrom.textContent = `Recipe and directions filled in from batch ${prev.homemade.batch}. Change them if this batch is different.`;
     filledFrom.hidden = false;
   });
+  if (from) {
+    // making it again: same place, and the recipe and directions from the last batch
+    if (from.location && [...where.options].some((o) => o.value === from.location)) where.value = from.location;
+    name.dispatchEvent(new Event('change'));
+  }
   const msg = el('p', { class: 'pt-msg', role: 'status' });
   const next = (S.pantry.nextBatch || 0) + 1;
 
@@ -1899,9 +1907,31 @@ function storeDatalist() {
   return 'pt-stores';
 }
 
+/** Shopping tab: homemade things used up (or below keep at least), to make again. Not in Copy list. */
+function renderHomemadeToMake() {
+  const list = L.homemadeToMake(S.items);
+  T.homemade.hidden = !list.length;
+  if (!list.length) { T.homemade.replaceChildren(); return; }
+  T.homemade.replaceChildren(
+    el('h2', { class: 'pt-h2 pt-hm' }, `Homemade · make again (${list.length})`),
+    el('p', { class: 'mutedt small', style: 'margin:0 0 4px' }, 'Homemade batches that ran out. They aren’t in Copy list.'),
+    ...list.map((e) => {
+      const hm = e.item.homemade || {};
+      const sub = e.have <= 0
+        ? `all used up · last batch ${hm.batch || '?'}${hm.made ? ', made ' + L.fmtMDY(hm.made) : ''}`
+        : `have ${e.have} · keep ${e.keep}`;
+      return el('div', { class: 'pt-check' },
+        el('span', { class: 'pt-row-main' }, el('span', { class: 'pt-row-name' }, e.name), el('span', { class: 'pt-row-sub' }, sub)),
+        canEdit() ? btn('Make a batch', () => openBatch(e.item), 'ghost') : null);
+    }),
+  );
+}
+
 function renderShopping() {
   if (!S.pantry || !T.low) return;
-  const low = L.lowItems(S.items);
+  // homemade things are made, not bought: they get their own section below (not copied)
+  const low = L.lowItems(S.items).filter((it) => !it.homemade);
+  renderHomemadeToMake();
   const cartKey = 'ptCart:' + S.pid;
   const cart = new Set(store.get(cartKey, []));
   // Restocked items drop off by themselves; forget their ticks.
